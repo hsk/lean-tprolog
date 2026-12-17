@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>2 段目: 規則はどう実行されるか</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>規則は、どう実行されるか</h1>
+<p class="sub">lean-tprolog の 2 段目　lean-prolog</p>
+</section>
+
+<section>
+<h2>2 段目がすること</h2>
+<ul>
+<li>1 段目で読んだ<b>規則</b>を、実行する</li>
+<li>言語は、見た目を自分で決められる <b>Prolog</b></li>
+<li>型は、まだない（3 段目で足す）</li>
+</ul>
+</section>
+
+<section>
+<h2>規則と問い合わせ</h2>
+<pre>nat[z]
+nat[s[N]] :- nat[N]
+
+add[z, N, N]
+add[s[M], N, s[R]] :- add[M, N, R]
+
+?- add[s[z], s[z], R]        <i>-- R = s[s[z]]</i></pre>
+<ul>
+<li><code>:-</code> の左が<b>結論</b>、右が<b>前提</b></li>
+<li>大文字で始まる名前は<b>変数</b></li>
+</ul>
+</section>
+
+<section>
+<h2>単一化: 形を合わせる</h2>
+<pre>ゴール :  add[s[z], s[z], R]
+節の頭 :  add[s[M], N,    s[R1]]
+
+M = z    N = s[z]    <b>R = s[R1]</b>
+次のゴール:  add[z, s[z], R1]</pre>
+<p>次は <code>add[z, N, N]</code> に合い、<code>R1 = s[z]</code>。よって <code>R = s[s[z]]</code></p>
+</section>
+
+<section>
+<h2>逆向きにも解ける</h2>
+<pre>?- add[X, Y, s[s[z]]]
+
+X = z,        Y = s[s[z]]
+X = s[z],     Y = s[z]
+X = s[s[z]],  Y = z</pre>
+<p>「足して 2 になる組」を、節を順に試して全部見つけます。</p>
+</section>
+
+<section>
+<h2>実行する機械</h2>
+<p>状態は 3 つ</p>
+<ul>
+<li>残りの<b>ゴール</b></li>
+<li><b>データベース</b>（節の集まり）</li>
+<li><b>選択点</b>のスタック（次に試す節を覚える）</li>
+</ul>
+<p style="margin-top:48px"><code>step</code> が 1 歩ずつ進めます。節は<b>書いた順</b>、探索は<b>深さ優先</b>です。</p>
+</section>
+
+<section>
+<h2>後戻り</h2>
+<pre>?- member[X, [1, 2, 3]], X > 1
+
+X = 1 を選ぶ（残りは選択点に積む）  →  1 > 1 は<b>失敗</b>
+選択点に戻る。X = 2                  →  成功  <i>X = 2</i>
+さらに戻る。X = 3                    →  成功  <i>X = 3</i></pre>
+</section>
+
+<section>
+<h2>カット !</h2>
+<pre>max[X, Y, X] :- X >= Y, !
+max[X, Y, Y]
+
+?- max[3, 5, M]              <i>-- M = 5</i></pre>
+<p><code>!</code> は、この節に入った後の<b>選択点を捨てます</b>。</p>
+<p>1 つ目の節で <code>X &gt;= Y</code> が成り立てば、2 つ目は試しません。</p>
+</section>
+
+<section>
+<h2>横線で、評価の規則を書く</h2>
+<pre>E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+I is I1 + I2
+------------------------- E-Plus
+E ⊢ E1 + E2 ⇓ I
+
+?- empty ⊢ 1 + 2 + 3 ⇓ V     <i>-- V = 6</i></pre>
+<p>横線の上が前提、下が結論。<code>⊢</code> と <code>⇓</code> は 1 段目の演算子です。</p>
+</section>
+
+<section>
+<h2>「いいえ」の理由を示す</h2>
+<pre>?- empty ⊢ 1 + (2 + true) : T
+  いいえ
+    規則 T-Plus の 2 番目の前提が成り立ちません
+      empty ⊢ 2 + true : int
+        規則 T-Plus の 2 番目の前提が成り立ちません
+          empty ⊢ true : int
+            当てはまる規則がありません</pre>
+<p>規則を書く側は、何も足さなくてよい。</p>
+</section>
+
+<section>
+<h2>モード: 入力と出力を宣言する</h2>
+<pre>add :: in, in, out
+
+add[z, N, R]        <i>-- R が決まらない</i>
+  <i>=></i>  <b>出力の値が決まりません</b></pre>
+<ul>
+<li>宣言した述語の節は、<b>実行する前に</b>調べる</li>
+<li>宣言しない述語は、調べない</li>
+</ul>
+</section>
+
+<section>
+<h2>証明したことと、していないこと</h2>
+<p><b>健全性</b>（<code>solve_sound</code>）</p>
+<p>出た答えは、節と組み込みから導ける（データベースを書き換えない場合）</p>
+<p style="margin-top:48px">していないこと</p>
+<ul>
+<li>完全性（深さ優先なので、成り立たない）</li>
+<li>否定 <code>\+</code> や <code>findall</code> の中身</li>
+<li>失敗の説明と、モードの検査の正しさ</li>
+</ul>
+<p style="margin-top:48px">コード: <code>Prolog/Solve.lean</code> の <code>step</code></p>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>

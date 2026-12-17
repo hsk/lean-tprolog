@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""slides.html と script.md から mixfix.mp4 を作る。macOS の say、Chrome、ffmpeg を使う。"""
-import pathlib, re, subprocess, tempfile
+"""slides.html と script.md から動画を作る。macOS の say、Chrome、ffmpeg を使う。
 
-HERE = pathlib.Path(__file__).resolve().parent
+    python3 build.py [資料のディレクトリ]
+
+省略すると、このファイルのある場所。動画の名前は段の名前（lean-prolog なら prolog.mp4）。
+"""
+import pathlib, re, subprocess, sys, tempfile
+
+HERE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent).resolve()
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 VOICE = "Kyoko"
 PAUSE = 1.0  # 1 枚ごとの終わりの間（秒）
@@ -35,7 +40,7 @@ def main():
             print(f"{n}/{len(texts)}  {length:.1f} 秒")
         listing = tmp / "list.txt"
         listing.write_text("".join(f"file '{p}'\n" for p in parts))
-        out = HERE / "mixfix.mp4"
+        out = HERE / f"{HERE.parents[1].name.removeprefix('lean-')}.mp4"
         run("ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
             "-movflags", "+faststart", str(out))
         print(out)

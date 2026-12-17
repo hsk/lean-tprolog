@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>lean-tprolog の全体</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+  table { border-collapse: collapse; width: 100%; font-size: 36px; line-height: 1.6; }
+  th, td { border-bottom: 2px solid #d8d2c4; padding: 22px 20px; text-align: left; vertical-align: top; }
+  th { color: #2f6f8f; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>lean-tprolog とは</h1>
+<p class="sub">union 型と依存型を持つ論理型言語を、Lean で段階的に作る</p>
+</section>
+
+<section>
+<h2>目指すもの</h2>
+<ul>
+<li>規則を書くと<b>実行</b>でき、型で<b>間違い</b>が見つかり、性質を<b>証明</b>できる言語</li>
+<li>その言語の正しさを、<b>Lean</b> で証明しながら作る</li>
+</ul>
+<p style="margin-top:48px">その先</p>
+<ul>
+<li>自分自身を、この言語で書き直す</li>
+<li>6502 と Z80 のコンパイラを書く</li>
+</ul>
+</section>
+
+<section>
+<h2>4 つの段</h2>
+<table>
+<tr><th>段</th><th>フォルダ</th><th>できること</th></tr>
+<tr><td>1</td><td><code>lean-mixfix</code></td><td>演算子を宣言して、文字列を木にする</td></tr>
+<tr><td>2</td><td><code>lean-prolog</code></td><td>規則を実行する</td></tr>
+<tr><td>3</td><td><code>lean-union</code><br><code>lean-union-poly</code></td><td>実行する前に、型を調べる</td></tr>
+<tr><td>4</td><td><code>lean-union-poly-dependent</code></td><td>定理を書いて、証明を調べる</td></tr>
+</table>
+<p style="margin-top:48px">前の段が、次の段の書き方と土台になります。</p>
+</section>
+
+<section>
+<h2>1 段目: 読み書き</h2>
+<pre>#op 65 left _+_
+#op 70 left _*_
+
+a + b * c    <i>=></i>    (_+_ a (_*_ b c))</pre>
+<ul>
+<li>記号の見た目と強さを、<b>言語の中で</b>決める</li>
+<li>読み方が 1 つに決まらなくなる宣言は、断る</li>
+</ul>
+</section>
+
+<section>
+<h2>2 段目: 規則を実行する</h2>
+<pre>add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+?- add[succ[zero], succ[zero], R]     <i>-- R = succ[succ[zero]]</i></pre>
+<ul>
+<li>中身は Prolog（単一化と後戻り）</li>
+<li>「いいえ」のときは、どの前提が成り立たないかを示す</li>
+</ul>
+</section>
+
+<section>
+<h2>3 段目: 型を調べる</h2>
+<pre>nat  ::= zero | succ[nat]
+even ::= zero | succ[odd]
+odd  ::= succ[even]
+
+add :: nat, nat -> nat</pre>
+<ul>
+<li><b>union 型</b>: タグがないので、<code>even</code> の値は <code>nat</code> にも入る</li>
+<li>型の引数（<code>list[a]</code>）と、漏れの検査（<code>total</code>）も</li>
+</ul>
+</section>
+
+<section>
+<h2>4 段目: 定理と証明</h2>
+<pre>theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero]    by plusZ
+proof plusZero[succ[M]] by plusS[plusZero[M]]</pre>
+<ul>
+<li>「どんな N でも N + 0 = N」を証明する</li>
+<li>検査は 3 つ: <b>項の型</b>、<b>場合の漏れ</b>、<b>必ず止まること</b></li>
+<li>自分を呼ぶ所が、帰納法になる</li>
+</ul>
+</section>
+
+<section>
+<h2>Lean で証明してあること</h2>
+<table>
+<tr><th>段</th><th>保証</th></tr>
+<tr><td>1</td><td>表示して読み直すと同じ木になる。式の読み方は仕様どおりで 1 つ</td></tr>
+<tr><td>2</td><td>出た答えは、規則から本当に導ける</td></tr>
+<tr><td>3</td><td>型の検査を通れば、型に合わない値は出ない</td></tr>
+<tr><td>4</td><td>検査を通った定理は、本当に成り立つ</td></tr>
+</table>
+<p style="margin-top:48px">どれも <code>sorry</code>（証明の後回し）はありません。2 段目と 3 段目には、対象外の機能があります。</p>
+</section>
+
+<section>
+<h2>信じる部分を小さくする</h2>
+<pre>探す側（便利だが、証明しない）
+   ↓ 根拠を渡す
+確かめる側（小さくて、Lean で証明してある）</pre>
+<ul>
+<li>部分型の根拠を探す → 根拠を確かめる</li>
+<li>止まる理由（何が小さくなるか）を探す → 確かめる</li>
+<li>書きやすい証明を、細かい場合分けに直す → 核が検査する</li>
+</ul>
+</section>
+
+<section>
+<h2>まだないもの</h2>
+<ul>
+<li>速さ（今は素直な解釈系）</li>
+<li>自分自身での書き直し</li>
+<li>6502 と Z80 のコンパイラ</li>
+<li>失敗の説明が正しいことの証明</li>
+</ul>
+</section>
+
+<section>
+<h2>読む順番</h2>
+<ul>
+<li>計画: <code>README.md</code></li>
+<li>現状と決めたこと: <code>NOTES.md</code></li>
+<li>各段: フォルダの <code>README.md</code> と <code>examples/</code></li>
+<li>発表資料: 1 段目と 2 段目の <code>docs/presentation/</code></li>
+</ul>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>
