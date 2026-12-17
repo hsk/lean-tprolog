@@ -9,7 +9,7 @@
 - `lean-mixfix-schema-fast/`: 高速な読み込みの研究テーマのメモ（コードはまだない）。
 - `lean-prolog/`: mixfix の演算子と規則で書く Prolog（型なし、素直な解釈系）。`lake test`、`lake build PrologProofs`、`lake exe lprolog examples/eval.mf`。
 - `lean-prolog-fast/`: 高速化のメモ。参考にしたい言語は ron（場所は未確認）。
-- 次は `lean-union`（lean-prolog の上に union 型を作る。`::=` は `lean-mixfix-schema` を使う）。
+- 次は `lean-union`（lean-prolog に union 型を入れる。`::=` は `lean-mixfix-schema` を使う）。その次は `lean-union-dependent`（定理証明）。
 - git で管理している（リモートはなし）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
@@ -25,7 +25,7 @@
 
 ## 話して決めたこと
 
-- 順番は mixfix → Prolog → union → dependent-union。LF や Twelf を先に別で作らない。
+- 順番は mixfix → Prolog → union → union-dependent。LF や Twelf を先に別で作らない。
 - 土台は生垣言語（S 式や XML のような木）。構文が先で、union 型はその上に作る（Lean とは逆の順）。
 - ソース位置は、メモリ上にはあるが表面には現れず、勝手に伝わるのが理想。
 - Lean で正しさを証明してから、自作の言語でも証明する。OCaml から Lean に乗り換えたい。
