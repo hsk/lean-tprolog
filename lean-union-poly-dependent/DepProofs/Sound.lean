@@ -84,7 +84,7 @@ theorem ProvesN.proves {P n t} (h : ProvesN P n t) : Proves P t := by
 
 /-- 導出の最後に使った規則を取り出す。 -/
 theorem ProvesN.inv {P n t} (h : ProvesN P n t) :
-    ∃ (r : Nat) (c : Clause) (ρ : Nat → Term) (m : Nat), n = m + 1 ∧ P[r]? = some c ∧
+    ∃ (r : Nat) (c : Prolog.Clause) (ρ : Nat → Term) (m : Nat), n = m + 1 ∧ P[r]? = some c ∧
       (c.head.sub ρ).strip = t.strip ∧ ∀ b ∈ c.body, ProvesN P m (b.sub ρ) := by
   induction h with
   | clause ρ hc hb _ =>
@@ -239,7 +239,7 @@ def CallsOk (g : Grammar) (P : Program) (thms : List Thm) (θ : Nat → Term) (H
     q.2.1.length = t.types.length →
     (∀ (j : Nat) (a : Term), q.2.1[j]? = some a → θl j = a.sub θ) →
     Typed g ρ t θl → (∀ J ∈ t.hyps, Proves P (J.sub θl)) →
-    (∀ i J rest, q.2.2.head? = some (.hyp i) → t.hyps = J :: rest →
+    (∀ (j i : Nat) (J : Term), q.2.2[j]? = some (.hyp i) → t.hyps[j]? = some J →
       ∃ h, H[i]? = some h ∧ (J.sub θl).strip = (unrig θ h).strip) →
     Concl g ρ P t θl
 
@@ -276,20 +276,34 @@ theorem typed_of_args {g Γ args ρ θ θl} {t : Thm} (hg : g.all (fun d => d.al
   exact Poly.HasType.unsubst _ hg (hs (t.types[i], args[i])
     (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩)) _ rfl
 
-theorem collectList_head {g P thms H Γ i pfs goal goals n eqs m}
-    (h : collectList g P thms H Γ (.hyp i :: pfs) (goal :: goals) n = .ok (eqs, m)) :
-    ∃ x, H[i]? = some x ∧ (goal, x) ∈ eqs := by
-  simp only [collectList] at h
-  obtain ⟨⟨a, n1⟩, h1, h2⟩ := Poly.bind_ok h
-  obtain ⟨⟨b, n2⟩, _, h3⟩ := Poly.bind_ok h2
-  cases h3
-  simp only [collect] at h1
-  cases hi : H[i]? with
-  | none => rw [hi] at h1; cases h1
-  | some x =>
-    rw [hi] at h1
-    cases h1
-    exact ⟨x, rfl, by simp⟩
+/-- `j` 番目の前提が仮定なら、その仮定との等式がある。 -/
+theorem collectList_get {g P thms H Γ} : ∀ (pfs : List Pf) (goals : List Term) (n : Nat)
+    (eqs : Eqs) (m j i : Nat) (goal : Term),
+    collectList g P thms H Γ pfs goals n = .ok (eqs, m) → pfs[j]? = some (.hyp i) →
+    goals[j]? = some goal → ∃ x, H[i]? = some x ∧ (goal, x) ∈ eqs
+  | [], _, _, _, _, _, _, _ => by simp
+  | _ :: _, [], _, _, _, _, _, _ => by simp
+  | pf :: pfs, g0 :: goals, n, eqs, m, j, i, goal => by
+    intro h hp hg
+    simp only [collectList] at h
+    obtain ⟨⟨a, n1⟩, h1, h2⟩ := Poly.bind_ok h
+    obtain ⟨⟨b, n2⟩, h4, h3⟩ := Poly.bind_ok h2
+    cases h3
+    cases j with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hp hg
+      subst hp hg
+      simp only [collect] at h1
+      cases hi : H[i]? with
+      | none => rw [hi] at h1; cases h1
+      | some x =>
+        rw [hi] at h1
+        cases h1
+        exact ⟨x, rfl, by simp⟩
+    | succ j =>
+      obtain ⟨x, hx, mem⟩ := collectList_get pfs goals n1 b _ j i goal h4
+        (by simpa using hp) (by simpa using hg)
+      exact ⟨x, hx, List.mem_append_right _ mem⟩
 
 mutual
 theorem collect_ok {g P thms H Γ ρ σ θ} (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
@@ -394,20 +408,15 @@ theorem collect_ok {g P thms H Γ ρ σ θ} (hg : g.all (fun d => d.alts.all Pol
       intro J hJ
       rw [← inst J (hw'.hyps J hJ)]
       exact ih _ (List.mem_map_of_mem hJ)
-    have link : ∀ i J rest, subs.head? = some (.hyp i) → t.hyps = J :: rest →
+    have link : ∀ (j i : Nat) (J : Term), subs[j]? = some (.hyp i) → t.hyps[j]? = some J →
         ∃ x, H[i]? = some x ∧ (J.sub θl).strip = (unrig θ x).strip := by
-      intro i J rest hhd hJ
-      cases subs with
-      | nil => cases hhd
-      | cons p ps =>
-        simp only [List.head?_cons, Option.some.injEq] at hhd
-        subst hhd
-        rw [hJ, List.map_cons] at hcl
-        obtain ⟨x, hx, mem⟩ := collectList_head hcl
-        refine ⟨x, hx, ?_⟩
-        have eg := unrig_congr θ (hsubs _ mem)
-        rw [(hH x (List.mem_of_getElem? hx)).1 σ, inst J (hw'.hyps J (by simp [hJ]))] at eg
-        exact eg
+      intro j i J hp hJ
+      obtain ⟨x, hx, mem⟩ := collectList_get subs _ _ es _ j i (J.sub τ) hcl hp
+        (by rw [List.getElem?_map, hJ]; rfl)
+      refine ⟨x, hx, ?_⟩
+      have eg := unrig_congr θ (hsubs _ mem)
+      rw [(hH x (List.mem_of_getElem? hx)).1 σ, inst J (hw'.hyps J (List.mem_of_getElem? hJ))] at eg
+      exact eg
     obtain ⟨θ', ag, _, pr⟩ := hc (name, args, subs) (by simp [calls]) t hf _ θl hlen data typed hyps link
     have : θ' = θl := funext fun v => ag v (by simp [hidx])
     rw [this] at pr
@@ -440,229 +449,6 @@ theorem collectList_ok {g P thms H Γ ρ σ θ} (hg : g.all (fun d => d.alts.all
     · exact collect_ok hg hw hΓ hH pf _ n a n1 h1 hs1 hc1
     · exact collectList_ok hg hw hΓ hH pfs goals n1 b n2 h4 (by simpa using hl) hs2 hc2 g' hg'
 end
-
-/-! ## 2. 網羅性 -/
-
-/-- 値 `v` は形 `p` に合う。変数は何にでも合う。 -/
-inductive Match : Term → Term → Prop where
-  | var {n v} : Match (.var n) v
-  | node {sp sp' l as bs} : as.length = bs.length → (∀ p ∈ as.zip bs, Match p.1 p.2) →
-      Match (.node sp l as) (.node sp' l bs)
-
-def MatchRow (r vals : List Term) : Prop := r.length = vals.length ∧ ∀ p ∈ r.zip vals, Match p.1 p.2
-
-theorem MatchRow.cons {p v r vs} (h : Match p v) (hr : MatchRow r vs) :
-    MatchRow (p :: r) (v :: vs) := by
-  refine ⟨by simpa using hr.1, fun q hq => ?_⟩
-  rcases List.mem_cons.mp hq with rfl | hq
-  · exact h
-  · exact hr.2 q hq
-
-theorem isVarPat_match {p v} (h : isVarPat p = true) : Match p v := by
-  cases p with
-  | var => exact .var
-  | node => simp [isVarPat] at h
-
-theorem missing_sound {g : Grammar} {ρ : String → Term → Prop} : ∀ (fuel : Nat) (types : List Pat) (rows : List (List Term)),
-    missing g fuel types rows = none → ∀ vals : List Term, vals.length = types.length →
-    (∀ p ∈ types.zip vals, HasType g ρ p.1 p.2) → ∃ r ∈ rows, MatchRow r vals := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro types rows h vals hl _
-    cases types with
-    | nil =>
-      have : vals = [] := by simpa using hl
-      subst this
-      simp only [missing] at h
-      split at h
-      · rename_i e
-        obtain ⟨r, hr, e⟩ := List.any_eq_true.mp e
-        exact ⟨r, hr, by simp [MatchRow, List.isEmpty_iff.mp e]⟩
-      · cases h
-    | cons => simp [missing] at h
-  | succ fuel ih =>
-    intro types rows h vals hl ht
-    cases types with
-    | nil =>
-      have : vals = [] := by simpa using hl
-      subst this
-      simp only [missing] at h
-      split at h
-      · rename_i e
-        obtain ⟨r, hr, e⟩ := List.any_eq_true.mp e
-        exact ⟨r, hr, by simp [MatchRow, List.isEmpty_iff.mp e]⟩
-      · cases h
-    | cons T Ts =>
-      cases vals with
-      | nil => simp at hl
-      | cons v vs =>
-      have hl' : vs.length = Ts.length := by simpa using hl
-      have hv : HasType g ρ T v := ht (T, v) (by simp)
-      have hvs : ∀ p ∈ Ts.zip vs, HasType g ρ p.1 p.2 :=
-        fun p hp => ht p (by simp [hp])
-      -- 先頭が変数の行だけで足りる場合
-      have viaDflt : missing g fuel Ts (rows.filterMap dflt) = none →
-          ∃ r ∈ rows, MatchRow r (v :: vs) := by
-        intro m
-        obtain ⟨r', hr', mr⟩ := ih Ts _ m vs hl' hvs
-        obtain ⟨r, hr, e⟩ := List.mem_filterMap.mp hr'
-        cases r with
-        | nil => simp [dflt] at e
-        | cons p rest =>
-          cases p with
-          | node => simp [dflt] at e
-          | var x =>
-            simp only [dflt, Option.some.injEq] at e
-            subst e
-            exact ⟨_, hr, .cons .var mr⟩
-      simp only [missing] at h
-      split at h
-      · rename_i e
-        obtain ⟨r, hr, e⟩ := List.any_eq_true.mp e
-        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at e
-        refine ⟨r, hr, by simp [e.1, hl'], fun p hp => isVarPat_match (e.2 _ (List.of_mem_zip hp).1)⟩
-      · split at h
-        · exact viaDflt (by simpa using h)
-        · split at h
-          · cases h
-          · rename_i S hS
-            obtain ⟨s, hs, fit⟩ := Poly.shapes_complete hv _ _ hS
-            have hm := List.findSome?_eq_none_iff.mp h s hs
-            cases s with
-            | int => exact viaDflt (by simpa using hm)
-            | atom => exact viaDflt (by simpa using hm)
-            | tvar => exact viaDflt (by simpa using hm)
-            | node l As =>
-              obtain ⟨_, sp, us, rfl, hlen, hus⟩ := fit
-              simp only [Option.map_eq_none_iff] at hm
-              have htyped : ∀ p ∈ (As ++ Ts).zip (us ++ vs),
-                  HasType g ρ p.1 p.2 := by
-                intro p hp
-                rw [List.zip_append hlen] at hp
-                rcases List.mem_append.mp hp with hp | hp
-                · exact hus p hp
-                · exact hvs p hp
-              obtain ⟨r', hr', mr⟩ := ih _ _ hm (us ++ vs) (by simp [hlen, hl']) htyped
-              obtain ⟨r, hr, e⟩ := List.mem_filterMap.mp hr'
-              -- 前半は構成子の引数、後半は残りの列
-              have cut : ∀ as rest, r' = as ++ rest → as.length = us.length →
-                  MatchRow rest vs ∧ ∀ p ∈ as.zip us, Match p.1 p.2 := by
-                intro as rest e' hlen'
-                subst e'
-                have hz : (as ++ rest).zip (us ++ vs) = as.zip us ++ rest.zip vs := List.zip_append hlen'
-                refine ⟨⟨?_, fun p hp => mr.2 p (by rw [hz]; exact List.mem_append_right _ hp)⟩,
-                  fun p hp => mr.2 p (by rw [hz]; exact List.mem_append_left _ hp)⟩
-                have := mr.1
-                simp only [List.length_append] at this
-                omega
-              cases r with
-              | nil => simp [spec] at e
-              | cons p rest =>
-                cases p with
-                | var x =>
-                  simp only [spec, Option.some.injEq] at e
-                  obtain ⟨m1, _⟩ := cut _ _ e.symm (by simp [hlen])
-                  exact ⟨_, hr, .cons .var m1⟩
-                | node sp' l' as =>
-                  simp only [spec] at e
-                  split at e
-                  · rename_i c
-                    obtain ⟨rfl, hal⟩ := c
-                    simp only [Option.some.injEq] at e
-                    have hal' : as.length = us.length := by omega
-                    obtain ⟨m1, m2⟩ := cut _ _ e.symm hal'
-                    exact ⟨_, hr, .cons (.node hal' m2) m1⟩
-                  · cases e
-
-/-- 同じ変数のない形に合うなら、変数を置き換えて値にできる。 -/
-theorem match_list (ps : List Term)
-    (ih : ∀ p ∈ ps, ∀ v, Match p v → p.vars.Nodup → ∃ θ : Nat → Term, (p.sub θ).strip = v.strip) :
-    ∀ vs : List Term, MatchRow ps vs → (ps.flatMap Term.vars).Nodup →
-      ∃ θ : Nat → Term, (ps.map (sub θ)).map strip = vs.map strip := by
-  induction ps with
-  | nil =>
-    intro vs m _
-    have : vs = [] := by have := m.1; simpa using this.symm
-    exact ⟨.var, by simp [this]⟩
-  | cons p ps ihp =>
-    intro vs m nd
-    cases vs with
-    | nil => have := m.1; simp at this
-    | cons v vs =>
-    rw [List.flatMap_cons, List.nodup_append] at nd
-    obtain ⟨nd1, nd2, dis⟩ := nd
-    obtain ⟨θ1, h1⟩ := ih p (by simp) v (m.2 (p, v) (by simp)) nd1
-    obtain ⟨θ2, h2⟩ := ihp (fun q hq => ih q (List.mem_cons_of_mem _ hq)) vs
-      ⟨by simpa using m.1, fun q hq => m.2 q (by simp [hq])⟩ nd2
-    refine ⟨fun x => if x ∈ p.vars then θ1 x else θ2 x, ?_⟩
-    have e1 : p.sub (fun x => if x ∈ p.vars then θ1 x else θ2 x) = p.sub θ1 :=
-      sub_congr p fun x hx => by simp [hx]
-    have e2 : ps.map (sub fun x => if x ∈ p.vars then θ1 x else θ2 x) = ps.map (sub θ2) := by
-      refine List.map_congr_left fun q hq => sub_congr q fun x hx => ?_
-      have : x ∉ p.vars := fun hp => dis x hp x (List.mem_flatMap.mpr ⟨q, hq, hx⟩) rfl
-      simp [this]
-    simp only [List.map_cons, e1, e2, h1, h2]
-
-theorem match_subst (p : Term) : ∀ v, Match p v → p.vars.Nodup →
-    ∃ θ : Nat → Term, (p.sub θ).strip = v.strip := by
-  induction p using Prolog.Term.induct' with
-  | var n => intro v _ _; exact ⟨fun _ => v, by simp [sub]⟩
-  | node sp l as ih =>
-    intro v m nd
-    cases m with
-    | node hl hm =>
-      rw [vars_node] at nd
-      obtain ⟨θ, h⟩ := match_list as ih _ ⟨hl, hm⟩ nd
-      exact ⟨θ, by simp only [sub, strip, h]⟩
-
-/-! ## 2'. 仮定の導出 -/
-
-/-- 規則 `r` の結論が `t` になる。 -/
-def Deriv (P : Program) (r : Nat) (t : Term) : Prop :=
-  ∃ (c : Clause) (ρ : Nat → Term), P[r]? = some c ∧ (c.head.sub ρ).strip = t.strip
-
-/-- 判断の列が、順に規則 `ks` でできている。 -/
-def Derivs (P : Program) (θ : Nat → Term) : List Term → List Nat → Prop
-  | [], [] => True
-  | J :: js, k :: ks => Deriv P k (J.sub θ) ∧ Derivs P θ js ks
-  | _, _ => False
-
-/-- 場合の形の行が、規則の組 `ks` に合う。 -/
-def Compat : List (Option Nat) → List Nat → Prop
-  | [], [] => True
-  | d :: ds, k :: ks => (d = none ∨ d = some k) ∧ Compat ds ks
-  | _, _ => False
-
-theorem compat_wild : ∀ (r : List (Option Nat)) (ks : List Nat), r.length = ks.length →
-    r.all Option.isNone = true → Compat r ks
-  | [], [], _, _ => trivial
-  | d :: ds, _ :: ks, hl, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    refine ⟨.inl ?_, compat_wild ds ks (by simpa using hl) h.2⟩
-    cases d with
-    | none => rfl
-    | some => simp at h
-  | [], _ :: _, hl, _ => by simp at hl
-  | _ :: _, [], hl, _ => by simp at hl
-
-theorem derivs_length {P θ} : ∀ (js : List Term) (ks : List Nat), Derivs P θ js ks →
-    js.length = ks.length
-  | [], [], _ => rfl
-  | _ :: js, _ :: ks, h => by simp [derivs_length js ks h.2]
-  | [], _ :: _, h => h.elim
-  | _ :: _, [], h => h.elim
-
-theorem derivs_map {P θ θ'} {f : Term → Term} : ∀ (js : List Term) (ks : List Nat),
-    (∀ J ∈ js, ((f J).sub θ').strip = (J.sub θ).strip) → Derivs P θ js ks →
-    Derivs P θ' (js.map f) ks
-  | [], [], _, _ => trivial
-  | J :: js, k :: ks, hf, h => by
-    obtain ⟨⟨c, ρ, hc, e⟩, ht⟩ := h
-    exact ⟨⟨c, ρ, hc, e.trans (hf J (by simp)).symm⟩,
-      derivs_map js ks (fun J' hJ => hf J' (List.mem_cons_of_mem _ hJ)) ht⟩
-  | [], _ :: _, _, h => h.elim
-  | _ :: _, [], _, h => h.elim
 
 theorem le_foldl_max (L : List Nat) : ∀ a, a ≤ L.foldl (fun m v => max m (v + 1)) a ∧
     ∀ v ∈ L, v < L.foldl (fun m v => max m (v + 1)) a := by
@@ -698,302 +484,270 @@ theorem rename_sub {Θ ρ : Nat → Term} {n : Nat} (u : Term) (h : ∀ v ∈ u.
   congr 1
   exact sub_congr u fun v hv => by simp [sub, h v hv]
 
-theorem missingD_sound {P : Program} : ∀ (fuel : Nat) (js : List Term)
-    (rows : List (List (Option Nat))), missingD P fuel js rows = none →
-    ∀ (θ : Nat → Term) (ks : List Nat), Derivs P θ js ks → ∃ r ∈ rows, Compat r ks := by
-  have nil : ∀ fuel rows, missingD P fuel [] rows = none → ∀ (ks : List Nat),
-      ks.length = 0 → ∃ r ∈ rows, Compat r ks := by
-    intro fuel rows h ks hk
-    have : ks = [] := by simpa using hk
-    subst this
-    simp only [missingD] at h
-    split at h
-    · rename_i e
-      obtain ⟨r, hr, e⟩ := List.any_eq_true.mp e
-      have : r = [] := by simpa using e
-      exact ⟨r, hr, by simp [this, Compat]⟩
-    · cases h
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro js rows h θ ks hd
-    cases js with
-    | nil => exact nil _ _ h ks (derivs_length _ _ hd).symm
-    | cons => simp [missingD] at h
-  | succ fuel ih =>
-    intro js rows h θ ks hd
-    cases js with
-    | nil => exact nil _ _ h ks (derivs_length _ _ hd).symm
-    | cons J js =>
-    cases ks with
-    | nil => exact hd.elim
-    | cons k ks =>
-    obtain ⟨⟨c, ρ, hc, ehead⟩, htl⟩ := hd
-    have hl := derivs_length _ _ htl
-    -- 先頭を分けない行だけで足りる場合
-    have viaDflt : missingD P fuel js (rows.filterMap dfltD) = none →
-        ∃ r ∈ rows, Compat r (k :: ks) := by
-      intro m
-      obtain ⟨r', hr', cm⟩ := ih js _ m θ ks htl
-      obtain ⟨r, hr, e⟩ := List.mem_filterMap.mp hr'
-      cases r with
-      | nil => simp [dfltD] at e
-      | cons d rest =>
-        cases d with
-        | some => simp [dfltD] at e
-        | none =>
-          simp only [dfltD, Option.some.injEq] at e
-          subst e
-          exact ⟨_, hr, .inl rfl, cm⟩
-    simp only [missingD] at h
-    split at h
-    · rename_i e
-      obtain ⟨r, hr, e⟩ := List.any_eq_true.mp e
-      rw [Bool.and_eq_true, beq_iff_eq] at e
-      exact ⟨r, hr, compat_wild _ _ (by simp [e.1, hl]) e.2⟩
-    split at h
-    · exact viaDflt (by simpa using h)
-    split at h
-    · -- 起こりえない判断がある、ということはない
-      rename_i e
-      rw [Bool.and_eq_true] at e
-      obtain ⟨u, hu, hi⟩ := List.any_eq_true.mp e.2
-      have : ∃ (k' : Nat), Deriv P k' (u.sub θ) := by
-        rcases List.mem_cons.mp hu with rfl | hu
-        · exact ⟨k, c, ρ, hc, ehead⟩
-        · have : ∀ (js : List Term) (ks : List Nat), Derivs P θ js ks → u ∈ js →
-              ∃ k', Deriv P k' (u.sub θ) := by
-            intro js
-            induction js with
-            | nil => intro _ _ m; cases m
-            | cons a js ihj =>
-              intro ks hd m
-              cases ks with
-              | nil => exact hd.elim
-              | cons k'' ks =>
-                rcases List.mem_cons.mp m with rfl | m
-                · exact ⟨k'', hd.1⟩
-                · exact ihj ks hd.2 m
-          exact this _ _ htl hu
-      obtain ⟨k', c', ρ', hc', e'⟩ := this
-      unfold impossible at hi
-      rw [Bool.and_eq_true, List.all_eq_true] at hi
-      have hf := hi.2 c' (List.mem_of_getElem? hc')
-      split at hf
-      case h_2 => cases hf
-      rename_i hfail
-      refine absurd hfail (unify_complete (ext θ (bound [u]) ρ') _ _ ?_).1
-      intro q hq
-      simp only [List.mem_singleton] at hq
-      subst hq
-      rw [sub_ext u fun v hv => lt_bound (by simp) hv,
-        rename_sub (ρ := ρ') c'.head fun v _ => by simp only [ext]; rw [if_neg (by omega), Nat.add_sub_cancel_left]]
-      exact e'.symm
-    split at h
-    · cases h
-    have hm := List.findSome?_eq_none_iff.mp h k
-      (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hc).1)
-    simp only [hc] at hm
-    have vars : ∀ u ∈ J :: js, ∀ v ∈ u.vars, v < bound (J :: js) :=
-      fun u hu v hv => lt_bound hu hv
-    have solved : Unifies (ext θ (bound (J :: js)) ρ)
-        [(J, Prolog.rename (bound (J :: js)) none c.head)] := by
-      intro q hq
-      simp only [List.mem_singleton] at hq
-      subst hq
-      rw [sub_ext J (vars J (by simp)), rename_sub (ρ := ρ) c.head fun v _ => by simp only [ext]; rw [if_neg (by omega), Nat.add_sub_cancel_left]]
-      exact ehead.symm
-    obtain ⟨nf, mg⟩ := unify_complete _ 100000 _ solved
-    unfold unifies at hm
-    split at hm
-    · rename_i hu
-      exact absurd hu nf
-    · cases hm
-    rename_i σ hu
-    rw [Option.map_eq_none_iff] at hm
-    have htl' : Derivs P (ext θ (bound (J :: js)) ρ) (js.map σ.apply) ks := by
-      refine derivs_map js ks (fun J' hJ => ?_) htl
-      rw [absorb (mg σ hu), sub_ext J' (vars J' (List.mem_cons_of_mem _ hJ))]
-    obtain ⟨r', hr', cm⟩ := ih _ _ hm _ ks htl'
-    obtain ⟨r, hr, e⟩ := List.mem_filterMap.mp hr'
-    cases r with
-    | nil => simp [specD] at e
-    | cons d rest =>
-      cases d with
-      | none =>
-        simp only [specD, Option.some.injEq] at e
-        subst e
-        exact ⟨_, hr, .inl rfl, cm⟩
-      | some k' =>
-        simp only [specD] at e
-        split at e
-        · rename_i ek
-          cases e
-          exact ⟨_, hr, .inr (by rw [ek]), cm⟩
-        · cases e
+/-! ## 2. 場合分けの状態
 
-/-- 仮定 `J` が、場合の形 `d` の通りにできている。`Q` は前提についての追加の性質。 -/
-def Col (P : Program) (Q : Term → Prop) (θ : Nat → Term) (J : Term) : Option Nat → Prop
-  | none => Proves P (J.sub θ)
-  | some r => ∃ (c : Clause) (ρ : Nat → Term), P[r]? = some c ∧
-      (c.head.sub ρ).strip = (J.sub θ).strip ∧ ∀ b ∈ c.body, Proves P (b.sub ρ) ∧ Q (b.sub ρ)
+状態 `st` は、割り当て `θ` のもとで次を満たす。`μ` は定理の引数の大きさで、
+値の引数は項の大きさ、仮定は導出の高さ。 -/
 
-/-- 仮定の列全体。`Q` は 1 番目の仮定の前提だけに要る。 -/
-def Cols (P : Program) (θ : Nat → Term) :
-    (Term → Prop) → List Term → List (Option Nat) → Prop
-  | _, [], [] => True
-  | Q, J :: js, d :: ds => Col P Q θ J d ∧ Cols P θ (fun _ => True) js ds
-  | _, _, _ => False
+/-- 仮定 `u` は、導ける。どの位置の導出から来たかで、高さが抑えられる。 -/
+def HOk (P : Program) (μ : Nat → Nat) : Origin → Term → Prop
+  | none, u => Proves P u
+  | some (k, s), u => ∃ m, ProvesN P m u ∧ (if s then m < μ k else m ≤ μ k)
 
-theorem col_congr {P Q θ θ' J d} (h : J.sub θ = J.sub θ') (c : Col P Q θ J d) :
-    Col P Q θ' J d := by
-  cases d with
-  | none => unfold Col at c ⊢; rwa [← h]
-  | some => unfold Col at c ⊢; rwa [← h]
+theorem HOk.proves {P μ o u} (h : HOk P μ o u) : Proves P u := by
+  cases o with
+  | none => exact h
+  | some p =>
+    obtain ⟨m, h, _⟩ := h
+    exact h.proves
 
-theorem cols_congr {P θ θ'} : ∀ (js : List Term) (ds : List (Option Nat)) (Q : Term → Prop),
-    (∀ J ∈ js, J.sub θ = J.sub θ') → Cols P θ Q js ds → Cols P θ' Q js ds
-  | [], [], _, _, _ => trivial
-  | J :: js, d :: ds, _, h, c =>
-    ⟨col_congr (h J (by simp)) c.1,
-      cols_congr js ds _ (fun J' m => h J' (List.mem_cons_of_mem _ m)) c.2⟩
-  | [], _ :: _, _, _, c => c.elim
-  | _ :: _, [], _, _, c => c.elim
+theorem HOk.congr {P μ o a b} (e : a.strip = b.strip) (h : HOk P μ o a) : HOk P μ o b := by
+  cases o with
+  | none => exact Proves.congr e h
+  | some p =>
+    obtain ⟨m, h, c⟩ := h
+    exact ⟨m, .congr e h, c⟩
 
-/-- 分けた仮定が実際にできているなら、等式に解があって、使える仮定はどれも導ける。 -/
-theorem split_ok {P : Program} : ∀ (js : List Term) (ds : List (Option Nat)) (n : Nat)
-    (eqs : Eqs) (H : List Term) (m : Nat), split P js ds n = .ok (eqs, H, m) →
-    (∀ J ∈ js, ∀ v ∈ J.vars, v < n) → ∀ (θ : Nat → Term) (Q : Term → Prop),
-    (∀ a b : Term, a.strip = b.strip → Q a → Q b) → Cols P θ Q js ds →
-    ∃ Θ : Nat → Term, (∀ v < n, Θ v = θ v) ∧ Unifies Θ eqs ∧ (∀ h ∈ H, Proves P (h.sub Θ)) ∧
-      ∀ h ∈ H.take (firstCount P ds), Q (h.sub Θ) := by
-  intro js
-  induction js with
-  | nil =>
-    intro ds n eqs H m h _ θ Q _ hc
-    cases ds with
-    | cons => exact hc.elim
-    | nil =>
-      cases h
-      exact ⟨θ, fun _ _ => rfl, by simp [Unifies], by simp, by simp [firstCount]⟩
-  | cons J js ih =>
-    intro ds n eqs H m h hv θ Q hQ hc
-    cases ds with
-    | nil => exact hc.elim
-    | cons d ds =>
-    obtain ⟨hcol, hrest⟩ := hc
-    have hvJ := hv J (by simp)
-    have hvs : ∀ J' ∈ js, ∀ v ∈ J'.vars, v < n := fun J' m => hv J' (List.mem_cons_of_mem _ m)
-    cases d with
-    | none =>
-      simp only [split] at h
-      obtain ⟨⟨e, H', m'⟩, h1, h2⟩ := Poly.bind_ok h
-      cases h2
-      obtain ⟨Θ, ag, un, pr, _⟩ := ih ds n _ _ _ h1 hvs θ (fun _ => True) (fun _ _ _ _ => trivial) hrest
-      refine ⟨Θ, ag, un, fun h hm => ?_, by simp [firstCount]⟩
-      rcases List.mem_cons.mp hm with rfl | hm
-      · rw [sub_congr _ fun v hx => ag v (hvJ v hx)]
-        exact hcol
-      · exact pr h hm
-    | some r =>
-      obtain ⟨c, ρ, hr, ehead, hbody⟩ := hcol
-      simp only [split, hr] at h
-      split at h
-      case isFalse => cases h
-      split at h
-      case isFalse => cases h
-      rename_i hcv
-      obtain ⟨⟨e, H', m'⟩, h1, h2⟩ := Poly.bind_ok h
-      cases h2
-      have cv : ∀ u ∈ c.head :: c.body, ∀ v ∈ u.vars, v < c.nvars := by
-        intro u hu v hv'
-        have := List.all_eq_true.mp (List.all_eq_true.mp hcv u hu) v hv'
-        simpa using this
-      have keep : ∀ J' : Term, (∀ v ∈ J'.vars, v < n) → J'.sub (ext θ n ρ) = J'.sub θ :=
-        fun J' h => sub_ext J' h
-      obtain ⟨Θ, ag, un, pr, _⟩ := ih ds (n + c.nvars) _ _ _ h1
-        (fun J' m v hx => by have := hvs J' m v hx; omega) (ext θ n ρ) (fun _ => True)
-        (fun _ _ _ _ => trivial)
-        (cols_congr js ds _ (fun J' m => (keep J' (hvs J' m)).symm) hrest)
-      have inst : ∀ u ∈ c.head :: c.body,
-          ((Prolog.rename n none u).sub Θ).strip = (u.sub ρ).strip := by
-        intro u hu
-        refine rename_sub u fun v hx => ?_
-        have := cv u hu v hx
-        rw [ag (n + v) (by omega)]
-        simp only [ext]
-        rw [if_neg (by omega), Nat.add_sub_cancel_left]
-      have old : ∀ v < n, Θ v = θ v := fun v hx => by
-        rw [ag v (by omega)]
-        simp [ext, hx]
-      refine ⟨Θ, old, fun q hq => ?_, fun h hm => ?_, fun h hm => ?_⟩
-      · rcases List.mem_cons.mp hq with rfl | hq
-        · simp only
-          rw [sub_congr J fun v hx => old v (hvJ v hx), inst c.head (by simp)]
-          exact ehead.symm
-        · exact un q hq
-      · rcases List.mem_append.mp hm with hm | hm
-        · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
-          exact .congr (inst b (List.mem_cons_of_mem _ hb)).symm (hbody b hb).1
-        · exact pr h hm
-      · have e : firstCount P (some r :: ds) = (c.body.map (Prolog.rename n none)).length := by
-          simp [firstCount, hr]
-        rw [e, List.take_left] at hm
-        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
-        exact hQ _ _ (inst b (List.mem_cons_of_mem _ hb)).symm (hbody b hb).2
+structure Inv (g : Grammar) (ρ : String → Term → Prop) (P : Program) (t : Thm) (μ : Nat → Nat)
+    (st : St) (θ : Nat → Term) : Prop where
+  Γ : EnvOk g ρ θ st.Γ
+  H : ∀ h ∈ st.H, HOk P μ h.2 (h.1.sub θ)
+  data : ∀ k < t.types.length, tsize ((st.σ.apply (.var k)).sub θ) = μ k
 
-/-- 仮定が導けるなら、それぞれを作った規則がある。 -/
-theorem choose_rules {P θ} : ∀ (js : List Term), (∀ J ∈ js, Proves P (J.sub θ)) →
-    ∃ ks, Derivs P θ js ks ∧ ∀ ds, Compat ds ks → Cols P θ (fun _ => True) js ds := by
-  intro js
-  induction js with
-  | nil =>
-    refine fun _ => ⟨[], trivial, fun ds h => ?_⟩
-    cases ds with
-    | nil => trivial
-    | cons => exact h.elim
-  | cons J js ih =>
-    intro h
-    obtain ⟨ks, hd, hc⟩ := ih fun J' m => h J' (List.mem_cons_of_mem _ m)
-    have hJ := h J (by simp)
-    obtain ⟨n, hn⟩ := hJ.height
-    obtain ⟨k, c, ρ, m, _, hk, e, hb⟩ := hn.inv
-    refine ⟨k :: ks, ⟨⟨c, ρ, hk, e⟩, hd⟩, fun ds hcm => ?_⟩
-    cases ds with
-    | nil => exact hcm.elim
-    | cons d ds =>
-      obtain ⟨hd', hcm⟩ := hcm
-      refine ⟨?_, hc ds hcm⟩
-      rcases hd' with rfl | rfl
-      · exact hJ
-      · exact ⟨c, ρ, hk, e, fun b hm => ⟨(hb b hm).proves, trivial⟩⟩
+/-- 今の場合での、定理の変数の値。 -/
+def valueAt (st : St) (θ : Nat → Term) : Nat → Term := fun j => (st.σ.apply (.var j)).sub θ
 
-/-! ## 3. 停止性 -/
+structure Bounded (t : Thm) (st : St) : Prop where
+  V : ∀ j < t.nvars, ∀ v ∈ (st.σ.apply (.var j)).vars, v < st.n
+  H : ∀ h ∈ st.H, ∀ v ∈ h.1.vars, v < st.n
+  Γ : ∀ p ∈ st.Γ, p.1 < st.n
 
-theorem tsize_smaller (θ : Nat → Term) {p a : Term} (h : smaller p a = true) :
+theorem bounded_ok {t st} (h : st.bounded t = true) : Bounded t st := by
+  unfold St.bounded at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true,
+    List.all_eq_true] at h
+  refine ⟨fun j hj v hv => ?_, fun x hx v hv => ?_, fun p hp => by simpa using h.2 p hp⟩
+  · have := List.all_eq_true.mp (h.1.1 j (List.mem_range.mpr hj)) v hv
+    simpa using this
+  · have := List.all_eq_true.mp (h.1.2 x hx) v hv
+    simpa using this
+
+/-! ## 3. 定理を呼ぶ所と停止性 -/
+
+/-- 位置の順番 `order` の辞書式順序で小さい。 -/
+def LexLt : List Nat → (Nat → Nat) → (Nat → Nat) → Prop
+  | [], _, _ => False
+  | k :: ks, a, b => a k < b k ∨ (a k ≤ b k ∧ LexLt ks a b)
+
+theorem lex_acc : ∀ (order : List Nat) (μ : Nat → Nat), Acc (LexLt order) μ := by
+  intro order
+  induction order with
+  | nil => exact fun μ => ⟨μ, fun _ h => h.elim⟩
+  | cons k ks ih =>
+    have : ∀ x μ, μ k ≤ x → Acc (LexLt (k :: ks)) μ := by
+      intro x
+      induction x using Nat.strongRecOn with
+      | ind x outer =>
+      intro μ hμ
+      have inner := ih μ
+      induction inner with
+      | intro μ _ step =>
+      refine ⟨μ, fun μ' h => ?_⟩
+      rcases h with h | ⟨h1, h2⟩
+      · exact outer (μ' k) (by omega) μ' (Nat.le_refl _)
+      · exact step μ' h2 (by omega)
+    exact fun μ => this (μ k) μ (Nat.le_refl _)
+
+/-- 記録 `v` が本当のことを言っている。 -/
+def VecOk (v : Vec) (μ' μ : Nat → Nat) : Prop :=
+  ∀ k, (v[k]? = some (some true) → μ' k < μ k) ∧ (v[k]? = some (some false) → μ' k ≤ μ k)
+
+theorem lexDec_lt {v μ' μ} (h : VecOk v μ' μ) : ∀ order, lexDec order v = true → LexLt order μ' μ := by
+  intro order
+  induction order with
+  | nil => intro h; simp [lexDec] at h
+  | cons k ks ih =>
+    intro hd
+    simp only [lexDec] at hd
+    split at hd
+    · rename_i e; exact .inl ((h k).1 e)
+    · rename_i e; exact .inr ⟨(h k).2 e, ih hd⟩
+    · cases hd
+
+theorem properSub_tsize (θ : Nat → Term) (a p : Term) (h : properSub a p = true) :
     tsize (a.sub θ) < tsize (p.sub θ) := by
-  cases a with
-  | node => simp [smaller] at h
-  | var x =>
-    simp only [smaller, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at h
-    obtain ⟨hp, hx⟩ := h
-    cases p with
-    | var => simp [isVarPat] at hp
-    | node sp l as =>
-      rw [vars_node] at hx
-      obtain ⟨b, hb, hx⟩ := List.mem_flatMap.mp hx
-      have h1 := tsize_var_le θ b x hx
-      have h2 : tsize (b.sub θ) ≤ ((as.map (sub θ)).map tsize).sum :=
-        le_sum_of_mem' (List.mem_map_of_mem (List.mem_map_of_mem hb))
+  induction p using Prolog.Term.induct' with
+  | var => simp [properSub] at h
+  | node sp l as ih =>
+    unfold properSub at h
+    rw [List.any_eq_true] at h
+    obtain ⟨⟨c, hc⟩, _, h⟩ := h
+    have le : tsize (c.sub θ) < tsize ((Term.node sp l as).sub θ) := by
+      have : tsize (c.sub θ) ≤ ((as.map (sub θ)).map tsize).sum :=
+        le_sum_of_mem' (List.mem_map_of_mem (List.mem_map_of_mem hc))
       simp only [sub, tsize]
       omega
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · have e := congrArg tsize (show (a.sub θ).strip = (c.sub θ).strip by
+        rw [Prolog.strip_sub, Prolog.strip_sub, Prolog.same_sound a c h])
+      rw [tsize_strip, tsize_strip] at e
+      omega
+    · exact Nat.lt_trans (ih c hc h) le
 
-/-! ## まとめ -/
+theorem same_tsize (θ : Nat → Term) (a p : Term) (h : a.same p = true) :
+    tsize (a.sub θ) = tsize (p.sub θ) := by
+  have e := congrArg tsize (show (a.sub θ).strip = (p.sub θ).strip by
+    rw [Prolog.strip_sub, Prolog.strip_sub, Prolog.same_sound a p h])
+  rwa [tsize_strip, tsize_strip] at e
 
-theorem forM_ok {α ε} {f : α → Except ε Unit} {L : List α} (h : L.forM f = .ok ()) :
-    ∀ x ∈ L, f x = .ok () := Poly.forM_ok h
+/-- 引数の大きさ `μ` より小さい所では、定理が言える（帰納法の仮定）。 -/
+def Below (g : Grammar) (P : Program) (t : Thm) (order : List Nat) (μ : Nat → Nat) : Prop :=
+  ∀ μ', LexLt order μ' μ → ∀ (ρ : String → Term → Prop) (θ : Nat → Term), Typed g ρ t θ →
+    (∀ k < t.types.length, tsize (θ k) = μ' k) →
+    (∀ (j : Nat) (J : Term), t.hyps[j]? = some J →
+      ∃ m, ProvesN P m (J.sub θ) ∧ m ≤ μ' (t.types.length + j)) →
+    Concl g ρ P t θ
 
-/-! ## 4. 場合の右側 -/
+/-- 状態 `st` で定理を呼ぶのは、正しい。 -/
+theorem calls_ok {g P t earlier order μ ρ st θ} {cs : List (String × List Term × List Pf)}
+    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (ih : Below g P t order μ)
+    (inv : Inv g ρ P t μ st θ) (hnr : ∀ h ∈ st.H, noRigid h.1 = true)
+    (hdec : ∀ v ∈ vecs t st cs, lexDec order v = true) :
+    CallsOk g P (t :: earlier) θ (st.H.map fun h => rigid h.1) cs := by
+  intro q hq u hf ρ' θl hlen hdata htyped hhyps hlink
+  rw [List.find?_cons] at hf
+  split at hf
+  case h_2 =>
+    have mem := List.mem_of_find?_eq_some hf
+    exact (he u mem).2 ρ' θl htyped hhyps
+  rename_i hname
+  cases hf
+  have hname' : q.1 = t.name := (beq_iff_eq.mp hname).symm
+  have dec : lexDec order (vecOf t st q.2.1 q.2.2) = true := by
+    refine hdec _ (List.mem_map.mpr ⟨q, List.mem_filter.mpr ⟨hq, ?_⟩, rfl⟩)
+    simp [hname']
+  -- 仮定ごとの導出の高さを選ぶ
+  have pick : ∀ j : Nat, ∃ m : Nat, ∀ J : Term, t.hyps[j]? = some J →
+      ProvesN P m (J.sub θl) ∧
+      ((vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (some true) →
+        m < μ (t.types.length + j)) ∧
+      ((vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (some false) →
+        m ≤ μ (t.types.length + j)) := by
+    intro j
+    cases hJ : t.hyps[j]? with
+    | none => exact ⟨0, fun J h => by cases h⟩
+    | some J =>
+    have hj : j < t.hyps.length := (List.getElem?_eq_some_iff.mp hJ).1
+    have pos : (vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (
+        match q.2.2[j]? with
+        | some (.hyp i) =>
+          match st.H[i]? with
+          | some (_, some (k, strict)) => if k = t.types.length + j then some strict else none
+          | _ => none
+        | _ => none) := by
+      unfold vecOf
+      rw [List.getElem?_append_right (by simp)]
+      simp [hj]
+      rfl
+    -- 記録がなければ、どの高さでもよい
+    have anyh : (∀ b, (vecOf t st q.2.1 q.2.2)[t.types.length + j]? ≠ some (some b)) →
+        ∃ m : Nat, ∀ J' : Term, some J = some J' → ProvesN P m (J'.sub θl) ∧
+          ((vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (some true) →
+            m < μ (t.types.length + j)) ∧
+          ((vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (some false) →
+            m ≤ μ (t.types.length + j)) := by
+      intro no
+      obtain ⟨m, hm⟩ := (hhyps J (List.mem_of_getElem? hJ)).height
+      refine ⟨m, fun J' e => ?_⟩
+      cases e
+      exact ⟨hm, fun h => absurd h (no true), fun h => absurd h (no false)⟩
+    cases hs : q.2.2[j]? with
+    | none => exact anyh fun b => by rw [pos, hs]; simp
+    | some pf =>
+    cases pf with
+    | rule => exact anyh fun b => by rw [pos, hs]; simp
+    | thm => exact anyh fun b => by rw [pos, hs]; simp
+    | hyp i =>
+    cases hH : st.H[i]? with
+    | none => exact anyh fun b => by rw [pos, hs]; simp [hH]
+    | some x =>
+    obtain ⟨u, o⟩ := x
+    cases o with
+    | none => exact anyh fun b => by rw [pos, hs]; simp [hH]
+    | some ks =>
+    obtain ⟨k, strict⟩ := ks
+    by_cases hk : k = t.types.length + j
+    case neg => exact anyh fun b => by rw [pos, hs]; simp [hH, hk]
+    have rec' : (vecOf t st q.2.1 q.2.2)[t.types.length + j]? = some (some strict) := by
+      rw [pos, hs]; simp [hH, hk]
+    obtain ⟨m, hm, bound⟩ := inv.H _ (List.mem_of_getElem? hH)
+    obtain ⟨x, hx, ex⟩ := hlink j i J hs hJ
+    rw [List.getElem?_map, hH] at hx
+    simp only [Option.map_some, Option.some.injEq] at hx
+    subst hx
+    rw [unrig_rigid θ u (hnr _ (List.mem_of_getElem? hH))] at ex
+    refine ⟨m, fun J' e => ?_⟩
+    cases e
+    refine ⟨.congr ex.symm hm, fun h => ?_, fun h => ?_⟩
+    · rw [rec'] at h
+      cases h
+      simpa [hk] using bound
+    · rw [rec'] at h
+      cases h
+      simpa [hk] using bound
+  let height : Nat → Nat := fun j => Classical.choose (pick j)
+  let μ' : Nat → Nat := fun k =>
+    if k < t.types.length then tsize (θl k) else height (k - t.types.length)
+  have ok : VecOk (vecOf t st q.2.1 q.2.2) μ' μ := by
+    intro k
+    by_cases hk : k < t.types.length
+    · have hk' : k < q.2.1.length := by omega
+      have pos : (vecOf t st q.2.1 q.2.2)[k]? = some (
+          if q.2.1[k].same (st.σ.apply (.var k)) then some false
+          else if properSub q.2.1[k] (st.σ.apply (.var k)) then some true else none) := by
+        unfold vecOf
+        rw [List.getElem?_append_left (by simpa using hk)]
+        simp [hk, hk']
+      have size : μ' k = tsize (q.2.1[k].sub θ) := by
+        simp only [μ', if_pos hk]
+        rw [hdata k _ (List.getElem?_eq_getElem hk')]
+      rw [pos, size, ← inv.data k hk]
+      constructor
+      · intro h
+        split at h
+        · cases h
+        split at h
+        · rename_i c
+          exact properSub_tsize θ _ _ c
+        · cases h
+      · intro h
+        split at h
+        · rename_i c
+          exact Nat.le_of_eq (same_tsize θ _ _ c)
+        split at h <;> cases h
+    · have e : t.types.length + (k - t.types.length) = k := by omega
+      have size : μ' k = height (k - t.types.length) := by simp [μ', hk]
+      rw [size]
+      cases hJ : t.hyps[k - t.types.length]? with
+      | some J =>
+        have this := (Classical.choose_spec (pick (k - t.types.length)) J hJ).2
+        change (_ → height (k - t.types.length) < μ (t.types.length + (k - t.types.length))) ∧
+          (_ → height (k - t.types.length) ≤ μ (t.types.length + (k - t.types.length))) at this
+        generalize height (k - t.types.length) = m at this ⊢
+        rwa [e] at this
+      | none =>
+        have len : (vecOf t st q.2.1 q.2.2).length ≤ k := by
+          have := List.getElem?_eq_none_iff.mp hJ
+          simp [vecOf]
+          omega
+        rw [List.getElem?_eq_none len]
+        exact ⟨(fun h => by cases h), (fun h => by cases h)⟩
+  refine ih μ' (lexDec_lt ok order dec) ρ' θl htyped (fun k hk => by simp [μ', hk]) fun j J hJ => ?_
+  have := Classical.choose_spec (pick j) J hJ
+  refine ⟨height j, this.1, ?_⟩
+  have : ¬ t.types.length + j < t.types.length := by omega
+  simp [μ', this]
 
 theorem rigBelow_node {n sp l as} (h : ∀ s, l = .rule s → as ≠ []) :
     rigBelow n (.node sp l as) = as.all (rigBelow n) := by
@@ -1083,11 +837,19 @@ theorem rigBelow_mono {n m : Nat} (h : n ≤ m) (t : Term) : rigBelow n t = true
       rw [rigBelow_node c', List.all_eq_true] at hb ⊢
       exact fun a ha => ih a ha (hb a ha)
 
-theorem bodyCalls_cons (l : Call) (ls : List Call) (pf : Pf) :
-    bodyCalls (l :: ls) pf = ((l.name, l.args, l.subs) :: callsList l.subs) ++ bodyCalls ls pf := by
-  simp [bodyCalls, List.flatMap_cons]
+theorem rigBelow_rigid {n : Nat} {t : Term} (h : ∀ v ∈ t.vars, v < n) (hr : noRigid t = true) :
+    rigBelow n (rigid t) = true := by
+  induction t using Prolog.Term.induct' with
+  | var x => simpa [rigid, sub, rig, rigBelow] using h x (by simp [Term.vars])
+  | node sp l as ih =>
+    obtain ⟨hl, ha⟩ := noRigid_node hr
+    simp only [rigid, sub]
+    rw [rigBelow_node fun s e _ => hl s e, List.all_eq_true]
+    intro a m
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp m
+    exact ih b hb (fun v hv => h v (by rw [vars_node]; exact List.mem_flatMap.mpr ⟨b, hb, hv⟩))
+      (ha b hb)
 
-/-- `obtain` 1 つ。受け取った値を `θ` に足せる。 -/
 theorem checkLet_ok {g P thms H Γ l w G Γn w' ρ θ}
     (hg : g.all (fun d => d.alts.all Poly.noTvar) = true) (hw : ∀ t ∈ thms, Wf t)
     (h : checkLet g P thms H Γ l w = .ok (G, Γn, w'))
@@ -1164,24 +926,18 @@ theorem checkLet_ok {g P thms H Γ l w G Γn w' ρ θ}
     intro J hJ
     rw [← inst θ J (wfu.hyps J hJ)]
     exact ih _ (List.mem_map_of_mem hJ)
-  have link : ∀ i J rest, l.subs.head? = some (.hyp i) → u.hyps = J :: rest →
+  have link : ∀ (j i : Nat) (J : Term), l.subs[j]? = some (.hyp i) → u.hyps[j]? = some J →
       ∃ x, H[i]? = some x ∧ (J.sub θl).strip = (unrig θ x).strip := by
-    intro i J rest hhd hJ
-    cases hsubs : l.subs with
-    | nil => rw [hsubs] at hhd; cases hhd
-    | cons p ps =>
-      rw [hsubs] at hhd hcl
-      simp only [List.head?_cons, Option.some.injEq] at hhd
-      subst hhd
-      rw [hJ, List.map_cons] at hcl
-      obtain ⟨x, hx, mem⟩ := collectList_head hcl
-      refine ⟨x, hx, ?_⟩
-      have eg := unrig_congr θ (solved _ mem)
-      have e1 := inst θ J (wfu.hyps J (by simp [hJ]))
-      rw [(hH x (List.mem_of_getElem? hx)).1 σ] at eg
-      have e2 : J.sub θl = unrig θ (σ.apply (J.sub τ)) := e1.symm
-      rw [e2]
-      exact eg
+    intro j i J hp hJ
+    obtain ⟨x, hx, mem⟩ := collectList_get l.subs _ _ eqs _ j i (J.sub τ) hcl hp
+      (by rw [List.getElem?_map, hJ]; rfl)
+    refine ⟨x, hx, ?_⟩
+    have eg := unrig_congr θ (solved _ mem)
+    have e1 := inst θ J (wfu.hyps J (List.mem_of_getElem? hJ))
+    rw [(hH x (List.mem_of_getElem? hx)).1 σ] at eg
+    have e2 : J.sub θl = unrig θ (σ.apply (J.sub τ)) := e1.symm
+    rw [e2]
+    exact eg
   obtain ⟨θ', ag, tex, pr⟩ := hc (l.name, l.args, l.subs) List.mem_cons_self u hf _ θl hlen data
     typed hyps link
   -- 受け取った値を足した割り当て
@@ -1265,46 +1021,19 @@ theorem checkLet_ok {g P thms H Γ l w G Γn w' ρ θ}
       subst hx
       exact hGb
 
-theorem checkLets_ok {g P thms ρ} (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
-    (hw : ∀ t ∈ thms, Wf t) (pf : Pf) : ∀ (ls : List Call) (H : List Term) (Γ : Poly.Env) (w : Nat)
-    (H' : List Term) (Γ' : Poly.Env) (m : Nat) (θ : Nat → Term),
-    checkLets g P thms ls H Γ w = .ok (H', Γ', m) → EnvOk g ρ θ Γ → (∀ p ∈ Γ, p.1 < w) →
-    HypsOk P θ H → (∀ x ∈ H, rigBelow w x = true) →
-    (∀ (θ2 : Nat → Term) (H2 : List Term), (∀ v < w, θ2 v = θ v) → H <+: H2 →
-      CallsOk g P thms θ2 H2 (bodyCalls ls pf)) →
-    ∃ θ2 : Nat → Term, (∀ v < w, θ2 v = θ v) ∧ EnvOk g ρ θ2 Γ' ∧ HypsOk P θ2 H' ∧
-      CallsOk g P thms θ2 H' (calls pf) := by
-  intro ls
-  induction ls with
-  | nil =>
-    intro H Γ w H' Γ' m θ h hΓ _ hH _ hc
-    cases h
-    exact ⟨θ, fun _ _ => rfl, hΓ, hH, by
-      simpa [bodyCalls] using hc θ H (fun _ _ => rfl) (List.prefix_refl _)⟩
-  | cons l ls ih =>
-    intro H Γ w H' Γ' m θ h hΓ hΓb hH hHb hc
-    simp only [checkLets] at h
-    obtain ⟨⟨G, Γn, w'⟩, h1, h2⟩ := Poly.bind_ok h
-    have hcl : CallsOk g P thms θ H ((l.name, l.args, l.subs) :: callsList l.subs) :=
-      fun q hq => hc θ H (fun _ _ => rfl) (List.prefix_refl _) q
-        (by rw [bodyCalls_cons]; exact List.mem_append_left _ hq)
-    simp only at h2
-    obtain ⟨θ1, low, hΓ1, hΓ1b, hH1, hH1b, le⟩ := checkLet_ok hg hw h1 hΓ hΓb hH hHb hcl
-    obtain ⟨θ2, low2, r1, r2, r3⟩ := ih _ _ _ _ _ _ θ1 h2 hΓ1 hΓ1b hH1 hH1b (by
-      intro θ2 H2 ag pre q hq
-      refine hc θ2 H2 (fun v hv => ?_) ?_ q (by rw [bodyCalls_cons]; exact List.mem_append_right _ hq)
-      · rw [ag v (by omega), low v hv]
-      · exact (List.prefix_append H [G]).trans pre)
-    exact ⟨θ2, fun v hv => by rw [low2 v (by omega), low v hv], r1, r2, r3⟩
+/-! ## 4. 葉と、状態を進める操作 -/
 
-theorem checkFinal_ok {g P thms H Γ t c pf V m ρ θ}
+theorem checkDone_ok {g P thms t st label pf vs ρ θ}
     (hg : g.all (fun d => d.alts.all Poly.noTvar) = true) (hw : ∀ u ∈ thms, Wf u) (wf : Wf t)
-    (h : checkFinal g P thms H Γ t c pf V m = .ok ()) (hΓ : EnvOk g ρ θ Γ) (hH : HypsOk P θ H)
-    (hc : CallsOk g P thms θ H (calls pf))
-    (hV : ∀ v ∈ t.goal.vars, v ∉ t.exIdx → noRigid (V v) = true) :
-    ∃ θ' : Nat → Term, (∀ v, v ∉ t.exIdx → θ' v = (V v).sub θ) ∧
-      (∀ p ∈ t.exs, HasType g ρ p.2 (θ' p.1)) ∧ Proves P (t.goal.sub θ') := by
-  unfold checkFinal at h
+    (h : checkDone g P thms t st label pf = .ok vs) (hΓ : EnvOk g ρ θ st.Γ)
+    (hH : ∀ x ∈ st.H, Proves P (x.1.sub θ))
+    (hc : (∀ x ∈ st.H, noRigid x.1 = true) → vs = vecs t st (calls (pf.subst st.σ)) →
+      CallsOk g P thms θ (st.H.map fun h => rigid h.1) (calls (pf.subst st.σ))) :
+    Concl g ρ P t (valueAt st θ) := by
+  unfold checkDone at h
+  split at h
+  case isFalse => cases h
+  rename_i hchk
   simp only at h
   split at h
   · cases h
@@ -1315,413 +1044,469 @@ theorem checkFinal_ok {g P thms H Γ t c pf V m ρ θ}
   split at h
   case isFalse => cases h
   rename_i hex
-  let τ : Nat → Term := fun j => if t.exIdx.contains j then .var (m + j) else rigid (V j)
+  injection h with h
+  rw [Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at hchk
+  obtain ⟨hnrH, hnrV⟩ := hchk
+  have hH' : HypsOk P θ (st.H.map fun h => rigid h.1) := by
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    refine ⟨fun σ' => apply_rigid σ' _, ?_⟩
+    rw [unrig_rigid θ _ (hnrH y hy)]
+    exact hH y hy
+  let V : Nat → Term := fun j => st.σ.apply (.var j)
+  let τ : Nat → Term := fun j => if t.exIdx.contains j then .var (st.n + j) else rigid (V j)
   let θ' : Nat → Term := fun v =>
-    if t.exIdx.contains v then unrig θ (σ.apply (.var (m + v))) else (V v).sub θ
-  have pr := collect_ok hg hw hΓ hH pf _ _ eqs m' hcol (σ := σ)
-    (fun e hm => Prolog.unify_sound _ _ _ hu e hm) hc
+    if t.exIdx.contains v then unrig θ (σ.apply (.var (st.n + v))) else (V v).sub θ
+  have pr := collect_ok hg hw hΓ hH' (pf.subst st.σ) _ _ eqs m' hcol (σ := σ)
+    (fun e hm => Prolog.unify_sound _ _ _ hu e hm) (hc hnrH h.symm)
   have inst : unrig θ (σ.apply (t.goal.sub τ)) = t.goal.sub θ' := by
     rw [Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub θ _ _ wf.goal]
     refine sub_congr _ fun j hj => ?_
     rw [← Prolog.apply_eq_sub]
-    by_cases m' : j ∈ t.exIdx
-    · simp [τ, θ', m']
-    · simp only [τ, θ', List.contains_iff_mem, m', ↓reduceIte, apply_rigid]
-      exact unrig_rigid θ _ (hV j hj m')
+    by_cases m : j ∈ t.exIdx
+    · simp [τ, θ', m]
+    · simp only [τ, θ', List.contains_iff_mem, m, ↓reduceIte, apply_rigid]
+      refine unrig_rigid θ _ ?_
+      have := hnrV j hj
+      rw [Bool.or_eq_true] at this
+      rcases this with c | c
+      · exact absurd (List.contains_iff_mem.mp c) m
+      · exact c
   change Proves P (unrig θ (σ.apply (t.goal.sub τ))) at pr
   rw [inst] at pr
-  refine ⟨θ', fun v hv => by simp [θ', hv], fun p hp => ?_, pr⟩
+  refine ⟨θ', fun v hv => by simp [θ', hv, valueAt, V], fun p hp => ?_, pr⟩
   have mem : p.1 ∈ t.exIdx := List.mem_map.mpr ⟨p, hp, rfl⟩
   have := List.all_eq_true.mp hex p hp
   split at this
   case h_2 => cases this
   rename_i u hun
-  have ht := Poly.has_sound Γ θ hΓ u _ this
+  have ht := Poly.has_sound st.Γ θ hΓ u _ this
   rw [unrigid_sub θ _ u hun] at ht
   simpa [θ', mem] using ht
 
-/-- 場合の右側が検査を通れば、`θm` のもとで結論が言える。 -/
-theorem checkBody_ok {g P thms H Γ t c lets pf V base ρ θm}
-    (hg : g.all (fun d => d.alts.all Poly.noTvar) = true) (hw : ∀ u ∈ thms, Wf u) (wf : Wf t)
-    (h : checkBody g P thms H Γ t c lets pf V base = .ok ()) (hΓ : EnvOk g ρ θm Γ)
-    (hH : HypsOk P θm H)
-    (hc : ∀ (θ2 : Nat → Term) (H2 : List Term), (∀ v < base, θ2 v = θm v) → H <+: H2 →
-      (∀ x ∈ H, rigBelow base x = true) → CallsOk g P thms θ2 H2 (bodyCalls lets pf)) :
-    ∃ θ' : Nat → Term, (∀ v ∈ t.goal.vars, v ∉ t.exIdx → θ' v = (V v).sub θm) ∧
-      (∀ p ∈ t.exs, HasType g ρ p.2 (θ' p.1)) ∧ Proves P (t.goal.sub θ') := by
-  unfold checkBody at h
-  by_cases hchk : (H.all (rigBelow base) && Γ.all (fun p => decide (p.1 < base)) &&
-      t.goal.vars.all fun j =>
-        t.exIdx.contains j || (noRigid (V j) && rigBelow base (rigid (V j)))) = true
-  case neg => rw [if_neg hchk] at h; cases h
-  rw [if_pos hchk] at h
-  simp only [bind, Except.bind, pure, Except.pure] at h
-  cases hl : checkLets g P thms lets H Γ base with
-  | error => rw [hl] at h; cases h
-  | ok r =>
-  obtain ⟨H', Γ', m⟩ := r
-  rw [hl] at h
+theorem stepObtain_ok {g P thms t st call names st' ρ θ μ}
+    (hg : g.all (fun d => d.alts.all Poly.noTvar) = true) (hw : ∀ u ∈ thms, Wf u)
+    (h : stepObtain g P thms t st call names = .ok st') (hb : Bounded t st)
+    (inv : Inv g ρ P t μ st θ) (nd_le : t.types.length ≤ t.nvars)
+    (hc : (∀ x ∈ st.H, noRigid x.1 = true) → CallsOk g P thms θ (st.H.map fun h => rigid h.1)
+      (((call.subst st.σ).name, (call.subst st.σ).args, (call.subst st.σ).subs) ::
+        callsList (call.subst st.σ).subs)) :
+    ∃ θ2, Inv g ρ P t μ st' θ2 ∧ ∀ j < t.nvars, valueAt st' θ2 j = valueAt st θ j := by
+  unfold stepObtain at h
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+  split at h
+  case isFalse => cases h
+  rename_i hchk
+  split at h
+  · cases h
+  rename_i r hlet
+  obtain ⟨G, Γn, n⟩ := r
   simp only at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true,
-    List.all_eq_true] at hchk
-  obtain ⟨⟨hHb, hΓb⟩, hVb⟩ := hchk
-  have vok : ∀ v ∈ t.goal.vars, v ∉ t.exIdx →
-      noRigid (V v) = true ∧ rigBelow base (rigid (V v)) = true := by
-    intro v hv m
-    have := hVb v hv
-    rw [Bool.or_eq_true, Bool.and_eq_true] at this
-    rcases this with c | c
-    · exact absurd (List.contains_iff_mem.mp c) m
-    · exact c
-  obtain ⟨θ2, low, hΓ2, hH2, hc2⟩ := checkLets_ok hg hw pf lets H Γ base H' Γ' m θm hl hΓ
-    (fun p hp => by simpa using hΓb p hp) hH hHb (fun θ2 H2 ag pre => hc θ2 H2 ag pre hHb)
-  obtain ⟨θ', ag, tex, pr⟩ := checkFinal_ok hg hw wf h hΓ2 hH2 hc2 (fun v hv m => (vok v hv m).1)
-  refine ⟨θ', fun v hv m => ?_, tex, pr⟩
-  obtain ⟨nr, rb⟩ := vok v hv m
-  rw [ag v m, ← unrig_rigid θ2 _ nr, ← unrig_rigid θm _ nr]
-  exact unrig_below low _ rb
+  split at h
+  case h_2 => cases h
+  rename_i G' hG
+  split at h
+  case isFalse => cases h
+  rename_i hnrG
+  injection h with h
+  subst h
+  rw [Bool.and_eq_true, List.all_eq_true] at hchk
+  have hnr : ∀ x ∈ st.H, noRigid x.1 = true := hchk.2
+  have hH : HypsOk P θ (st.H.map fun h => rigid h.1) := by
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    refine ⟨fun σ' => apply_rigid σ' _, ?_⟩
+    rw [unrig_rigid θ _ (hnr y hy)]
+    exact (inv.H y hy).proves
+  have hHb : ∀ x ∈ st.H.map (fun h => rigid h.1), rigBelow st.n x = true := by
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    exact rigBelow_rigid (hb.H y hy) (hnr y hy)
+  obtain ⟨θ2, low, hΓ2, _, hH2, _, _⟩ := checkLet_ok hg hw hlet inv.Γ hb.Γ hH hHb (hc hnr)
+  have same : ∀ u : Term, (∀ v ∈ u.vars, v < st.n) → u.sub θ2 = u.sub θ :=
+    fun u h => sub_congr u fun v hv => low v (h v hv)
+  have vals : ∀ j < t.nvars, (st.σ.apply (.var j)).sub θ2 = (st.σ.apply (.var j)).sub θ :=
+    fun j hj => same _ (hb.V j hj)
+  refine ⟨θ2, ⟨hΓ2, ?_, fun k hk => ?_⟩, vals⟩
+  · intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · rw [same _ (hb.H x hx)]
+      exact inv.H x hx
+    · simp only [List.mem_singleton] at hx
+      subst hx
+      show Proves P (G'.sub θ2)
+      rw [unrigid_sub θ2 G G' hG]
+      exact (hH2 G (by simp)).2
+  · show tsize ((st.σ.apply (.var k)).sub θ2) = μ k
+    rw [vals k (by omega)]
+    exact inv.data k hk
 
-theorem checkCase_ok {g P thms t c} (h : checkCase g P thms t c = .ok ()) :
-    c.pats.length = t.types.length ∧ (c.pats.flatMap Term.vars).Nodup ∧
-    ∃ Γ, Poly.bindAll g [] (t.types.zip c.pats) = .ok Γ ∧
-      checkBody g P thms [] Γ t c c.lets c.proof (fun j => (c.pats[j]?).getD (.var j))
-        (bound c.pats) = .ok () := by
-  unfold checkCase at h
-  by_cases hlen : c.pats.length = t.types.length
-  case neg => simp [hlen, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-  simp only [hlen, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
-  by_cases hnd : (c.pats.flatMap Term.vars).Nodup
-  case neg => simp [hnd] at h
-  simp only [hnd, ↓reduceIte] at h
-  by_cases hpn : c.pats.all noRigid = true
-  case neg => simp [hpn] at h
-  simp only [hpn, ↓reduceIte] at h
-  cases hb : Poly.bindAll g [] (t.types.zip c.pats) with
-  | error => rw [hb] at h; cases h
-  | ok Γ =>
-  rw [hb] at h
-  exact ⟨hlen, hnd, Γ, rfl, h⟩
+theorem advance_ok {g P t st σ n new names st' ρ θ θ' μ}
+    (h : St.advance g st σ n new names = .ok st') (hb : Bounded t st) (inv : Inv g ρ P t μ st θ)
+    (nd_le : t.types.length ≤ t.nvars) (low : ∀ v < st.n, θ' v = θ v)
+    (mg : MoreGeneral θ' σ) (hnew : ∀ x ∈ new, HOk P μ x.2 (x.1.sub θ')) :
+    Inv g ρ P t μ st' θ' ∧ ∀ j < t.nvars, (valueAt st' θ' j).strip = (valueAt st θ j).strip := by
+  unfold St.advance at h
+  split at h
+  · cases h
+  rename_i Γ hbind
+  injection h with h
+  subst h
+  have same : ∀ u : Term, (∀ v ∈ u.vars, v < st.n) → u.sub θ' = u.sub θ :=
+    fun u h => sub_congr u fun v hv => low v (h v hv)
+  have vals : ∀ j < t.nvars,
+      (((st.σ ++ σ).apply (.var j)).sub θ').strip = ((st.σ.apply (.var j)).sub θ).strip := by
+    intro j hj
+    rw [Prolog.apply_append, absorb mg, same _ (hb.V j hj)]
+  refine ⟨⟨?_, ?_, fun k hk => ?_⟩, vals⟩
+  · refine Poly.bindAll_sound hbind ?_ (by intro p hp; cases hp)
+    intro q hq
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+    refine (Poly.hasType_strip _ _).mp ?_
+    show HasType g ρ x.2 ((σ.apply (.var x.1)).sub θ').strip
+    rw [← mg x.1, low _ (hb.Γ x hx)]
+    exact (inv.Γ x hx).strip
+  · intro y hy
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    refine HOk.congr (absorb mg x.1).symm ?_
+    rcases List.mem_append.mp hx with hx | hx
+    · rw [same _ (hb.H x hx)]
+      exact inv.H x hx
+    · exact hnew x hx
+  · have e := congrArg tsize (vals k (by omega))
+    rw [tsize_strip, tsize_strip] at e
+    exact e.trans (inv.data k hk)
 
-theorem checkDeriv_ok {g P thms t c} (h : checkDeriv g P thms t c = .ok ()) :
-    ∃ eqs H n σ Γ, split P t.hyps c.dpats t.nvars = .ok (eqs, H, n) ∧
-      Prolog.unifyList 100000 eqs = .ok σ ∧
-      Poly.bindAll g []
-        (t.types.zip ((List.range t.types.length).map fun j => σ.apply (.var j))) = .ok Γ ∧
-      (∀ u ∈ H.map σ.apply, noRigid u = true) ∧
-      hypDecreases t.name (firstCount P c.dpats) (c.lets.map (Call.subst σ))
-        (c.proof.subst σ) = true ∧
-      checkBody g P thms (H.map fun h => rigid (σ.apply h)) Γ t c (c.lets.map (Call.subst σ))
-        (c.proof.subst σ) (fun j => σ.apply (.var j)) n = .ok () := by
-  unfold checkDeriv at h
-  by_cases hp : (decide (c.pats.length = t.types.length) &&
-      c.pats.zipIdx.all fun p => isVarAt p.2 p.1) = true
-  case neg => simp [hp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-  simp only [hp, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
-  cases hs : split P t.hyps c.dpats t.nvars with
-  | error => rw [hs] at h; cases h
-  | ok r =>
-  obtain ⟨eqs, H, n⟩ := r
-  rw [hs] at h
-  simp only at h
-  cases hu : Prolog.unifyList 100000 eqs with
-  | fail => rw [hu] at h; cases h
-  | outOfFuel => rw [hu] at h; cases h
-  | ok σ =>
-  rw [hu] at h
-  simp only at h
-  cases hb : Poly.bindAll g []
-      (t.types.zip ((List.range t.types.length).map fun j => σ.apply (.var j))) with
-  | error => rw [hb] at h; cases h
-  | ok Γ =>
-  rw [hb] at h
-  simp only at h
-  by_cases hnr : ((H.map σ.apply).all noRigid) = true
-  case neg => simp [hnr] at h
-  simp only [hnr, ↓reduceIte] at h
-  by_cases hd : hypDecreases t.name (firstCount P c.dpats) (c.lets.map (Call.subst σ))
-      (c.proof.subst σ) = true
-  case neg => simp [hd] at h
-  simp only [hd, ↓reduceIte] at h
-  exact ⟨eqs, H, n, σ, Γ, rfl, hu, hb, List.all_eq_true.mp hnr, hd, h⟩
+theorem splitRule_ok {g P t st i r names o J c ρ0 μ ρ θ orig}
+    (h : St.splitRule g P st i r names = .ok o) (hb : Bounded t st) (inv : Inv g ρ P t μ st θ)
+    (nd_le : t.types.length ≤ t.nvars)
+    (hi : st.H[i]? = some (J, orig)) (hr : P[r]? = some c)
+    (head : (c.head.sub ρ0).strip = (J.sub θ).strip)
+    (prem : ∀ b ∈ c.body, HOk P μ (orig.map fun p => (p.1, true)) (b.sub ρ0)) :
+    ∃ st', o = some st' ∧ ∃ θ', Inv g ρ P t μ st' θ' ∧
+      ∀ j < t.nvars, (valueAt st' θ' j).strip = (valueAt st θ j).strip := by
+  unfold St.splitRule at h
+  simp only [hi, hr, bind, Except.bind, pure, Except.pure, throw, throwThe,
+    MonadExceptOf.throw] at h
+  split at h
+  case isFalse => cases h
+  have Jb : ∀ v ∈ J.vars, v < st.n := hb.H _ (List.mem_of_getElem? hi)
+  have solved : Unifies (ext θ st.n ρ0) [(J, Prolog.rename st.n none c.head)] := by
+    intro q hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    rw [sub_ext J Jb, rename_sub (ρ := ρ0) c.head fun v _ => by
+      simp only [ext]; rw [if_neg (by omega), Nat.add_sub_cancel_left]]
+    exact head.symm
+  obtain ⟨nf, mg⟩ := unify_complete _ 100000 _ solved
+  unfold unifies at h
+  split at h
+  · rename_i hu
+    exact absurd hu nf
+  · cases h
+  rename_i σ hu
+  split at h
+  · cases h
+  rename_i st' hadv
+  injection h with h
+  have low : ∀ v < st.n, ext θ st.n ρ0 v = θ v := fun v hv => by simp [ext, hv]
+  have new : ∀ x ∈ c.body.map (fun b => (Prolog.rename st.n none b,
+      orig.map fun p => (p.1, true))), HOk P μ x.2 (x.1.sub (ext θ st.n ρ0)) := by
+    intro x hx
+    obtain ⟨b, hb', rfl⟩ := List.mem_map.mp hx
+    refine HOk.congr (rename_sub (ρ := ρ0) b fun v _ => ?_).symm (prem b hb')
+    simp only [ext]
+    rw [if_neg (by omega), Nat.add_sub_cancel_left]
+  obtain ⟨inv', vals⟩ := advance_ok hadv hb inv nd_le low (mg σ hu) new
+  exact ⟨st', h.symm, _, inv', vals⟩
 
-/-- 仮定のない定理。値の大きさの帰納法。 -/
-theorem data_holds {g P earlier t} (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
-    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t)
-    (hhyps : t.hyps = [])
-    (hvars : ∀ x ∈ t.goal.vars, x < t.types.length ∨ x ∈ t.exIdx)
-    (hcases : ∀ c ∈ t.cases, checkCase g P (t :: earlier) t c = .ok ())
-    (hm : missing g 100 t.types (t.cases.map (·.pats)) = none)
-    (hdec : decreases t = true) : Holds g P t := by
-  -- どの引数の大きさで帰納するか
-  have hk : ∃ k, decreasesAt t k = true := by
-    simp only [decreases, Bool.or_eq_true] at hdec
-    rcases hdec with hd | hd
-    · refine ⟨0, ?_⟩
-      simp only [decreasesAt, List.all_eq_true]
-      intro c hc q hq
-      rw [List.all_eq_true] at hd
-      have := hd q (List.mem_flatMap.mpr ⟨c, hc, hq⟩)
-      simp only [Bool.or_eq_true]
-      exact .inl this
-    · obtain ⟨k, _, hk⟩ := List.any_eq_true.mp hd
-      exact ⟨k, hk⟩
-  obtain ⟨k, hk⟩ := hk
-  have thms : ∀ e ∈ t :: earlier, Wf e := fun e hm => by
-    rcases List.mem_cons.mp hm with rfl | hm
-    · exact wf
-    · exact (he e hm).1
-  have main : ∀ N (ρ : String → Term → Prop) (θ : Nat → Term), tsize (θ k) = N →
-      Typed g ρ t θ → Concl g ρ P t θ := by
-    intro N
-    induction N using Nat.strongRecOn with
-    | ind N ih =>
-    intro ρ θ hN typed
-    -- 値に合う場合を選ぶ
-    let vals := (List.range t.types.length).map θ
-    obtain ⟨r, hr, mr⟩ := missing_sound _ _ _ hm vals (by simp [vals]) typed
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hr
-    obtain ⟨hlen, hnd, Γ, hb, hbody⟩ := checkCase_ok (hcases c hc)
-    obtain ⟨θm, hθ⟩ := match_list c.pats (fun p _ => match_subst p) vals mr hnd
-    have at_ : ∀ i (h1 : i < c.pats.length), ((c.pats[i]).sub θm).strip = (θ i).strip := by
-      intro i h1
-      have h2 : i < t.types.length := by omega
-      have := congrArg (·[i]?) hθ
-      simpa [vals, h1, h2] using this
-    have hΓ : EnvOk g ρ θm Γ := by
-      refine Poly.bindAll_sound hb ?_ (by intro p hp; cases hp)
-      intro q hq
-      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
-      obtain ⟨i, hi, e⟩ := List.mem_iff_getElem.mp hp
-      simp only [List.length_zip, Nat.lt_min] at hi
-      rw [List.getElem_zip] at e
-      subst e
-      have ty : HasType g ρ t.types[i] (θ i) :=
-        typed (t.types[i], θ i) (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩)
-      refine (Poly.hasType_strip _ _).mp ?_
-      show HasType g ρ t.types[i] ((c.pats[i]).sub θm).strip
-      rw [at_ i hi.2]
-      exact ty.strip
-    have patsBound : ∀ p ∈ c.pats, ∀ v ∈ p.vars, v < bound c.pats :=
-      fun p hp v hv => lt_bound hp hv
-    obtain ⟨θ', ag, tex, pr⟩ := checkBody_ok hg thms wf hbody hΓ (by intro h hm; cases hm) (by
-      intro θ2 H2 low _ _ q hq u hf ρ' θl hlq hdata htq hhypsq _
-      rw [List.find?_cons] at hf
-      split at hf
-      · -- 自分自身: 帰納法の仮定
-        rename_i hname
-        cases hf
-        have hname' : q.1 = t.name := by
-          have := (beq_iff_eq).mp hname
-          exact this.symm
-        refine ih _ ?_ ρ' θl rfl htq
-        have dec : (bodyCalls c.lets c.proof).all (fun q => q.1 != t.name ||
-            match c.pats[k]?, q.2.1[k]? with
-            | some p, some a => smaller p a
-            | _, _ => false) = true := by
-          simp only [decreasesAt] at hk
-          exact List.all_eq_true.mp hk c hc
-        have := List.all_eq_true.mp dec q hq
-        simp only [hname', bne_self_eq_false, Bool.false_or] at this
-        split at this
-        case h_2 => cases this
-        rename_i p a hp ha
-        have h1 : k < c.pats.length := (List.getElem?_eq_some_iff.mp hp).1
-        have ep : c.pats[k] = p := (List.getElem?_eq_some_iff.mp hp).2
-        have small := tsize_smaller θ2 this
-        have same : p.sub θ2 = p.sub θm :=
-          sub_congr p fun v hv => low v (patsBound p (List.mem_of_getElem? hp) v hv)
-        have sz : tsize (p.sub θm) = tsize (θ k) := by
-          rw [← ep, ← tsize_strip, at_ k h1, tsize_strip]
-        rw [← hN, hdata k a ha]
-        rw [same] at small
+theorem splitData_ok {g P t st x l k names st' sp us μ ρ θ}
+    (h : St.splitData g st x l k names = .ok st') (hb : Bounded t st) (inv : Inv g ρ P t μ st θ)
+    (nd_le : t.types.length ≤ t.nvars) (hx : x < st.n)
+    (hv : θ x = .node sp l us) (hk : us.length = k) :
+    ∃ θ', Inv g ρ P t μ st' θ' ∧
+      ∀ j < t.nvars, (valueAt st' θ' j).strip = (valueAt st θ j).strip := by
+  unfold St.splitData at h
+  simp only at h
+  let ρ0 : Nat → Term := fun i => us[i]?.getD (.var 0)
+  have low : ∀ v < st.n, ext θ st.n ρ0 v = θ v := fun v hv => by simp [ext, hv]
+  have mg : MoreGeneral (ext θ st.n ρ0)
+      [(x, .node none l ((List.range k).map fun i => .var (st.n + i)))] := by
+    intro y
+    by_cases e : y = x
+    · subst e
+      have : ((List.range k).map fun i => Term.var (st.n + i)).map (sub (ext θ st.n ρ0)) = us := by
+        refine List.ext_getElem (by simp [hk]) fun i h1 h2 => ?_
+        simp only [List.map_map, List.getElem_map, List.getElem_range, Function.comp_apply, sub]
+        simp only [ext]
+        rw [if_neg (by omega), Nat.add_sub_cancel_left]
+        simp [ρ0, h2]
+      rw [low y hx, hv]
+      simp only [Prolog.Subst.apply, Prolog.Term.single, ↓reduceIte, sub, this, strip]
+    · simp only [Prolog.Subst.apply, Prolog.Term.single, if_neg e, sub]
+  obtain ⟨inv', vals⟩ := advance_ok h hb inv nd_le low mg (by simp)
+  exact ⟨_, inv', vals⟩
+
+/-! ## 5. 木の検査の健全性 -/
+
+/-- 子の結論は、親の結論になる。 -/
+theorem lift {g ρ P t st st' θ θ'} (wf : Wf t)
+    (vals : ∀ j < t.nvars, (valueAt st' θ' j).strip = (valueAt st θ j).strip)
+    (c : Concl g ρ P t (valueAt st' θ')) : Concl g ρ P t (valueAt st θ) := by
+  obtain ⟨θc, ag, ty, pr⟩ := c
+  refine ⟨fun v => if v ∈ t.exIdx then θc v else valueAt st θ v, fun v hv => by simp [hv],
+    fun p hp => ?_, .congr ?_ pr⟩
+  · have m : p.1 ∈ t.exIdx := List.mem_map.mpr ⟨p, hp, rfl⟩
+    simpa [m] using ty p hp
+  · simp only [Prolog.strip_sub]
+    refine sub_congr _ fun v hv => ?_
+    rw [vars_strip] at hv
+    by_cases m : v ∈ t.exIdx
+    · simp [m]
+    · have : v < t.nvars := by
+        have := lt_bound (L := t.goal :: t.hyps) (List.mem_cons_self) hv
+        unfold Thm.nvars
         omega
-      · -- 前の定理
-        have mem := List.mem_of_find?_eq_some hf
-        exact (he u mem).2 ρ' θl htq hhypsq)
-    refine ⟨fun j => if j ∈ t.exIdx then θ' j else θ j, fun v hv => by simp [hv], fun p hp => ?_, ?_⟩
-    · have m : p.1 ∈ t.exIdx := List.mem_map.mpr ⟨p, hp, rfl⟩
-      simpa [m] using tex p hp
-    refine .congr ?_ pr
-    simp only [Prolog.strip_sub]
-    refine sub_congr _ fun x hx => ?_
-    rw [vars_strip] at hx
-    by_cases hmx : x ∈ t.exIdx
-    · simp [hmx]
-    · have hx' : x < t.types.length := (hvars x hx).resolve_right hmx
-      have i1 : x < c.pats.length := by omega
-      simp only [hmx, ↓reduceIte, ag x hx hmx]
-      simp [i1, at_ x i1]
-  intro ρ θ typed _
-  exact main _ ρ θ rfl typed
+      simp only [m, ↓reduceIte, ag v m, vals v this]
 
-/-- 仮定のある定理。1 番目の仮定の導出の高さの帰納法。 -/
-theorem deriv_holds {g P earlier t} (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
-    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t)
-    (hne : t.hyps ≠ [])
-    (hcases : ∀ c ∈ t.cases, checkDeriv g P (t :: earlier) t c = .ok ())
-    (hm : missingD P 100 t.hyps (t.cases.map (·.dpats)) = none) : Holds g P t := by
-  have nd_le : t.types.length ≤ t.nvars := by unfold Thm.nvars; omega
-  have vars_lt : ∀ u ∈ t.goal :: t.hyps, ∀ v ∈ u.vars, v < t.nvars := by
-    intro u hu v hv
-    have := lt_bound hu hv
-    unfold Thm.nvars
-    omega
-  have thms : ∀ e ∈ t :: earlier, Wf e := fun e hm => by
-    rcases List.mem_cons.mp hm with rfl | hm
-    · exact wf
-    · exact (he e hm).1
-  have main : ∀ N (ρ : String → Term → Prop) (θ : Nat → Term), Typed g ρ t θ →
-      ∀ J0 rest, t.hyps = J0 :: rest → ProvesN P N (J0.sub θ) →
-      (∀ J ∈ rest, Proves P (J.sub θ)) → Concl g ρ P t θ := by
-    intro N
-    induction N using Nat.strongRecOn with
-    | ind N ih =>
-    intro ρ θ typed J0 rest hhyps h0 hrest
-    -- 仮定を作った規則に合う場合を選ぶ
-    obtain ⟨r, c0, ρ0, m, rfl, hr, e0, hb0⟩ := h0.inv
-    obtain ⟨ks, hd, hcols⟩ := choose_rules rest hrest
-    have hderivs : Derivs P θ t.hyps (r :: ks) := by
-      rw [hhyps]
-      exact ⟨⟨c0, ρ0, hr, e0⟩, hd⟩
-    obtain ⟨row, hrow, compat⟩ := missingD_sound _ _ _ hm θ _ hderivs
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hrow
-    have cols : Cols P θ (ProvesN P m) t.hyps c.dpats := by
-      rw [hhyps]
-      cases hdp : c.dpats with
-      | nil => rw [hdp] at compat; exact compat.elim
-      | cons d ds =>
-        rw [hdp] at compat
-        obtain ⟨hd', compat⟩ := compat
-        refine ⟨?_, hcols ds compat⟩
-        rcases hd' with rfl | rfl
-        · exact h0.proves
-        · exact ⟨c0, ρ0, hr, e0, fun b hb => ⟨(hb0 b hb).proves, hb0 b hb⟩⟩
-    obtain ⟨eqs, H, n, σ, Γ, hs, hu, hb, hnrH, hdec, hbody⟩ := checkDeriv_ok (hcases c hc)
-    obtain ⟨Θ, old, solved, prH, smallH⟩ := split_ok t.hyps c.dpats t.nvars eqs H n hs
-      (fun J hJ => vars_lt J (List.mem_cons_of_mem _ hJ)) θ (ProvesN P m)
-      (fun _ _ e h => .congr e h) cols
-    have mg : MoreGeneral Θ σ := (unify_complete Θ _ _ solved).2 σ hu
-    have hΓ : EnvOk g ρ Θ Γ := by
-      refine Poly.bindAll_sound hb ?_ (by intro p hp; cases hp)
-      intro q hq
-      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
-      obtain ⟨i, hi, e⟩ := List.mem_iff_getElem.mp hp
-      simp only [List.length_zip, List.length_map, List.length_range, Nat.lt_min] at hi
-      rw [List.getElem_zip, List.getElem_map, List.getElem_range] at e
-      subst e
-      have typed_i : HasType g ρ t.types[i] (θ i) :=
-        typed (t.types[i], θ i) (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩)
-      refine (Poly.hasType_strip _ _).mp ?_
-      show HasType g ρ t.types[i] ((σ.apply (.var i)).sub Θ).strip
-      rw [← mg i, old i (by omega)]
-      exact typed_i.strip
-    have hH : HypsOk P Θ (H.map fun h => rigid (σ.apply h)) := by
-      intro x hx
-      obtain ⟨h0', hm0, rfl⟩ := List.mem_map.mp hx
-      refine ⟨fun σ' => apply_rigid σ' _, ?_⟩
-      rw [unrig_rigid Θ _ (hnrH _ (List.mem_map_of_mem hm0))]
-      exact .congr (absorb mg h0').symm (prH h0' hm0)
-    obtain ⟨θ', ag, tex, pr⟩ := checkBody_ok hg thms wf hbody hΓ hH (by
-      intro θ2 H2 low pre hbelow q hq u hf ρ' θl hlq hdata htq hhq link
-      rw [List.find?_cons] at hf
-      split at hf
-      · -- 自分自身: 帰納法の仮定
-        rename_i hname
-        cases hf
-        have hname' : q.1 = t.name := by
-          have := (beq_iff_eq).mp hname
-          exact this.symm
-        have dec := List.all_eq_true.mp hdec q hq
-        simp only [hname', bne_self_eq_false, Bool.false_or] at dec
-        split at dec
-        case h_2 => cases dec
-        rename_i i tail hq2
-        have hi : i < firstCount P c.dpats := of_decide_eq_true dec
-        obtain ⟨x, hx, ex⟩ := link i J0 rest (by rw [hq2]; rfl) hhyps
-        have hmap : (H.map fun h => rigid (σ.apply h))[i]? = some x := by
-          obtain ⟨more, rfl⟩ := pre
-          rw [List.getElem?_append] at hx
-          split at hx
-          · exact hx
-          · rename_i hlt
-            exfalso
-            apply hlt
-            have : firstCount P c.dpats ≤ H.length := by
-              cases hds : c.dpats with
-              | nil => simp [firstCount]
-              | cons d ds =>
-                cases d with
-                | none => simp [firstCount]
-                | some r' =>
-                  cases hys : t.hyps with
-                  | nil => simp [hys, hds, split] at hs
-                  | cons J js =>
-                    rw [hys, hds] at hs
-                    simp only [split] at hs
-                    cases hr' : P[r']? with
-                    | none => rw [hr'] at hs; cases hs
-                    | some c' =>
-                      rw [hr'] at hs
-                      simp only at hs
-                      split at hs
-                      case isFalse => cases hs
-                      split at hs
-                      case isFalse => cases hs
-                      obtain ⟨⟨e, H', m'⟩, _, h2⟩ := Poly.bind_ok hs
-                      cases h2
-                      simp [firstCount, hr']
-            simp only [List.length_map]
-            omega
-        rw [List.getElem?_map, Option.map_eq_some_iff] at hmap
-        obtain ⟨h0', hget, rfl⟩ := hmap
-        have hmem : h0' ∈ H.take (firstCount P c.dpats) :=
-          List.mem_iff_getElem?.mpr ⟨i, by rw [List.getElem?_take, if_pos hi]; exact hget⟩
-        have inH := List.mem_of_getElem? hget
-        rw [unrig_below low _ (hbelow _ (List.mem_map_of_mem inH)),
-          unrig_rigid Θ _ (hnrH _ (List.mem_map_of_mem inH))] at ex
-        have small : ProvesN P m (J0.sub θl) :=
-          .congr (ex.trans (absorb mg h0')).symm (smallH h0' hmem)
-        exact ih m (by omega) ρ' θl htq J0 rest hhyps small
-          (fun J hJ => hhq J (by rw [hhyps]; exact List.mem_cons_of_mem _ hJ))
-      · -- 前の定理
-        have mem := List.mem_of_find?_eq_some hf
-        exact (he u mem).2 ρ' θl htq hhq)
-    refine ⟨fun j => if j ∈ t.exIdx then θ' j else θ j, fun v hv => by simp [hv], fun p hp => ?_, ?_⟩
-    · have m : p.1 ∈ t.exIdx := List.mem_map.mpr ⟨p, hp, rfl⟩
-      simpa [m] using tex p hp
-    refine .congr ?_ pr
-    simp only [Prolog.strip_sub]
-    refine sub_congr _ fun x hx => ?_
-    rw [vars_strip] at hx
-    by_cases hmx : x ∈ t.exIdx
-    · simp [hmx]
-    · have lt := vars_lt t.goal (by simp) x hx
-      simp only [hmx, ↓reduceIte, ag x hx hmx]
-      rw [← mg x, old x lt]
-  intro ρ θ typed hyps
-  cases hh : t.hyps with
-  | nil => exact absurd hh hne
-  | cons J0 rest =>
-    rw [hh] at hyps
-    obtain ⟨N, hN⟩ := (hyps J0 (by simp)).height
-    exact main N ρ θ typed J0 rest hh hN fun J hJ => hyps J (List.mem_cons_of_mem _ hJ)
+variable {g : Grammar} {P : Program} {t : Thm} {earlier : List Thm} {order : List Nat}
+  {μ : Nat → Nat} {ρ : String → Term → Prop}
+
+mutual
+theorem checkBody_ok (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
+    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t) (ih : Below g P t order μ) :
+    ∀ (b : Body) (st : St) (vs : List Vec), checkBody g P (t :: earlier) t b st = .ok vs →
+      (∀ v ∈ vs, lexDec order v = true) → ∀ θ, Inv g ρ P t μ st θ →
+      Concl g ρ P t (valueAt st θ)
+  | .done label pf, st, vs => by
+    intro h hd θ inv
+    simp only [checkBody] at h
+    have hw : ∀ u ∈ t :: earlier, Wf u := fun u hu => by
+      rcases List.mem_cons.mp hu with rfl | hu
+      · exact wf
+      · exact (he u hu).1
+    exact checkDone_ok hg hw wf h inv.Γ (fun x hx => (inv.H x hx).proves) fun hnr e =>
+      calls_ok he ih inv hnr (e ▸ hd)
+  | .obtain label call names rest, st, vs => by
+    intro h hd θ inv
+    simp only [checkBody] at h
+    have hw : ∀ u ∈ t :: earlier, Wf u := fun u hu => by
+      rcases List.mem_cons.mp hu with rfl | hu
+      · exact wf
+      · exact (he u hu).1
+    split at h
+    · cases h
+    rename_i st' hs
+    split at h
+    · cases h
+    rename_i ws hrest
+    injection h with h
+    have nd_le : t.types.length ≤ t.nvars := by unfold Thm.nvars; omega
+    have hb : st.bounded t = true := by
+      unfold stepObtain at hs
+      simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hs
+      split at hs
+      case isTrue c =>
+        rw [Bool.and_eq_true] at c
+        exact c.1
+      case isFalse => cases hs
+    obtain ⟨θ2, inv2, vals⟩ := stepObtain_ok hg hw hs (bounded_ok hb) inv nd_le fun hnr =>
+      calls_ok he ih inv hnr fun v hv => hd v (h ▸ List.mem_append_left _ hv)
+    have r := checkBody_ok hg he wf ih rest st' ws hrest
+      (fun v hv => hd v (h ▸ List.mem_append_right _ hv)) θ2 inv2
+    exact lift wf (fun j hj => by rw [vals j hj]) r
+  | .split label i bs, st, vs => by
+    intro h hd θ inv
+    simp only [checkBody] at h
+    split at h
+    · cases h
+    rename_i J orig hi
+    split at h
+    case isFalse => cases h
+    rename_i hchk
+    split at h
+    · cases h
+    rename_i hcov
+    rw [Bool.and_eq_true] at hchk
+    have hb := bounded_ok hchk.1
+    -- 仮定を作った規則を取り出す
+    have hok := inv.H _ (List.mem_of_getElem? hi)
+    have : ∃ (r : Nat) (c : Clause) (ρ0 : Nat → Term), P[r]? = some c ∧ (c.head.sub ρ0).strip = (J.sub θ).strip ∧
+        ∀ b ∈ c.body, HOk P μ (orig.map fun p => (p.1, true)) (b.sub ρ0) := by
+      cases orig with
+      | none =>
+        obtain ⟨n, hn⟩ := Proves.height (show Proves P (J.sub θ) from hok)
+        obtain ⟨r, c, ρ0, m, _, hr, e, hb⟩ := hn.inv
+        exact ⟨r, c, ρ0, hr, e, fun b hm => (hb b hm).proves⟩
+      | some ks =>
+        obtain ⟨k, s⟩ := ks
+        obtain ⟨n, hn, bnd⟩ := hok
+        obtain ⟨r, c, ρ0, m, hm, hr, e, hb⟩ := hn.inv
+        refine ⟨r, c, ρ0, hr, e, fun b hb' => ⟨m, hb b hb', ?_⟩⟩
+        cases s <;> simp at bnd ⊢ <;> omega
+    obtain ⟨r, c, ρ0, hr, ehead, prem⟩ := this
+    have mem : r ∈ bs.rules := by
+      have := List.find?_eq_none.mp hcov r
+        (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hr).1)
+      by_cases m : r ∈ bs.rules
+      · exact m
+      exfalso
+      apply this
+      have solved : Unifies (ext θ st.n ρ0) [(J, Prolog.rename st.n none c.head)] := by
+        intro q hq
+        simp only [List.mem_singleton] at hq
+        subst hq
+        rw [sub_ext J (hb.H _ (List.mem_of_getElem? hi)), rename_sub (ρ := ρ0) c.head fun v _ => by
+          simp only [ext]; rw [if_neg (by omega), Nat.add_sub_cancel_left]]
+        exact ehead.symm
+      have nf := (unify_complete _ 100000 _ solved).1
+      simp only [hr, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, m,
+        decide_false, true_and]
+      unfold unifies
+      split
+      · rename_i hu; exact absurd hu nf
+      · rfl
+    exact checkRules_ok hg he wf ih i bs st vs h hd θ inv hb r mem J orig c ρ0 hi hr ehead prem
+  | .data label x bs, st, vs => by
+    intro h hd θ inv
+    simp only [checkBody] at h
+    split at h
+    · cases h
+    rename_i T hT
+    split at h
+    · cases h
+    rename_i S hS
+    split at h
+    case isFalse => cases h
+    rename_i hchk
+    rw [Bool.and_eq_true, List.all_eq_true] at hchk
+    have hb := bounded_ok hchk.1
+    have mem : (x, T) ∈ st.Γ := by
+      obtain ⟨l1, l2, e, _⟩ := List.lookup_eq_some_iff.mp hT
+      rw [e]; simp
+    obtain ⟨s, hs, fit⟩ := Poly.shapes_complete (inv.Γ _ mem) _ _ hS
+    have := hchk.2 s hs
+    split at this
+    case h_2 => cases this
+    rename_i l As
+    obtain ⟨_, sp, us, hv, hlen, _⟩ := fit
+    exact checkCtors_ok hg he wf ih x bs st vs h hd θ inv hb (hb.Γ _ mem) l As.length
+      (by
+        obtain ⟨c, hm, e⟩ := List.any_eq_true.mp this
+        exact of_decide_eq_true e ▸ hm) sp us hv hlen.symm
+
+theorem checkRules_ok (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
+    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t) (ih : Below g P t order μ) (i : Nat) :
+    ∀ (bs : Branches) (st : St) (vs : List Vec), checkRules g P (t :: earlier) t i bs st = .ok vs →
+      (∀ v ∈ vs, lexDec order v = true) → ∀ θ, Inv g ρ P t μ st θ → Bounded t st →
+      ∀ r ∈ bs.rules, ∀ (J : Term) (orig : Origin) (c : Prolog.Clause) (ρ0 : Nat → Term),
+      st.H[i]? = some (J, orig) → P[r]? = some c → (c.head.sub ρ0).strip = (J.sub θ).strip →
+      (∀ b ∈ c.body, HOk P μ (orig.map fun p => (p.1, true)) (b.sub ρ0)) →
+      Concl g ρ P t (valueAt st θ)
+  | .nil, _, _ => by
+    intro _ _ _ _ _ r hr
+    simp [Branches.rules] at hr
+  | .cons r' _ _ names b rest, st, vs => by
+    intro h hd θ inv hb r hr J orig c ρ0 hi hP ehead prem
+    simp only [checkRules] at h
+    have nd_le : t.types.length ≤ t.nvars := by unfold Thm.nvars; omega
+    split at h
+    · cases h
+    · rename_i hsplit
+      by_cases e : r = r'
+      · subst e
+        obtain ⟨st', ho, _⟩ := splitRule_ok hsplit hb inv nd_le hi hP ehead prem
+        cases ho
+      · have : r ∈ rest.rules := by simpa [Branches.rules, e] using hr
+        exact checkRules_ok hg he wf ih i rest st vs h hd θ inv hb r this J orig c ρ0 hi hP ehead prem
+    · rename_i st' hsplit
+      split at h
+      · cases h
+      rename_i vs1 hbody
+      split at h
+      · cases h
+      rename_i ws hrest
+      injection h with h
+      by_cases e : r = r'
+      · subst e
+        obtain ⟨st2, ho, θ', inv', vals⟩ := splitRule_ok hsplit hb inv nd_le hi hP ehead prem
+        cases ho
+        have res := checkBody_ok hg he wf ih b st' vs1 hbody
+          (fun v hv => hd v (h ▸ List.mem_append_left _ hv)) θ' inv'
+        exact lift wf vals res
+      · have : r ∈ rest.rules := by simpa [Branches.rules, e] using hr
+        exact checkRules_ok hg he wf ih i rest st ws hrest
+          (fun v hv => hd v (h ▸ List.mem_append_right _ hv)) θ inv hb r this J orig c ρ0 hi hP
+          ehead prem
+
+theorem checkCtors_ok (hg : g.all (fun d => d.alts.all Poly.noTvar) = true)
+    (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t) (ih : Below g P t order μ) (x : Nat) :
+    ∀ (bs : Branches) (st : St) (vs : List Vec), checkCtors g P (t :: earlier) t x bs st = .ok vs →
+      (∀ v ∈ vs, lexDec order v = true) → ∀ θ, Inv g ρ P t μ st θ → Bounded t st → x < st.n →
+      ∀ (l : Label) (k : Nat), (l, k) ∈ bs.ctors → ∀ sp us, θ x = .node sp l us → us.length = k →
+      Concl g ρ P t (valueAt st θ)
+  | .nil, _, _ => by
+    intro _ _ _ _ _ _ l k hm
+    simp [Branches.ctors] at hm
+  | .cons _ l' k' names b rest, st, vs => by
+    intro h hd θ inv hb hx l k hm sp us hv hlen
+    simp only [checkCtors] at h
+    have nd_le : t.types.length ≤ t.nvars := by unfold Thm.nvars; omega
+    split at h
+    · cases h
+    rename_i st' hsplit
+    split at h
+    · cases h
+    rename_i vs1 hbody
+    split at h
+    · cases h
+    rename_i ws hrest
+    injection h with h
+    by_cases e : (l, k) = (l', k')
+    · cases e
+      obtain ⟨θ', inv', vals⟩ := splitData_ok hsplit hb inv nd_le hx hv hlen
+      have res := checkBody_ok hg he wf ih b st' vs1 hbody
+        (fun v hv => hd v (h ▸ List.mem_append_left _ hv)) θ' inv'
+      exact lift wf vals res
+    · have : (l, k) ∈ rest.ctors := by
+        rcases List.mem_cons.mp hm with c | c
+        · exact absurd c e
+        · exact c
+      exact checkCtors_ok hg he wf ih x rest st ws hrest
+        (fun v hv => hd v (h ▸ List.mem_append_right _ hv)) θ inv hb hx l k this sp us hv hlen
+end
+
+/-! ## まとめ -/
 
 theorem thm_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e)
     (h : checkThm g P earlier t = .ok ()) : Wf t ∧ Holds g P t := by
   unfold checkThm at h
-  by_cases hnr : (noRigid t.goal && t.hyps.all noRigid) = true
-  case neg => simp [hnr, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-  simp only [hnr, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
-  by_cases hg : (g.all fun d => d.alts.all Poly.noTvar) = true
-  case neg => rw [if_neg hg] at h; cases h
-  rw [if_pos hg] at h
-  by_cases hdup : earlier.any (·.name == t.name) = true
-  case pos => simp [hdup] at h
-  simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
-  by_cases hex : (decide t.exIdx.Nodup && (t.exIdx.all fun x => decide (t.types.length ≤ x)) &&
-      t.hyps.all fun h => h.vars.all fun v => !t.exIdx.contains v) = true
-  case neg => rw [if_neg hex] at h; cases h
-  rw [if_pos hex] at h
+  split at h
+  · cases h
+  rename_i hstmt
+  split at h
+  · cases h
+  rename_i vs hbody
+  simp only at h
+  split at h
+  case isFalse => cases h
+  rename_i hdec
+  rw [List.all_eq_true] at hdec
+  -- 定理の形の条件
+  unfold checkStmt at hstmt
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hstmt
+  split at hstmt
+  case isFalse => cases hstmt
+  rename_i hnr
+  split at hstmt
+  case isFalse => cases hstmt
+  rename_i hg
+  split at hstmt
+  case isTrue => cases hstmt
+  split at hstmt
+  case isFalse => cases hstmt
+  rename_i hex
   rw [Bool.and_eq_true, List.all_eq_true] at hnr
   rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at hex
   have wf : Wf t := by
@@ -1730,67 +1515,84 @@ theorem thm_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e)
     have := List.all_eq_true.mp (hex.2 J hJ) v hv
     simp [m] at this
   refine ⟨wf, ?_⟩
-  by_cases hemp : t.hyps.isEmpty = true
-  · simp only [hemp, ↓reduceIte] at h
-    by_cases hvars : (t.goal.vars.all fun x =>
-        decide (x < t.types.length) || t.exIdx.contains x) = true
-    case neg => rw [if_neg hvars] at h; cases h
-    rw [if_pos hvars] at h
-    cases hcases : t.cases.forM (checkCase g P (t :: earlier) t) with
-    | error => rw [hcases] at h; cases h
-    | ok =>
-    rw [hcases] at h
-    simp only at h
-    cases hm : missing g 100 t.types (t.cases.map (·.pats)) with
-    | some w => rw [hm] at h; cases h
-    | none =>
-    rw [hm] at h
-    simp only at h
-    by_cases hdec : decreases t = true
-    case neg => simp [hdec] at h
-    rw [List.all_eq_true] at hvars
-    exact data_holds hg he wf (by simpa using hemp)
-      (fun x hx => by simpa using hvars x hx) (forM_ok hcases) hm hdec
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at h
-    cases hcases : t.cases.forM (checkDeriv g P (t :: earlier) t) with
-    | error => rw [hcases] at h; cases h
-    | ok =>
-    rw [hcases] at h
-    simp only at h
-    cases hm : missingD P 100 t.hyps (t.cases.map (·.dpats)) with
-    | some w => rw [hm] at h; cases h
-    | none => exact deriv_holds hg he wf (fun e => hemp (by simp [e])) (forM_ok hcases) hm
+  -- 引数の大きさの辞書式順序で帰納する
+  let order := findOrder (t.types.length + t.hyps.length) (vs.length + 1) vs
+  have main : ∀ (μ : Nat → Nat) (ρ : String → Term → Prop) (θ : Nat → Term), Typed g ρ t θ →
+      (∀ k < t.types.length, tsize (θ k) = μ k) →
+      (∀ (j : Nat) (J : Term), t.hyps[j]? = some J →
+        ∃ m, ProvesN P m (J.sub θ) ∧ m ≤ μ (t.types.length + j)) →
+      Concl g ρ P t θ := by
+    intro μ
+    induction lex_acc order μ with
+    | intro μ _ ih =>
+    intro ρ θ typed hdata hhyps
+    have inv : Inv g ρ P t μ (.init t) θ := by
+      refine ⟨?_, ?_, fun k hk => ?_⟩
+      · intro p hp
+        obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hp
+        exact typed (t.types[i], θ i) (List.mem_iff_getElem.mpr ⟨i, by simpa using hi, by simp⟩)
+      · intro x hx
+        obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hx
+        obtain ⟨m, hm, le⟩ := hhyps i _ (List.getElem?_eq_getElem hi)
+        exact ⟨m, hm, by simpa using le⟩
+      · simpa [St.init, Prolog.Subst.apply, sub] using hdata k hk
+    have res := checkBody_ok hg he wf (order := order) (μ := μ) (ρ := ρ) ih t.body _ vs hbody
+      hdec θ inv
+    have e : valueAt (.init t) θ = θ := by
+      funext j
+      simp [valueAt, St.init, Prolog.Subst.apply, sub]
+    rwa [e] at res
+  intro ρ θ typed hyps
+  have heights : ∀ j : Nat, ∃ m : Nat, ∀ J : Term, t.hyps[j]? = some J → ProvesN P m (J.sub θ) := by
+    intro j
+    cases hJ : t.hyps[j]? with
+    | none => exact ⟨0, fun J h => by cases h⟩
+    | some J =>
+      obtain ⟨m, hm⟩ := (hyps J (List.mem_of_getElem? hJ)).height
+      exact ⟨m, fun J' e => by cases e; exact hm⟩
+  let μ : Nat → Nat := fun k =>
+    if k < t.types.length then tsize (θ k)
+    else Classical.choose (heights (k - t.types.length))
+  refine main μ ρ θ typed (fun k hk => by simp [μ, hk]) fun j J hJ => ?_
+  refine ⟨_, Classical.choose_spec (heights j) J hJ, ?_⟩
+  have : ¬ t.types.length + j < t.types.length := by omega
+  simp [μ, this]
 
-theorem checkAll_sound {g P} : ∀ (rest earlier : List Thm),
-    (∀ e ∈ earlier, Wf e ∧ Holds g P e) → checkAll g P earlier rest = .ok () →
-    ∀ t ∈ rest, Holds g P t := by
+theorem checkDecls_sound {src : Poly.Source} : ∀ (rest : List Decl) (earlier : List Thm),
+    (∀ e ∈ earlier, Wf e ∧ Holds src.grammar src.program e) →
+    checkDecls src earlier rest = .ok () → ∀ d ∈ rest, Holds src.grammar src.program d.thm := by
   intro rest
   induction rest with
   | nil => simp
-  | cons t rest ih =>
+  | cons d rest ih =>
     intro earlier he h u hu
-    unfold checkAll at h
+    unfold checkDecls at h
+    simp only at h
     split at h
-    case h_2 => cases h
+    · cases h
+    rename_i body _
+    split at h
+    · cases h
     rename_i hok
     have ht := thm_holds he hok
     rcases List.mem_cons.mp hu with rfl | hu
     · exact ht.2
-    · refine ih (t :: earlier) (fun e hm => ?_) h u hu
+    · refine ih ({ d.thm with body } :: earlier) (fun e hm => ?_) h u hu
       rcases List.mem_cons.mp hm with rfl | hm
       · exact ht
       · exact he e hm
 
-/-- エラーがなければ、どの定理も、型の合うすべての値について、規則だけで導ける。 -/
+/-- エラーがなければ、書いたどの定理も言える。型変数がどんな型でも、値の引数の型の
+どんな値についても、仮定が規則だけで導けるなら、「ある」値があって、判断が規則だけで導ける。 -/
 theorem errors_sound (src : Source) (h : errors src = []) :
-    ∀ t ∈ src.thms, Holds src.poly.grammar src.poly.program t := by
+    ∀ d ∈ src.decls, Holds src.poly.grammar src.poly.program d.thm := by
   unfold errors at h
   simp only at h
   by_cases ht : (Poly.typeErrors src.poly).isEmpty = true
   · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    cases hc : checkAll src.poly.grammar src.poly.program [] src.thms with
+    cases hc : checkDecls src.poly [] src.decls with
     | error => rw [hc] at h; simp at h
-    | ok => exact checkAll_sound _ [] (by simp) hc
+    | ok => exact checkDecls_sound _ [] (by simp) hc
   · simp only [ht, Bool.not_false, ↓reduceIte] at h
     rw [h] at ht
     simp at ht

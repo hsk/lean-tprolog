@@ -38,13 +38,21 @@ proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in plusS[D]
 theorem appendNil[X : list[a]] shows append[X, [], X]
 ```
 
+値も導出も、何段でも深く場合分けできる。右側で `cases` を使うと、その場で分けられる。
+
+```
+proof leTotal[succ[M], succ[N]] by
+  obtain D from leTotal[M, N] in cases D with (left[E] => left[leS[E]] | right[E] => right[leS[E]])
+```
+
+停止性は、引数（値と仮定）の順番を選んだ辞書式順序で調べる。順番は検査器が自分で見つける。
+
 仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
 
 ## まだないもの
 
-- 仮定のある定理で、値の引数を場合分けすること（値は変数のまま置く）
-- 仮定の形を 2 段以上書くこと（`leS[leS[D]]`）。補題に分ける
-- 受け取った導出を、その場で場合分けすること（仮定のある補題に分ける）
-- もっと複雑な停止性（辞書式順序など）。仮定のある定理は、1 番目の仮定の中身を 1 番目に渡す形だけ
+- 定理どうしの相互再帰
+- 自分で大きさ（測度）を指定する停止性。小さくなるのは、項や導出の中身を取り出した時だけ
+- `cases` は右側の一番外（`obtain` の後）だけで、規則の引数の中には書けない
 - 規則の型検査はモードの検査も兼ねるので、`le[M, K] :- le[M, N], le[N, K]` のように入力が決まらない規則は書けない（定理としては書ける）
 - Isabelle 風の書き方との比較（計画の 4 段目）

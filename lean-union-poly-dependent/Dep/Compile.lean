@@ -1,0 +1,312 @@
+import Dep.Check
+
+/-!
+# 節と `cases` を、証明の木に直す
+
+利用者は、深い形の節や `cases` を書く。ここで 1 段ずつの場合分け（`Body`）に直す。
+できた木は `checkThm` が検査し直すので、この部分は信用しなくてよい。
+-/
+namespace Dep
+open Mixfix
+open Poly (Pat Grammar Shape shapesOf)
+open Prolog (Term Clause Program)
+
+/-- 名前が指すもの。 -/
+inductive Bind where
+  | val (t : Term)
+  | hyp (i : Nat)
+  deriving Inhabited
+
+abbrev Scope := List (String × Bind)
+
+/-- 読んだだけの節。`cells` の変数は `names` の番号。 -/
+structure Row where
+  cells : List (Option Term)
+  names : List String
+  binds : Scope := []
+  body : Tree
+  label : String
+  id : Nat
+  deriving Inhabited
+
+/-- 場合分けする位置。値（の項）か、仮定の番号。 -/
+inductive Col where
+  | data (t : Term)
+  | deriv (i : Nat)
+  deriving Inhabited
+
+structure Ctx where
+  g : Grammar
+  P : Program
+  ruleNames : List (List String)
+  ops : Ops
+  thms : List Thm
+  thm : Thm
+
+abbrev CompileM := Except CheckError
+
+def fail {α} (label msg : String) : CompileM α := .error { label, msg }
+
+/-! ## 名前の解決 -/
+
+/-- 値の項を読む。名前は `scope` にあるもの。 -/
+def valueOf (label : String) (scope : Scope) (t : Tree) : CompileM Term := do
+  let (u, names) := Prolog.toTerm [] t
+  let vals ← names.mapM fun x =>
+    match scope.lookup x with
+    | some (.val v) => pure v
+    | some (.hyp _) => fail label s!"'{x}' は仮定の名前で、値ではありません"
+    | none => fail label s!"形に出てこない変数があります: {x}"
+  return u.sub fun i => vals[i]?.getD (.var i)
+
+/-- 証明の項を読む。名前は、仮定、定理、規則のどれか。 -/
+partial def pfOf (ctx : Ctx) (label : String) (scope : Scope) : Tree → CompileM Pf
+  | .node _ (.sym h) args => do
+    if let some (.hyp i) := scope.lookup h then
+      unless args.isEmpty do fail label s!"仮定 '{h}' に引数は渡せません"
+      return .hyp i
+    else if let some t := ctx.thms.find? (·.name == h) then
+      let data ← (args.take t.types.length).mapM (valueOf label scope)
+      return .thm h data (← (args.drop t.types.length).mapM (pfOf ctx label scope))
+    else match ctx.P.findIdx? (·.name == h) with
+      | some i => return .rule i (← args.mapM (pfOf ctx label scope))
+      | none => fail label s!"'{h}' という名前の仮定も規則も定理もありません"
+  | _ => fail label "証明の項は、仮定か規則か定理の名前を使います"
+
+/-! ## 形の読み込み -/
+
+/-- 仮定の形: 規則の名前か変数。 -/
+partial def dpatOf (P : Program) (label : String) (names : List String) :
+    Tree → CompileM (Term × List String)
+  | .node _ (.sym h) args => do
+    if let some c := P.find? (·.name == h) then
+      let mut names := names
+      let mut subs := []
+      for a in args do
+        let (u, n) ← dpatOf P label names a
+        subs := subs ++ [u]
+        names := n
+      unless subs.length = c.body.length do
+        fail label s!"規則 {h} の前提は {c.body.length} 個です（{subs.length} 個書いています）"
+      return (.node none (.sym h) subs, names)
+    else
+      unless Prolog.isVarName h && args.isEmpty do fail label s!"'{h}' という名前の規則はありません"
+      if names.contains h then fail label "同じ名前を 2 回付けています"
+      return (.var names.length, names ++ [h])
+  | _ => fail label "仮定の形は、規則の名前か変数を書きます"
+
+/-- 値の形。 -/
+def vpatOf (label : String) (names : List String) (t : Tree) : CompileM (Term × List String) := do
+  let (u, names') := Prolog.toTerm names t
+  unless decide u.vars.Nodup && u.vars.all (names.length ≤ ·) do
+    fail label "同じ変数を 2 回書いています"
+  return (u, names')
+
+/-! ## 場合分けの木を作る -/
+
+/-- 変数の形は、名前を付けて「何でもよい」にする。 -/
+def normalize (cols : List Col) (r : Row) : Row :=
+  let (cells, binds) := (cols.zip r.cells).foldl (init := ([], r.binds)) fun (cells, binds) p =>
+    match p.2 with
+    | some (.var k) =>
+      let b : Bind := match p.1 with
+        | .data t => .val t
+        | .deriv i => .hyp i
+      (cells ++ [none], binds ++ [((r.names[k]?).getD "?", b)])
+    | c => (cells ++ [c], binds)
+  { r with cells, binds }
+
+/-- `c` 列目を、形 `l`（引数 `k` 個）に合う行だけにして、引数の列に開く。 -/
+def specialize (c : Nat) (l : Label) (k : Nat) (rows : List Row) : List Row :=
+  rows.filterMap fun (r : Row) =>
+    let put (xs : List (Option Term)) := { r with cells := r.cells.take c ++ xs ++ r.cells.drop (c + 1) }
+    match r.cells[c]? with
+    | some none => some (put (List.replicate k none))
+    | some (some (.node _ l' as)) => if l' = l ∧ as.length = k then some (put (as.map some)) else none
+    | _ => none
+
+def replaceAt {α} (L : List α) (i : Nat) (xs : List α) : List α :=
+  L.take i ++ xs ++ L.drop (i + 1)
+
+/-- 今の場合の表示。`desc` の変数は列の番号で、分けた所が構成子になる。 -/
+def refineDesc (desc : List Term) (hole : Nat) (l : Label) (holes : List Nat) : List Term :=
+  desc.map fun d => d.sub fun x =>
+    if x = hole then .node none l (holes.map .var) else .var x
+
+def showDesc (ctx : Ctx) (desc : List Term) : String :=
+  let args := desc.map fun d => Prolog.show' ctx.ops (d.sub fun _ => .node none (.sym "_") [])
+  if args.isEmpty then ctx.thm.name else s!"{ctx.thm.name}[{", ".intercalate args}]"
+
+/-- 形の中の、位置 `i` にある変数の名前（表示用）。 -/
+def hintNames (c : Nat) (l : Label) (k : Nat) (rows : List Row) : List String :=
+  let found := rows.findSome? fun (r : Row) =>
+    match r.cells[c]? with
+    | some (some (.node _ l' as)) =>
+      if l' = l ∧ as.length = k then
+        some (as.map fun
+          | .var i => (r.names[i]?).getD "_"
+          | _ => "_")
+      else none
+    | _ => none
+  found.getD (List.replicate k "_")
+
+mutual
+/-- `cols` を `rows` の形で分ける。返すのは、木と、使った行の番号。`holes` は列の表示用の番号。 -/
+partial def compile (ctx : Ctx) (st : St) (scope : Scope) (cols : List Col) (holes : List Nat)
+    (desc : List Term) (fresh : Nat) (rows : List Row) : CompileM (Body × List Nat) := do
+  let rows := rows.map (normalize cols)
+  if let some r := rows.head? then
+    if r.cells.all Option.isNone then
+      let (b, _) ← emit ctx st (r.binds.reverse ++ scope) r.label r.body
+      return (b, [r.id])
+  let col? : Option Nat :=
+    match rows.head? with
+    | some r => (List.range cols.length).find? fun c => (r.cells[c]?.getD none).isSome
+    | none =>
+      -- 節がなくても、起こらない仮定があれば、そこで分けて終わる
+      (List.range cols.length).find? fun c =>
+        match cols[c]? with
+        | some (.deriv i) =>
+          match st.H[i]? with
+          | some (J, _) => !Prolog.isBuiltin J && (rulesCovered ctx.P st J []).isNone
+          | none => false
+        | _ => false
+  let some c := col?
+    | fail "" s!"場合が足りません: {showDesc ctx desc}"
+  let hole := (holes[c]?).getD 0
+  match cols[c]? with
+  | some (.deriv i) =>
+    let some (J, _) := st.H[i]? | fail "" "仮定がありません"
+    if Prolog.isBuiltin J then fail "" "組み込みの判断は場合分けできません"
+    let mut branches : List (Nat × List String × Body) := []
+    let mut used := []
+    for r in List.range ctx.P.length do
+      let some cl := ctx.P[r]? | continue
+      let names := (ctx.ruleNames[r]?).getD []
+      match st.splitRule ctx.g ctx.P i r names with
+      | .error e => fail (showDesc ctx desc) e
+      | .ok none => pure ()
+      | .ok (some st') =>
+        let k := cl.body.length
+        let newHoles := (List.range k).map (fresh + ·)
+        let cols' := replaceAt cols c ((List.range k).map fun j => .deriv (st.H.length + j))
+        let rows' := specialize c (.sym cl.name) k rows
+        let (b, u) ← compile ctx st' scope cols' (replaceAt holes c newHoles)
+          (refineDesc desc hole (.sym cl.name) newHoles) (fresh + k) rows'
+        branches := branches ++ [(r, names, b)]
+        used := used ++ u
+    let bs := branches.foldr (init := Branches.nil) fun (r, names, b) rest =>
+      .cons r (.sym "") 0 names b rest
+    return (.split (showDesc ctx desc) i bs, used)
+  | some (.data t) =>
+    match st.σ.apply t with
+    | .node _ l as =>
+      let k := as.length
+      let newHoles := (List.range k).map (fresh + ·)
+      compile ctx st scope (replaceAt cols c (as.map .data)) (replaceAt holes c newHoles)
+        (refineDesc desc hole l newHoles) (fresh + k) (specialize c l k rows)
+    | .var x =>
+      let some T := st.Γ.lookup x | fail (showDesc ctx desc) "型の分からない値は場合分けできません"
+      let some S := shapesOf ctx.g T | fail (showDesc ctx desc) "型の定義が循環しています"
+      let ctors ← S.mapM fun
+        | .node l As => pure (l, As.length)
+        | _ => fail (showDesc ctx desc) "この型の値は、形で分けられません"
+      let mut branches : List (Label × Nat × List String × Body) := []
+      let mut used := []
+      for (l, k) in ctors.eraseDups do
+        let names := hintNames c l k rows
+        match st.splitData ctx.g x l k names with
+        | .error e => fail (showDesc ctx desc) e
+        | .ok st' =>
+          let newHoles := (List.range k).map (fresh + ·)
+          let cols' := replaceAt cols c ((List.range k).map fun j => .data (.var (st.n + j)))
+          let (b, u) ← compile ctx st' scope cols' (replaceAt holes c newHoles)
+            (refineDesc desc hole l newHoles) (fresh + k) (specialize c l k rows)
+          branches := branches ++ [(l, k, names, b)]
+          used := used ++ u
+      let bs := branches.foldr (init := Branches.nil) fun (l, k, names, b) rest =>
+        .cons 0 l k names b rest
+      return (.data (showDesc ctx desc) x bs, used)
+  | none => fail "" "列がありません"
+
+/-- 節の右側を木にする。 -/
+partial def emit (ctx : Ctx) (st : St) (scope : Scope) (label : String) :
+    Tree → CompileM (Body × Unit)
+  | .node _ (.mix "cases_with_") [.node _ (.sym x) [], alts] => do
+    let col : Col ← match scope.lookup x with
+      | some (.hyp i) => pure (.deriv i)
+      | some (.val v) => pure (.data v)
+      | none => fail label s!"'{x}' という名前の値も仮定もありません"
+    let rec branches : Tree → List (Tree × Tree)
+      | .node _ (.mix "_|_") [a, b] => branches a ++ branches b
+      | .node _ (.mix "_=>_") [p, b] => [(p, b)]
+      | t => [(t, t)]
+    let alts := branches alts
+    let rows ← alts.mapIdxM fun id (p, b) => do
+      if let .node _ (.mix "_=>_") _ := p then pure ()
+      let (u, names) ← match col with
+        | .deriv _ => dpatOf ctx.P label [] p
+        | .data _ => vpatOf label [] p
+      return { cells := [some u], names, body := b, id,
+               label := s!"{label} の {Prolog.show' ctx.ops u names}" : Row }
+    let (b, used) ← compile ctx st scope [col] [0] [.var 0] 1 rows
+    for r in rows do
+      unless used.contains r.id do fail r.label "この場合は起こりません（使われない枝です）"
+    return (b, ())
+  | .node _ (.mix "obtain_from_in_") [.node _ (.sym d) rs, .node _ (.sym h) args, rest] => do
+    let some u := ctx.thms.find? (·.name == h) | fail label s!"'{h}' という名前の定理はありません"
+    let rs ← rs.mapM fun
+      | .node _ (.sym x) [] => do
+        unless Prolog.isVarName x do fail label s!"受け取る値の名前 '{x}' は大文字で始めます"
+        pure x
+      | _ => fail label "'obtain D[R] from ...' の形で書きます"
+    unless rs.length = u.exs.length do
+      fail label s!"定理 {h} の「ある」値は {u.exs.length} 個です（{rs.length} 個書いています）"
+    unless Prolog.isVarName d do fail label s!"仮定の名前 '{d}' は大文字で始めます"
+    unless decide (d :: rs).Nodup && (d :: rs).all (fun x => (scope.lookup x).isNone) do
+      fail label "obtain で受け取る名前は、他と違う名前にします"
+    let data ← (args.take u.types.length).mapM (valueOf label scope)
+    let subs ← (args.drop u.types.length).mapM (pfOf ctx label scope)
+    let call : Call := { name := h, args := data, subs }
+    match stepObtain ctx.g ctx.P ctx.thms ctx.thm st call rs with
+    | .error e => fail label e
+    | .ok st' =>
+      let new := rs.mapIdx (fun i x => (x, Bind.val (.var (st.n + i)))) ++ [(d, .hyp st.H.length)]
+      let (b, _) ← emit ctx st' (new ++ scope) label rest
+      return (.obtain label call rs b, ())
+  | .node _ (.mix "cases_with_") _ => fail label "'cases 名前 with (形 => 証明 | ...)' と書きます"
+  | .node _ (.mix "obtain_from_in_") _ =>
+    fail label "'obtain D[R] from 定理[...] in ...' の形で書きます"
+  | t => do return (.done label (← pfOf ctx label scope t), ())
+end
+
+/-- 定理の節から、証明の木を作る。`clauses` は、引数の形の列と右側。 -/
+def compileThm (ctx : Ctx) (clauses : List (List Tree × Tree)) : CompileM Body := do
+  let t := ctx.thm
+  let nd := t.types.length
+  let width := nd + t.hyps.length
+  let rows ← clauses.mapIdxM fun id (args, body) => do
+    unless args.length = width do fail "" s!"引数は {width} 個です"
+    let mut names : List String := []
+    let mut cells := []
+    for (a, k) in args.zipIdx do
+      let (u, n) ← if k < nd then vpatOf "" names a else dpatOf ctx.P "" names a
+      names := n
+      cells := cells ++ [u]
+    unless decide names.Nodup do fail "" "同じ変数を 2 回書いています"
+    let shown := cells.map fun u => Prolog.show' ctx.ops u names
+    let label := if shown.isEmpty then t.name else s!"{t.name}[{", ".intercalate shown}]"
+    return { cells := cells.map some, names, body, label, id : Row }
+  -- 仮定にだけ出てくる値の名前
+  let scope : Scope := (List.range t.nvars).filterMap fun j =>
+    if t.exIdx.contains j then none
+    else some ((t.names[j]?).getD "_", .val (.var j))
+  let cols := (List.range nd).map (fun j => Col.data (.var j)) ++
+    (List.range t.hyps.length).map Col.deriv
+  let holes := List.range width
+  let (b, used) ← compile ctx (.init t) scope cols holes (holes.map .var) width rows
+  for r in rows do
+    unless used.contains r.id do fail r.label "この場合は起こりません（使われない節です）"
+  return b
+
+end Dep

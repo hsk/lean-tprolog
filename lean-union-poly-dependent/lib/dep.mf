@@ -5,3 +5,5 @@
 #op 1 none proof_by_           -- proof 名前[形] by 証明の項
 #op 5 right exists_in_         -- shows exists R : 型 in 判断
 #op 5 right obtain_from_in_    -- obtain D[R] from 定理[値] in 証明の項
+#op 6 none cases_with_          -- cases 名前 with (形 => 証明 | 形 => 証明)
+#op 4 none _=>_

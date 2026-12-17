@@ -16,8 +16,8 @@ def main (args : List String) : IO UInt32 := do
     if !errs.isEmpty then
       for e in errs do IO.eprintln s!"{path}:{e}"
       return 1
-    for t in src.thms do
-      IO.println s!"証明できた: {t.name}: {showThm src.poly.ops t}"
+    for d in src.decls do
+      IO.println s!"証明できた: {d.thm.name}: {showThm src.poly.ops d.thm}"
     for q in src.poly.queries do
       IO.println s!"?- {show' src.poly.ops q.goal q.names}"
       let r := runQuery src.poly.program q

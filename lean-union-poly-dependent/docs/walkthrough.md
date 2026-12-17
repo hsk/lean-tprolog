@@ -42,13 +42,32 @@ proof plusZero[succ[M]] by plusS[plusZero[M]]
 
 関数が「どんな N でも、正しい項を返す」と言えるには、3 つ要る。
 
-| 検査 | 失敗すると | 例 | コード |
-| --- | --- | --- | --- |
-| 項の型が合う | 嘘の証明になる | [wrong.mf](../examples/wrong.mf) | `collect` |
-| 場合が全部ある | 答えのない N がある | [missing.mf](../examples/missing.mf) | `missing` |
-| 必ず止まる | `f[N] = f[N]` で何でも証明できる | [loop.mf](../examples/loop.mf) | `decreases` |
+| 検査 | 失敗すると | 例 |
+| --- | --- | --- |
+| 項の型が合う | 嘘の証明になる | [wrong.mf](../examples/wrong.mf) |
+| 場合が全部ある | 答えのない N がある | [missing.mf](../examples/missing.mf) |
+| 必ず止まる | `f[N] = f[N]` で何でも証明できる | [loop.mf](../examples/loop.mf) |
 
-コードは [Dep/Check.lean](../Dep/Check.lean)。
+### 2 段に分ける
+
+書いた節は、まず**場合分けの木**に直してから検査する。
+
+```
+節の並び ──(Dep/Compile.lean)──> 木 ──(Dep/Check.lean)──> 正しいかどうか
+          信じなくてよい                  健全性を証明した
+```
+
+木の節は 4 種類。
+
+| 木の節 | すること |
+| --- | --- |
+| `data` | 値の変数を、型の形（`zero` か `succ[_]` か）で 1 段だけ分ける |
+| `split` | 仮定を、それを作った規則で 1 段だけ分ける |
+| `obtain` | 定理を呼んで、結果を仮定に足す |
+| `done` | 証明の項を書いて終わる |
+
+深い形（`leS[leS[E]]`）や `cases` は、1 段の分け方を重ねた木になる。
+節を木に直す側にバグがあっても、おかしな木は核が落とすので、嘘は通らない。
 
 ### 項の型（`collect`）
 
@@ -60,14 +79,24 @@ proof plusZero[succ[M]] by plusS[plusZero[M]]
 この等式を全部集めて、単一化で解く。解ければ合っている。
 `M` は「任意の値」なので、単一化で勝手に決められないように、定数に固定しておく。
 
-### 網羅性（`missing`）
+### 網羅性
 
-`nat` の形は `zero` と `succ[nat]`。場合の形がこの 2 つを覆うかを調べる。
-足りなければ、覆えない値の例を作って見せる（`plusZero[succ[succ[_]]]`）。
+`data` の節では、型の形が全部枝にあるかを調べる。
+`split` の節では、枝のない規則の結論が、仮定と単一化できないことを調べる。
+足りない時は、節を木に直す側が、覆えない値の例を作って見せる（`plusZero[succ[succ[_]]]`）。
 
-### 停止性（`decreases`）
+### 停止性
 
-自分を呼ぶ時の引数が、形の中の変数（`succ[M]` の `M`）なら、値は必ず小さくなる。
+自分を呼ぶ所ごとに、引数の位置（値の引数、続いて仮定）が、
+「小さい（中身を取り出したもの）」「同じ」「分からない」のどれかを記録する。
+全部の呼び出しが小さくなる**辞書式順序**があれば、止まる。
+
+```
+proof a[succ[M], zero] by a[M, succ[zero]]          -- 1 番目が小さい
+proof a[zero, succ[N]] by a[zero, N]                -- 1 番目は同じで、2 番目が小さい
+```
+
+順番を選ぶ所は信じなくてよい。核は、選ばれた順番で全部が小さくなるかだけを見る（`lexDec`）。
 
 ## 4. 仮定のある定理
 
@@ -83,11 +112,9 @@ proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
 `D` は `plus` のどちらかの規則でできているので、その 2 通りに分ける。
 `plusS[E]` の場合、`E` は前提 `plus[M', N, R']` の導出で、`D` より 1 段小さい。
 
-| 検査 | やること | コード |
-| --- | --- | --- |
-| 項の型 | 仮定と規則の結論を単一化して、値を決める。あとは同じ | `split`、`checkDeriv` |
-| 網羅性 | 仮定の結論が合う規則が、全部書いてあるか | `missingD` |
-| 停止性 | 自分を呼ぶ時は、1 番目の仮定の中身を 1 番目に渡す | `hypDecreases` |
+`split` は、仮定の結論と規則の結論を単一化して、値を決める。
+`D` が `plusS` でできているなら、`M` は `succ[_]` だと分かる。
+規則の前提は新しい仮定になり、「`D` より小さい」という印が付く。
 
 合わない規則の場合は起こらないので、書かなくてよい。
 例えば `leTrans[D : le[M, N], E : le[N, K]]` で `D` が `leS` の時、`N` は `succ[_]` なので、
@@ -121,8 +148,12 @@ proof timesTotal[succ[M], N] by
   obtain D[R] from timesTotal[M, N] in obtain E[S] from plusTotal[N, R] in timesS[D, E]
 ```
 
-帰納法の仮定の結果で場合を分けたい時は、仮定のある補題にする
-（[arith.mf](../examples/arith.mf) の `eitherS` と `leTotal`）。
+帰納法の仮定の結果で場合を分けたい時は、`cases` を使う（仮定のある補題にしてもよい）。
+
+```
+proof leTotal[succ[M], succ[N]] by
+  obtain D from leTotal[M, N] in cases D with (left[E] => left[leS[E]] | right[E] => right[leS[E]])
+```
 
 ## 型変数のある定理
 
@@ -155,8 +186,9 @@ inductive Proves (P : Program) : Term → Prop where
 （このほかに、ソース上の位置だけが違う判断を同じとする `congr` がある。）
 
 信じる必要があるのは、この仕様と `Holds`（定理の意味）だけで、検査器は信じなくてよい。
-証明は、3 つの検査に 1 つずつ対応する補題（`collect_ok`、`missing_sound` と `missingD_sound`、
-`data_holds` と `deriv_holds` の帰納法）でできている。仮定のある定理は、導出の高さ `ProvesN` で帰納する。
+証明するのは木の検査（`Dep/Check.lean`）だけで、節を木に直す所は定理に出てこない。
+形は、木についての帰納法が 1 本（`checkBody_ok`）。それを、引数の大きさの辞書式順序の帰納法（`thm_holds`）で包む。
+値の大きさは項の大きさ、仮定の大きさは導出の高さ `ProvesN`。
 「この場合は起こらない」が正しいことには、単一化の完全性（[DepProofs/Unify.lean](../DepProofs/Unify.lean)）を使う。
 
 `Proves` は規則を論理として読んだもので、カット、否定、組み込みを含む規則は、導出に使えない。
@@ -164,6 +196,7 @@ inductive Proves (P : Program) : Term → Prop where
 ## 読む順番のおすすめ
 
 1. [examples/nat.mf](../examples/nat.mf)
-2. `Dep/Check.lean` の `Pf`、`collect`、`missing`、`decreases`
-3. [examples/arith.mf](../examples/arith.mf) と `split`、`missingD`、`checkDeriv`
+2. `Dep/Check.lean` の `Pf`、`Body`、`collect`、`checkBody`、`lexDec`
+3. [examples/arith.mf](../examples/arith.mf) と `St.splitRule`、`St.splitData`
 4. `DepProofs/Sound.lean` の `Proves`、`Holds`、`errors_sound`
+5. 興味があれば `Dep/Compile.lean`（節を木に直す）
