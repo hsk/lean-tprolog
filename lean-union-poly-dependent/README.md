@@ -61,6 +61,13 @@ le :: nat, nat
 logic le
 ```
 
+右側は、Isabelle 風に `apply` を並べても書ける。途中で止めると残りのゴールが出る。
+項で書く形との比較は [docs/isabelle-style.md](docs/isabelle-style.md)。
+
+```
+proof plusZero[succ[M]] by apply plusS, apply plusZero[M]
+```
+
 これらの例は [examples/mutual.mf](examples/mutual.mf)。仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
 
 ## まだないもの
@@ -68,4 +75,3 @@ logic le
 - 停止性で「小さい」と分かるのは、項や導出の中身を取り出した時だけ。引き算の結果のような値で再帰することはできない
 - 和の測度は、引数 3 つまでの和（引数が 4 つ以上の定理の、4 つ以上の和は探さない）
 - `logic` の述語の型検査は、引数の形だけ。同じ変数に合わない型が付いても見つけない
-- Isabelle 風の書き方との比較（計画の 4 段目）

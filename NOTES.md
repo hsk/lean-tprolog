@@ -16,10 +16,11 @@
 - `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。
   - 型の検査は実行前だけ。実行は lean-prolog のまま。述語の型は `add :: nat, nat -> nat`。
   - 証明したもの: 部分型の健全性、型の付いた節から導けた述語の出力は型に合う（`call_sound`）。
-  - まだ: 網羅性、`findall` などの型検査。
+  - まだ: `findall` などの型検査。網羅性は lean-union-poly にある。
 - `lean-union-poly/`: lean-union に型の引数と多相を足した。`lake test`、`lake build PolyProofs`、`lake exe lpoly examples/list.mf`。
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
+  - `total p` と書いた述語は網羅性を調べる（`Poly/Cover.lean`、`total_sound` を証明）。dependent でも使える。
 - `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。
   - 定理は「`X : 型` について判断 `G`」か「仮定の判断が導けるなら `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
   - 値も仮定の導出も、何段でも場合分けできる。右側の `cases` でも分けられる（引数の中なら括弧に入れる）。
@@ -28,7 +29,8 @@
   - 型変数のある定理も書ける。リストの結合法則は `examples/list.mf`。
   - 核（`Dep/Check.lean`）は、1 段ずつの場合分けの木だけを検査する。節を木に直すのは `Dep/Compile.lean`（信じなくてよい）。
   - 検査は、項の型（単一化）、網羅性、停止性（大きさの和の辞書式順序）の 3 つ。`errors_sound` で健全性を証明した。
-  - 次の一歩の候補: Isabelle 風の書き方との比較、3 段目の網羅性。
+  - 右側は `apply a, apply b` でも書ける。項の形との比較は `docs/isabelle-style.md`（詰まった回数は、人が書いて測る必要がある）。
+  - 計画の 4 段階で残るのは、1 段目の `print` そのものの往復の証明（`Proofs/Roundtrip.lean` の `sorry`）。確かめてから返す `printChecked` は証明した。難しいので Opus に頼む候補。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

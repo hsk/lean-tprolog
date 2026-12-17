@@ -3,7 +3,7 @@ import Mixfix
 /-!
 # 目標: 表示して読み直すと、同じ木になる
 
-まだ証明していない（`sorry`）。ここでは、何を示したいのかを型として書く。
+`printChecked` の往復は証明した。`print` そのものの往復は、まだ証明していない（`sorry`）。
 -/
 namespace Mixfix
 
@@ -14,6 +14,42 @@ inductive Declared : Ops → Prop where
   | op {ops ops' : Ops} {o : Op} : Declared ops → ops.add o = .ok ops' → Declared ops'
   | rule {ops ops' : Ops} {w s : String} : Declared ops → ops.addRule w s = .ok ops' → Declared ops'
   | name {ops : Ops} {start : String} : Declared ops → Declared (ops.addName start)
+
+/-! ## 証明できたもの: 確かめてから返す表示 -/
+
+theorem sameTree_eq : ∀ a b : Hedge Unit, sameTree a b = true → a = b
+  | .node () l cs, .node () l' cs', h => by
+    unfold sameTree at h
+    rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [h.1, list cs cs' h.2]
+where
+  list : ∀ as bs : List (Hedge Unit), sameTree.sameList as bs = true → as = bs
+    | [], [], _ => rfl
+    | [], _ :: _, h => by simp [sameTree.sameList] at h
+    | _ :: _, [], h => by simp [sameTree.sameList] at h
+    | a :: as, b :: bs, h => by
+      simp only [sameTree.sameList, Bool.and_eq_true] at h
+      rw [sameTree_eq a b h.1, list as bs h.2]
+
+/-- `printChecked` が返した文字列は、読み直すと同じ木になる。どんな演算子の表でも、規則でも成り立つ。 -/
+theorem printChecked_roundtrip (ops : Ops) (h : Hedge Unit) (s : String)
+    (hp : printChecked ops h = .ok s) : ∃ t, parse ops s = .ok t ∧ t.erase = h := by
+  unfold printChecked at hp
+  split at hp
+  · cases hp
+  split at hp
+  · cases hp
+  rename_i t ht
+  split at hp
+  case isFalse => cases hp
+  rename_i same
+  cases hp
+  exact ⟨t, ht, sameTree_eq _ _ same⟩
+
+/-! ## まだ証明していないもの
+
+`printChecked` は、確かめに失敗すると文字列を返さない。「`print` が成功すれば、
+いつも確かめに通る」は、テストと fuzz で確かめているだけで、証明していない。 -/
 
 /-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。
 

@@ -3,5 +3,6 @@
 #op 1 none ?-_                 -- 問い合わせ
 #op 1 none _::_                -- 述語の型     add :: nat, nat -> nat
 #op 1 none _::=_               -- 型の定義     nat ::= zero | succ[nat]
+#op 1 none total_                -- total 述語名: どんな入力にも頭が合う節がある
 #op 4 none when_then_else_
 #op 25 right ->_                -- 入力がない述語   zeroes :: -> natlist

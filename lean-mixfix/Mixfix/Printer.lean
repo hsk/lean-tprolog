@@ -94,4 +94,27 @@ def print (ops : Ops) : Hedge α → Except String String
     return "\n".intercalate (ps ++ [bar, ← printLine ops c])
   | h => printAt ops 0 none h
 
+/-! ## 確かめてから返す表示 -/
+
+/-- 同じ木か。 -/
+def sameTree : Hedge Unit → Hedge Unit → Bool
+  | .node _ l cs, .node _ l' cs' => decide (l = l') && sameList cs cs'
+where
+  sameList : List (Hedge Unit) → List (Hedge Unit) → Bool
+    | [], [] => true
+    | a :: as, b :: bs => sameTree a b && sameList as bs
+    | _, _ => false
+
+/-- 表示して、読み直して同じ木になることを確かめてから返す。
+`print` と `parse` に誤りがあっても、違う木に読める文字列は返さない。 -/
+def printChecked (ops : Ops) (h : Hedge Unit) : Except String String :=
+  match print ops h with
+  | .error e => .error e
+  | .ok s =>
+    match parse ops s with
+    | .error _ => .error s!"表示した結果が読み直せません: {s}"
+    | .ok t =>
+      if sameTree t.erase h then .ok s
+      else .error s!"表示した結果が、違う木に読めます: {s}"
+
 end Mixfix

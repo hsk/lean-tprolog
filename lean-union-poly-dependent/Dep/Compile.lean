@@ -183,6 +183,84 @@ partial def hoist (label : String) (scope : Scope) (inner : Tree) (around : Tree
     return .node a (.mix "obtain_from_in_") [d, call, around rest]
   | _ => fail label "'cases' と 'obtain' の形が違います"
 
+/-! ## `apply` の列
+
+`apply a, apply b, …` は、証明の項を前から順に（深さ優先で）書いたもの。
+ここで項に直し、足りなければ残りのゴールを表示する。できた項は、核が検査し直す。 -/
+
+/-- `apply x, apply y` を `x`、`y` に分ける。`apply` の列でなければ `none`。 -/
+def applies : Tree → Option (List Tree)
+  | .node _ (.mix "apply_") [x] => some [x]
+  | .node _ (.mix "_,_") [a, b] => do return (← applies a) ++ (← applies b)
+  | _ => none
+
+/-- 固定した定数を、名前に戻して表示する。 -/
+partial def showGoal (ctx : Ctx) (names : List String) (u : Term) : String :=
+  let rec named : Term → Term
+    | .var _ => .node none (.sym "_") []
+    | .node _ (.rule s) [] => .node none (.sym (names[s.length]?.getD "?")) []
+    | .node sp l as => .node sp l (as.map named)
+  Prolog.show' ctx.ops (named u)
+
+structure Script where
+  rest : List Tree
+  σ : Prolog.Subst := []
+  next : Nat
+  remaining : List Term := []
+
+/-- ゴール `goal` を、次の `apply` で証明する。できた項を返す。 -/
+partial def refine (ctx : Ctx) (st : St) (scope : Scope) (label : String) (goal : Term) :
+    StateT Script CompileM Tree := do
+  let s ← get
+  let show1 (σ : Prolog.Subst) (u : Term) := showGoal ctx st.names (σ.apply u)
+  let item :: rest := s.rest
+    | set { s with remaining := s.remaining ++ [goal] }
+      return .node default (.sym "?") []
+  let .node sp (.sym h) args := item
+    | StateT.lift (fail label "'apply 名前' と書きます")
+  let use (concl : Term) (next : Nat) : StateT Script CompileM Unit := do
+    let s ← get
+    match Prolog.unifyList 100000 [(s.σ.apply goal, s.σ.apply concl)] with
+    | .ok σ => set { s with rest, σ := s.σ ++ σ, next }
+    | _ => StateT.lift (fail label
+        s!"apply {h} は、このゴールに使えません\n    ゴール: {show1 s.σ goal}\n    {h} の結論: {show1 s.σ concl}")
+  let (data, subgoals) ← do
+    if let some (.hyp i) := scope.lookup h then
+      let some (J, _) := st.H[i]? | StateT.lift (fail label "仮定がありません")
+      use (rigid J) s.next
+      pure (([] : List Tree), ([] : List Term))
+    else if let some u := ctx.thms.find? (·.name == h) then
+      unless u.exs.isEmpty do StateT.lift (fail label s!"定理 {h} は「ある」値があるので、obtain で使います")
+      unless args.length = u.types.length do
+        StateT.lift (fail label s!"apply {h} には、値を {u.types.length} 個書きます（仮定は次のゴールになります）")
+      let vals ← StateT.lift (args.mapM (valueOf label scope))
+      let τ : Nat → Term := fun j =>
+        ((vals.map fun v => rigid (st.σ.apply v))[j]?).getD (.var (s.next + j))
+      let premises := u.hyps.map (Term.sub τ)
+      use (u.goal.sub τ) (s.next + u.nvars)
+      pure (args, premises)
+    else match ctx.P.find? (·.name == h) with
+      | some c =>
+        let premises := c.body.map (Prolog.rename s.next none)
+        use (Prolog.rename s.next none c.head) (s.next + c.nvars)
+        pure ([], premises)
+      | none => StateT.lift (fail label s!"'{h}' という名前の仮定も規則も定理もありません")
+  let subs ← subgoals.mapM (refine ctx st scope label)
+  return .node sp (.sym h) (data ++ subs)
+
+/-- `apply` の列を、証明の項にする。 -/
+def runScript (ctx : Ctx) (st : St) (scope : Scope) (label : String) (items : List Tree) :
+    CompileM Tree := do
+  let t := ctx.thm
+  let goal := t.goal.sub fun j =>
+    if t.exIdx.contains j then .var (st.n + j) else rigid (st.σ.apply (.var j))
+  let (term, s) ← (refine ctx st scope label goal).run { rest := items, next := st.n + t.nvars }
+  unless s.remaining.isEmpty do
+    fail label ("ゴールが残っています" ++ String.join (s.remaining.map fun g =>
+      s!"\n    ⊢ {showGoal ctx st.names (s.σ.apply g)}"))
+  unless s.rest.isEmpty do fail label s!"apply が {s.rest.length} 個余っています"
+  return term
+
 mutual
 /-- `cols` を `rows` の形で分ける。返すのは、木と、使った行の番号。`holes` は列の表示用の番号。 -/
 partial def compile (ctx : Ctx) (st : St) (scope : Scope) (cols : List Col) (holes : List Nat)
@@ -311,6 +389,8 @@ partial def emit (ctx : Ctx) (st : St) (scope : Scope) (label : String) :
   | .node _ (.mix "obtain_from_in_") _ =>
     fail label "'obtain D[R] from 定理[...] in ...' の形で書きます"
   | t => do
+    if let some items := applies t then
+      return (.done label (← pfOf ctx label scope (← runScript ctx st scope label items)), ())
     let some (inner, around) := findInner t | return (.done label (← pfOf ctx label scope t), ())
     emit ctx st scope label (← hoist label scope inner around)
 end

@@ -149,7 +149,8 @@ def typeErrors (src : Source) : List String :=
   let moded := pairs.filter fun x => !isLogic x.1
   let queries := p.queries.filter fun q => !usesLogic src.logic [q.goal]
   let base := Poly.typeErrors
-    { p with program := moded.map (·.1), names := moded.map (·.2), queries := queries }
+    { p with program := moded.map (·.1), names := moded.map (·.2), queries := queries,
+             totals := [] }
   let logical := (pairs.filter fun x => isLogic x.1).filterMap fun (c, names) =>
     match checkLogicClause p.grammar p.sigs c with
     | .ok () => none
@@ -158,7 +159,7 @@ def typeErrors (src : Source) : List String :=
     s!"{Poly.clauseLabel x.1}: logic の述語を呼ぶ述語も、logic にします"
   let asked := (p.queries.filter fun q => usesLogic src.logic [q.goal]).map fun _ =>
     "問い合わせ: logic の述語は実行できません"
-  base ++ logical ++ mixed ++ asked
+  base ++ Poly.coverErrors p ++ logical ++ mixed ++ asked
 
 /-! ## 定理の組に分ける -/
 

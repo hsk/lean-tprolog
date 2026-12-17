@@ -1,4 +1,5 @@
 import Poly.Check
+import Poly.Cover
 
 /-! # 読み込みと、エラーの表示 -/
 namespace Poly
@@ -13,6 +14,8 @@ structure Source where
   ops : Ops
   /-- `program` の節ごとの、変数の名前。 -/
   names : List (List String) := []
+  /-- `total p` と書いた述語。 -/
+  totals : List String := []
 
 def alts : Pat → List Pat
   | .node _ (.mix "_|_") [a, b] => a :: alts b
@@ -124,15 +127,18 @@ def readItems (ops : Ops) (trees : List Tree) (known : Grammar := []) : Except E
   let mut sigs : List Sig := []
   let mut src : Prolog.Source := {}
   let mut names : List (List String) := []
+  let mut totals : List String := []
   for t in trees do
     match t with
+    | .node _ (.mix "total_") [.node _ (.sym p) []] => totals := totals ++ [p]
+    | .node sp (.mix "total_") _ => throw ⟨sp.start, "'total 述語名' と書きます"⟩
     | .node _ (.mix "_::=_") _ => pure ()
     | .node sp (.mix "_::_") [head, types] => sigs := sigs ++ [← sigOf all sp head types]
     | t =>
       let before := src.program.length
       src ← Prolog.addItem src t
       if src.program.length > before then names := names ++ [varNames t]
-  return { grammar, sigs, program := src.program, queries := src.queries, ops, names }
+  return { grammar, sigs, program := src.program, queries := src.queries, ops, names, totals }
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (_, ptrees) ← parseProgram prelude' [] (fun n => List.lookup n files)
@@ -184,6 +190,19 @@ def clauseLabel (c : Clause) : String :=
     | some s => s!"{s.start.line} 行の節"
     | none => "組み込みの節"
 
+/-- `total` と書いた述語で、節が覆えない入力。 -/
+def coverErrors (src : Source) : List String :=
+  src.totals.flatMap fun p =>
+    let sigs := src.sigs.filter fun s => match s.label with | .sym n => n == p | _ => false
+    if sigs.isEmpty then [s!"total {p}: 述語の型の宣言がありません"]
+    else sigs.filterMap fun s =>
+      match missing src.grammar s src.program with
+      | none => none
+      | some ex =>
+        let args := ex.map fun t =>
+          Prolog.show' src.ops (t.sub fun _ => .node none (.sym "_") [])
+        some s!"total {p}: 節が足りません。入力が {", ".intercalate args} の場合"
+
 /-- すべての節と問い合わせの型エラー。空なら型が付いた。 -/
 def typeErrors (src : Source) : List String :=
   if !declOk src.grammar src.sigs then ["組み込みの述語に型を付けたか、int や atom を定義し直しています"]
@@ -195,6 +214,7 @@ def typeErrors (src : Source) : List String :=
     (src.queries.filterMap fun q =>
       match flow src.grammar src.sigs [] q.goal with
       | .ok _ => none
-      | .error e => some s!"問い合わせ: {showErr src.ops q.names e}")
+      | .error e => some s!"問い合わせ: {showErr src.ops q.names e}") ++
+    coverErrors src
 
 end Poly

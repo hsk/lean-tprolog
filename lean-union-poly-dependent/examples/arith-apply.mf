@@ -1,0 +1,84 @@
+-- arith.mf と同じ定理を、Isabelle 風に apply を並べて書いたもの
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero] by apply plusZ
+proof plusZero[succ[M]] by apply plusS, apply plusZero[M]
+
+-- m + n = r なら m + (n+1) = r+1。仮定 D の導出で場合を分ける
+theorem plusSucc[D : plus[M, N, R]] shows plus[M, succ[N], succ[R]]
+proof plusSucc[plusZ] by apply plusZ
+proof plusSucc[plusS[E]] by apply plusS, apply plusSucc, apply E
+
+-- 交換法則。N は値の引数（plusZero に渡す）
+theorem plusComm[N : nat, D : plus[M, N, R]] shows plus[N, M, R]
+proof plusComm[N, plusZ] by apply plusZero[N]
+proof plusComm[N, plusS[E]] by apply plusSucc, apply plusComm[N], apply E
+
+le :: nat, nat
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+-- 推移律は規則には書けないが、定理にはなる
+theorem leTrans[D : le[M, N], E : le[N, K]] shows le[M, K]
+proof leTrans[leZ, E] by apply leZ
+proof leTrans[leS[D], leS[E]] by apply leS, apply leTrans, apply D, apply E
+
+?- plus[succ[zero], succ[succ[zero]], R]
+
+-- 「ある R があって」: どんな M, N にも和がある
+theorem plusTotal[M : nat, N : nat] shows exists R : nat in plus[M, N, R]
+proof plusTotal[zero, N] by apply plusZ
+proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in apply plusS, apply D
+
+-- どんな M, N も、どちらかが小さいか等しい
+either :: nat, nat
+
+le[M, N]
+---------------- left
+either[M, N]
+
+le[N, M]
+---------------- right
+either[M, N]
+
+-- 帰納法の仮定の結果を場合分けしたい時は、仮定のある補題にする
+theorem eitherS[D : either[M, N]] shows either[succ[M], succ[N]]
+proof eitherS[left[E]] by apply left, apply leS, apply E
+proof eitherS[right[E]] by apply right, apply leS, apply E
+
+theorem leTotal[M : nat, N : nat] shows either[M, N]
+proof leTotal[zero, N] by apply left, apply leZ
+proof leTotal[succ[M], zero] by apply right, apply leZ
+proof leTotal[succ[M], succ[N]] by apply eitherS, apply leTotal[M, N]
+
+-- 掛け算の全域性。受け取った R を、次の定理の値の引数に渡す
+times :: nat, nat -> nat
+
+---------------- timesZ
+times[zero, N, zero]
+
+times[M, N, R]   plus[N, R, S]
+---------------- timesS
+times[succ[M], N, S]
+
+theorem timesTotal[M : nat, N : nat] shows exists R : nat in times[M, N, R]
+proof timesTotal[zero, N] by apply timesZ
+proof timesTotal[succ[M], N] by
+  obtain D[R] from timesTotal[M, N] in obtain E[S] from plusTotal[N, R] in apply timesS, apply D, apply E

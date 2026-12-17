@@ -131,7 +131,13 @@ def cases : List (String × String × Option String) := [
   ("logic の述語は実行できない", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n?- ge[succ[zero], zero]", some "実行できません"),
   ("logic でも形は調べる", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[leaf, zero]", some "ならない形"),
   ("logic を呼ぶ述語も logic", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\ntop :: nat\n\nge[N, zero]\n---------------- tp\ntop[N]", some "logic にします"),
-  ("logic と書かなければモードを調べる", "ge :: nat, nat\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n", some "入力の型が合いません")]
+  ("logic と書かなければモードを調べる", "ge :: nat, nat\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n", some "入力の型が合いません"),
+  ("apply の列", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[zero] by apply plusZ\nproof z[succ[M]] by apply plusS, apply z[M]", none),
+  ("apply が足りない", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[zero] by apply plusZ\nproof z[succ[M]] by apply plusS", some "⊢ plus[M, zero, M]"),
+  ("apply が使えない", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[zero] by apply plusS", some "このゴールに使えません"),
+  ("apply が余る", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[zero] by apply plusZ, apply plusZ", some "余っています"),
+  ("obtain の後の apply", "theorem t[N : nat] shows exists R : nat in plus[N, zero, R]\nproof t[zero] by apply plusZ\nproof t[succ[M]] by obtain D[R] from t[M] in apply plusS, apply D", none),
+  ("apply でも停止を調べる", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[N] by apply z[N]", some "停止")]
 
 def main : IO UInt32 := do
   let fs ← files

@@ -19,6 +19,13 @@ val ::= int | atom
 
 /-- `none` は型が付くこと。`some s` はエラーに `s` が含まれること。 -/
 def cases : List (String × String × Option String) := [
+  ("total: 覆う", "total add\nadd :: nat, nat -> nat\nadd[zero, N, N]\nadd[succ[M], N, succ[R]] :- add[M, N, R]", none),
+  ("total: 足りない", "total f\nf :: nat\nf[zero]\nf[succ[zero]]", some "入力が succ[succ[_]] の場合"),
+  ("total: 2 引数", "total le\nle :: nat, nat\nle[zero, N]\nle[succ[M], succ[N]] :- le[M, N]", some "入力が succ[_], zero の場合"),
+  ("total: 同じ変数は数えない", "total eq\neq :: nat, nat\neq[X, X]", some "節が足りません"),
+  ("total: union 型", "total f\nf :: even\nf[zero]\nf[succ[N]]", none),
+  ("total: int は定数で覆えない", "total f\nf :: int\nf[0]\nf[1]", some "節が足りません"),
+  ("total: 型の宣言がない", "total g", some "型の宣言がありません"),
   ("入力がない", "f :: -> nat, even\nf[zero, zero]", none),
   ("部分型: even は nat", "f :: nat\nf[_]\ng :: even\ng[X] :- f[X]", none),
   ("部分型: nat は even でない", "f :: even\nf[_]\ng :: nat\ng[X] :- f[X]", some "入力の型が合いません"),
