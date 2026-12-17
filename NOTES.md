@@ -4,15 +4,20 @@
 
 ## 今の状態
 
-- `lean-mixfix/` に、宣言できる演算子と推論規則を持つ木の言語がある。仕様は `docs/rfc-0001-surface-syntax.md`。
+- `lean-mixfix/`: 宣言できる演算子と推論規則を持つ木の言語。仕様は `docs/rfc-0001-surface-syntax.md`、論文草稿は `docs/paper-draft.md`。
+- `lean-mixfix-schema/`: 読んだ `::=` を木のスキーマにして別の木を検査する。子を組み替えるだけの変換器と、実行前の型の検査もある。
 - git で管理している（リモートはなし）。
-- 確かめ方: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
-- 証明はまだ。`Proofs/` の往復、健全性、完全性は `sorry`。式の仕様 `Proofs/Spec.lean` は実装と総当たりで一致している。
+- 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
+- 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
+- 証明したもの: スキーマの検査器の健全性、変換の型の保存（`transform_preserves`）。
+- 未証明: 式の往復、健全性、完全性（`Proofs/` の `sorry`）。`run` の燃料が足りること。
+- 見つかった穴: `Matches` の `same` が定義した名前にも使えるので、仕様では `m` そのものが `m` に当てはまる。検査器は `false` なので、今の仕様では完全性が成り立たない。
 - 次の候補:
-  - 健全性の証明（仕様の規則を、実装の再帰に沿って当てはめる）
+  - `same` を定義していない見出しに限り、検査器の完全性を示す
+  - 式の構文解析の健全性の証明（仕様の規則を、実装の再帰に沿って当てはめる）
   - `Mixfix/Printer.lean` の `printAt` から `partial` を外し、往復を証明する
-  - mixfix スキーマ（`expr ::= num | add[expr, expr]` を読んだ木で、別の木を検査する。union 型の最初の一歩）
-- ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列。
+  - 2 段目（Prolog）。変換の条件と計算はここで扱う
+- ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列、変換のパターンの `many[p]`。
 
 ## 話して決めたこと
 
