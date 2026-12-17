@@ -1,0 +1,18 @@
+-- 型の合わない節は、実行する前に断る
+#use union
+
+nat ::= zero | succ[nat]
+color ::= red | blue
+
+same :: a, a -> a
+same[X, _, X]
+
+first :: list[a] -> a
+first[[X | _], zero]
+
+sum :: list[int] -> int
+sum[[], 0]
+sum[[X | Xs], N] :- sum[Xs, M], N is M + X
+
+?- sum[[red, blue], N]
+?- append[[1], [red], R], sum[R, N]

@@ -1,0 +1,28 @@
+-- 型の引数と多相
+#use union
+
+nat ::= zero | succ[nat]
+even ::= zero | succ[odd]
+odd ::= succ[even]
+color ::= red | blue
+
+pair[a, b] ::= p[a, b]
+tree[a] ::= leaf | node[tree[a], a, tree[a]]
+
+flatten :: tree[a] -> list[a]
+flatten[leaf, []]
+flatten[node[L, X, R], Out] :- flatten[L, A], flatten[R, B], append[A, [X | B], Out]
+
+zip :: list[a], list[b] -> list[pair[a, b]]
+zip[[], _, []]
+zip[[_ | _], [], []]
+zip[[X | Xs], [Y | Ys], [p[X, Y] | Zs]] :- zip[Xs, Ys, Zs]
+
+colors :: -> list[color]
+colors[[red, blue]]
+
+?- append[[1, 2], [3], R], length[R, N]
+?- flatten[node[node[leaf, 1, leaf], 2, leaf], L]
+?- colors[C], zip[[1, 2], C, Z]
+?- reverse[[zero, succ[zero]], R]
+?- between[1, 3, X]

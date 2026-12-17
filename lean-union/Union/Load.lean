@@ -23,16 +23,17 @@ def varNames : Tree → List String
     | none => []
   | t => (Prolog.toTerm [] t).2
 
-/-- `nat, nat -> nat` を、入力と出力に分ける。 -/
-def splitTypes : Tree → List Pat × List Pat
-  | .node _ (.mix "->_") [b] => ([], Prolog.commas b |>.map Hedge.erase)
-  | .node _ (.mix "_,_") [.node _ (.mix "->_") [a], b] =>
-    ([], a.erase :: (Prolog.commas b |>.map Hedge.erase))
-  | .node _ (.mix "_,_") [a, b] =>
-    let (i, o) := splitTypes b
-    (a.erase :: i, o)
-  | .node _ (.mix "_->_") [a, b] => ([a.erase], Prolog.commas b |>.map Hedge.erase)
-  | t => ([t.erase], [])
+/-- `nat, nat -> nat` を、入力と出力に分ける。`->` の後はすべて出力。 -/
+def splitTypes (types : Tree) : List Pat × List Pat :=
+  go (Prolog.commas types)
+where
+  go : List Tree → List Pat × List Pat
+    | [] => ([], [])
+    | .node _ (.mix "->_") [b] :: rest => ([], (b :: rest).map Hedge.erase)
+    | .node _ (.mix "_->_") [a, b] :: rest => ([a.erase], (b :: rest).map Hedge.erase)
+    | t :: rest =>
+      let (i, o) := go rest
+      (t.erase :: i, o)
 
 def typeName (g : Grammar) (sp : Span) : Pat → Except Error Unit
   | .node _ (.sym n) [] =>

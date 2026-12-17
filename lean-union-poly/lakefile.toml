@@ -1,0 +1,26 @@
+name = "union-poly"
+defaultTargets = ["Poly", "lpoly"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[lean_lib]]
+name = "Poly"
+
+# 証明。`lake build PolyProofs` で確かめる
+[[lean_lib]]
+name = "PolyProofs"
+
+[[lean_exe]]
+name = "lpoly"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

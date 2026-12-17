@@ -41,6 +41,7 @@ def cases : List (String × String × Option String) := [
   ("未束縛の比較", "f :: int\nf[X] :- X < Y", some "int だけ"),
   ("合わせた型が大きすぎる", "f :: int -> even\nf[X, R] :- when X == 0 then R = zero else R = succ[zero]", some "頭の出力の型が合いません"),
   ("宣言に | を書く", "f :: nat | val\nf[_]\ng :: nat\ng[X] :- f[X]", none),
+  ("出力が 2 つ", "f :: nat -> even, odd\nf[_, zero, succ[zero]]\ng :: nat -> odd\ng[N, B] :- f[N, _, B]", none),
   ("findall はまだ", "f :: -> nat\nf[R] :- findall[X, f[X], R]", some "まだ型検査できません"),
   ("問い合わせ", "f :: nat\nf[_]\n?- f[red]", some "入力の型が合いません"),
   ("型の定義がない", "f :: tree\nf[_]", some "型 'tree' の定義がありません"),

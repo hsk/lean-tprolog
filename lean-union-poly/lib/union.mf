@@ -1,0 +1,7 @@
+-- 型付きの論理型言語の宣言
+#use std
+#op 1 none ?-_                 -- 問い合わせ
+#op 1 none _::_                -- 述語の型     add :: nat, nat -> nat
+#op 1 none _::=_               -- 型の定義     nat ::= zero | succ[nat]
+#op 4 none when_then_else_
+#op 25 right ->_                -- 入力がない述語   zeroes :: -> natlist

@@ -16,7 +16,10 @@
 - `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。
   - 型の検査は実行前だけ。実行は lean-prolog のまま。述語の型は `add :: nat, nat -> nat`。
   - 証明したもの: 部分型の健全性、型の付いた節から導けた述語の出力は型に合う（`call_sound`）。
-  - まだ: 網羅性、型の引数（`list[a]`）と多相、`findall` などの型検査。
+  - まだ: 網羅性、`findall` などの型検査。
+- `lean-union-poly/`: lean-union に型の引数と多相を足した。`lake test`、`lake build PolyProofs`、`lake exe lpoly examples/list.mf`。
+  - 述語の型の中の、定義していない 1 文字の名前が型変数。
+  - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
 - その次は `lean-union-dependent`（定理証明）。
 - git で管理している（リモートはなし）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
