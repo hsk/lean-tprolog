@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>3 段目: 型はどう調べられるか</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>型は、どう調べられるか</h1>
+<p class="sub">lean-tprolog の 3 段目　lean-union と lean-union-poly</p>
+</section>
+
+<section>
+<h2>3 段目がすること</h2>
+<ul>
+<li>2 段目の Prolog に、<b>型の宣言</b>を足す</li>
+<li>型は<b>実行する前</b>に調べる。実行は 2 段目のまま</li>
+</ul>
+<pre>add :: nat, nat -> nat      <i>-- 入力が先、出力が -> の後</i></pre>
+</section>
+
+<section>
+<h2>union 型</h2>
+<pre>nat  ::= zero | succ[nat]
+even ::= zero | succ[odd]
+odd  ::= succ[even]
+color ::= red | blue</pre>
+<ul>
+<li>型は<b>木の集まり</b>。<code>|</code> は「または」</li>
+<li><b>タグがない</b>ので、1 つの値がいくつもの型に入る</li>
+</ul>
+</section>
+
+<section>
+<h2>部分型</h2>
+<pre>double :: nat -> even
+use    :: nat -> nat
+use[N, M] :- double[N, M]
+
+?- double[succ[zero], R], use[R, S]     <i>-- 通る</i></pre>
+<p><code>even</code> の値は、どれも <code>nat</code>。だから <code>even</code> は <code>nat</code> の<b>部分型</b>で、変換は書かずに渡せます。</p>
+</section>
+
+<section>
+<h2>節の調べ方</h2>
+<pre>add[succ[M], N, succ[R]] :- add[M, N, R]
+
+1. 頭の入力から  M : nat,  N : nat
+2. add[M, N, R] を呼べる。出力から  R : nat
+3. 頭の出力 succ[R] は nat か  →  <b>はい</b></pre>
+<p>節を左から読み、<b>値の決まった変数とその型</b>を集めます。</p>
+</section>
+
+<section>
+<h2>誤りの例</h2>
+<pre>paint :: nat -> color
+paint[zero, red]
+paint[succ[N], N]
+
+<i>=></i>  <b>頭の出力の型が合いません: N</b>
+      期待する型: color
+      'N' の型: nat</pre>
+<p>実行する前に、節の場所と理由を表示します。</p>
+</section>
+
+<section>
+<h2>型の引数と多相</h2>
+<pre>list[a]    <i>-- どんな型 a のリストも</i>
+
+append :: list[a], list[a] -> list[a]
+zip    :: list[a], list[b] -> list[pair[a, b]]</pre>
+<ul>
+<li>定義していない 1 文字の名前は<b>型変数</b></li>
+<li>1 つの述語を、いろいろな型で使える</li>
+</ul>
+</section>
+
+<section>
+<h2>漏れを調べる: total</h2>
+<pre>total half
+half :: nat -> nat
+half[zero, zero]
+half[succ[succ[N]], succ[M]] :- half[N, M]
+
+<i>=></i>  <b>節が足りません。入力が succ[zero] の場合</b></pre>
+<p>述語は部分的なのが普通なので、<code>total</code> と書いた述語だけを調べます。</p>
+</section>
+
+<section>
+<h2>部分型の確かめ方</h2>
+<pre>探索:  even ⊆ nat の根拠（型の組の一覧）を作る
+   ↓
+確認:  一覧が閉じているかを調べる   <i>-- ここだけ証明</i></pre>
+<p>型は自分自身を使って定義するので、調べる組を覚えながら進めます。</p>
+</section>
+
+<section>
+<h2>証明したこと</h2>
+<ul>
+<li><code>call_sound</code>: 型検査を通ったプログラムは、入力が型に合えば、<b>出力も型に合う</b></li>
+<li><code>subtype_sound</code>: 部分型と判定したら、本当に含まれる</li>
+<li><code>total_sound</code>: <code>total</code> の検査を通れば、頭が合う節がある</li>
+</ul>
+</section>
+
+<section>
+<h2>していないことと、コード</h2>
+<ul>
+<li>実行時にエラーが出ないことは、保証しない</li>
+<li>部分型の判定は、示せるはずのものを断ることがある</li>
+<li><code>findall</code> などの型検査は、まだない</li>
+</ul>
+<p style="margin-top:48px">コード: <code>lean-union-poly</code> の <code>Poly/</code><br>例: <code>examples/list.mf</code>、<code>examples/errors.mf</code></p>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>

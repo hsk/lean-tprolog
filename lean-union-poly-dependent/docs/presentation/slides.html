@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>4 段目: 証明はどう検査されるか</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+  table { border-collapse: collapse; width: 100%; font-size: 40px; line-height: 1.6; }
+  th, td { border-bottom: 2px solid #d8d2c4; padding: 26px 20px; text-align: left; vertical-align: top; }
+  th { color: #2f6f8f; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>証明は、どう検査されるか</h1>
+<p class="sub">lean-tprolog の 4 段目　lean-union-poly-dependent</p>
+</section>
+
+<section>
+<h2>規則が「正しい」を決める</h2>
+<pre>plus[zero, N, N]                    <i>-- plusZ</i>
+
+plus[M, N, R]
+--------------------------- plusS
+plus[succ[M], N, succ[R]]</pre>
+<p><code>plus[a, b, c]</code> は「a + b = c」という<b>判断</b>。規則を組み合わせて作れるものだけが正しい。</p>
+<p>1 + 0 = 1 の<b>証明の項</b>:　<code>plusS[plusZ]</code></p>
+</section>
+
+<section>
+<h2>定理は、項を作る関数</h2>
+<pre>theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero]    by plusZ
+proof plusZero[succ[M]] by plusS[plusZero[M]]</pre>
+<ul>
+<li>N を受け取り、「N + 0 = N」の証明の項を返す</li>
+<li>返す項の型が<b>値 N で変わる</b>: これが依存型</li>
+<li><code>plusZero[M]</code> が、<b>帰納法の仮定</b></li>
+</ul>
+</section>
+
+<section>
+<h2>検査は 3 つ</h2>
+<table>
+<tr><th>検査</th><th>ないと困ること</th></tr>
+<tr><td>項の型が合う</td><td>嘘の証明が通る</td></tr>
+<tr><td>場合が全部ある</td><td>答えのない N が残る</td></tr>
+<tr><td>必ず止まる</td><td><code>f[N] = f[N]</code> で何でも証明できる</td></tr>
+</table>
+</section>
+
+<section>
+<h2>項の型</h2>
+<pre>proof plusZero[succ[M]] by plusZ
+
+<i>=></i>  <b>証明の項が合いません</b>
+      示すもの:           plus[succ[M], zero, succ[M]]
+      項が示しているもの: plus[zero, X4, X4]</pre>
+<p>規則の結論と前提の等式を集めて、<b>単一化</b>で解きます。</p>
+</section>
+
+<section>
+<h2>場合の漏れ</h2>
+<pre>proof plusZero[zero]       by plusZ
+proof plusZero[succ[zero]] by plusS[plusZ]
+
+<i>=></i>  <b>場合が足りません: plusZero[succ[succ[_]]]</b></pre>
+<p>型の形（<code>zero</code> か <code>succ[_]</code> か）が、全部そろっているかを調べます。</p>
+</section>
+
+<section>
+<h2>必ず止まる</h2>
+<pre>theorem bad[N : nat] shows plus[zero, zero, succ[zero]]
+proof bad[N] by bad[N]          <i>-- 0 + 0 = 1 ？</i>
+
+<i>=></i>  <b>停止することを確かめられません</b></pre>
+<ul>
+<li>自分を呼ぶたびに、引数が<b>小さく</b>なること</li>
+<li>何が小さくなるか（和や順番）は、検査器が<b>自分で探す</b></li>
+</ul>
+</section>
+
+<section>
+<h2>仮定のある定理</h2>
+<pre>theorem plusComm[N : nat, D : plus[M, N, R]] shows plus[N, M, R]
+proof plusComm[N, plusZ]    by plusZero[N]
+proof plusComm[N, plusS[E]] by plusSucc[plusComm[N, E]]</pre>
+<p>値ではなく<b>導出</b> <code>D</code> を受け取り、それを作った規則で場合分けします。</p>
+</section>
+
+<section>
+<h2>「ある」の結論</h2>
+<pre>theorem plusTotal[M : nat, N : nat]
+    shows exists R : nat in plus[M, N, R]
+proof plusTotal[zero, N]    by plusZ
+proof plusTotal[succ[M], N]
+    by obtain D[R] from plusTotal[M, N] in plusS[D]</pre>
+<p>使う側は <code>obtain</code> で、値 <code>R</code> と導出 <code>D</code> を受け取ります。</p>
+</section>
+
+<section>
+<h2>2 段に分けて、信じる量を減らす</h2>
+<pre>節の並び
+   ↓  Compile.lean    <i>-- 便利な書き方を直す。信じなくてよい</i>
+1 段ずつの場合分けの木
+   ↓  Check.lean      <i>-- 核。健全性を証明した</i>
+正しいかどうか</pre>
+<p>直す所にバグがあっても、おかしな木は核が落とします。</p>
+</section>
+
+<section>
+<h2>証明したことと、限界</h2>
+<p><code>errors_sound</code>: エラーがなければ、どの定理も<b>規則だけで導ける</b></p>
+<p style="margin-top:48px">限界</p>
+<ul>
+<li>小さいと分かるのは、中身を取り出したときだけ</li>
+<li>引数の和は 3 つまで</li>
+<li><code>logic</code> の述語は、実行できず、型検査は形だけ</li>
+</ul>
+</section>
+
+<section>
+<h2>コードを読むなら</h2>
+<ol>
+<li><code>examples/nat.mf</code></li>
+<li><code>Dep/Check.lean</code> の <code>checkBody</code> と <code>checkBlock</code></li>
+<li><code>examples/arith.mf</code></li>
+<li><code>DepProofs/Sound.lean</code> の <code>errors_sound</code></li>
+</ol>
+<p style="margin-top:48px">詳しい説明: <code>docs/walkthrough.md</code></p>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>
