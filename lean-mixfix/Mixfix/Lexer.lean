@@ -31,10 +31,10 @@ def isSymbolChar (c : Char) : Bool := "+-*/<>=:|\\^~?@#&!$;%".contains c
 def isWordChar (c : Char) : Bool :=
   c.isAlphanum || c == '\'' || (c.toNat > 127 && !c.isWhitespace)
 
-private def classify (c : Char) : Nat :=
+def classify (c : Char) : Nat :=
   if isWordChar c then 1 else if isSymbolChar c then 2 else 0
 
-private structure LexState where
+structure LexState where
   toks : Array Token := #[]
   cur : String := ""
   curStart : Pos := ⟨1, 1⟩
@@ -49,16 +49,29 @@ private structure LexState where
   /-- `-` が 2 本以上続いている最中なら、始まりの位置、本数、直前に空白がないか。 -/
   dashes : Option (Pos × Nat × Bool) := none
 
-private def LexState.flush (s : LexState) : LexState :=
+def LexState.flush (s : LexState) : LexState :=
   if s.cur.isEmpty then s
   else { s with toks := s.toks.push ⟨s.cur, ⟨s.curStart, s.pos⟩, s.curGlued, false, false, false⟩, cur := "" }
 
-private def LexState.advance (s : LexState) (c : Char) : LexState :=
+def LexState.advance (s : LexState) (c : Char) : LexState :=
   if c == '\n' then { s with pos := ⟨s.pos.line + 1, 1⟩ }
   else { s with pos := ⟨s.pos.line, s.pos.col + 1⟩ }
 
+/-- コメントの始まり（`-` の 2 つ並びと、`/` の次の `-`）を含まない。 -/
+def noComment : List Char → Bool
+  | a :: b :: cs => !(b == '-' && (a == '-' || a == '/')) && noComment (b :: cs)
+  | _ => true
+
+/-- 読むと、ちょうどその 1 語になる文字列か。特別な 2 語 `;;` と `---` は含めない。
+こう書けば `lex w` が `w` 1 語になる（証明は `Proofs/Lex.lean` の `lex_render`）。 -/
+def oneWord (w : String) : Bool :=
+  match w.toList with
+  | [] => false
+  | [c] => isSolo c || classify c != 0
+  | cs => cs.all (classify · == 1) || (cs.all (fun c => classify c == 2 && !isSolo c) && noComment cs)
+
 /-- `-` の並びが終わった。2 本なら行コメント、3 本以上ならトークン。 -/
-private def LexState.endDashes (s : LexState) : LexState :=
+def LexState.endDashes (s : LexState) : LexState :=
   match s.dashes with
   | none => s
   | some (start, n, glued) =>
@@ -67,7 +80,7 @@ private def LexState.endDashes (s : LexState) : LexState :=
       let tok : Token := ⟨"---", ⟨start, s.pos⟩, glued, false, false, false⟩
       { s with dashes := none, toks := s.toks.push tok, glued := true }
 
-private def LexState.step (s : LexState) (c : Char) : Except Error LexState := do
+def LexState.step (s : LexState) (c : Char) : Except Error LexState := do
   if let some (start, n, glued) := s.dashes then
     if c == '-' then return { s.advance c with dashes := some (start, n + 1, glued) }
   let s := s.endDashes
@@ -105,9 +118,13 @@ private def LexState.step (s : LexState) (c : Char) : Except Error LexState := d
   let s := if s.cur.isEmpty then { s with curStart := s.pos, curGlued := s.glued } else s
   return { s.advance c with cur := s.cur.push c, glued := true }
 
+/-- 入力が終わったときの語の列。 -/
+def lexEnd (s : LexState) : Except Error (List Token) :=
+  match s.blocks with
+  | opened :: _ => throw ⟨opened, "コメントが閉じていません"⟩
+  | [] => return s.endDashes.flush.toks.toList
+
 def lex (src : String) : Except Error (List Token) := do
-  let s ← src.toList.foldlM LexState.step {}
-  if let opened :: _ := s.blocks then throw ⟨opened, "コメントが閉じていません"⟩
-  return s.endDashes.flush.toks.toList
+  lexEnd (← src.toList.foldlM LexState.step {})
 
 end Mixfix

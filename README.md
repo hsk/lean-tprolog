@@ -9,7 +9,7 @@ union 型と依存型を持つ論理型言語を、Lean で段階的に作る。
 
 | 段 | フォルダ | 作るもの | 終わりの条件 | 状態 |
 | --- | --- | --- | --- | --- |
-| 1 | [lean-mixfix](lean-mixfix/) | 生垣、位置情報、演算子の宣言、読み書き | 表示して読み直すと同じになることを証明する | 読み書きとテストはできた。確かめてから返す表示（`printChecked`）の往復は証明した。表示器そのものの往復は未証明 |
+| 1 | [lean-mixfix](lean-mixfix/) | 生垣、位置情報、演算子の宣言、読み書き | 表示して読み直すと同じになることを証明する | 読み書きとテストはできた。式の往復（`roundtrip`）は証明した。横線の規則の往復は未証明 |
 | 2 | [lean-prolog](lean-prolog/) | 単一化、節の実行、モード、位置の自動伝播 | 小さい評価器が動く | 動く。答えの健全性を証明した |
 | 3 | [lean-union](lean-union/) | `::=`、部分型、節の型検査、網羅性 | 型検査を通ったプログラムは、実行しても型の合わない値が出ないことを証明する | 型検査、健全性の証明、網羅性（`total`、[lean-union-poly](lean-union-poly/)）ができた |
 | 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 値に依存する型、停止性の検査 | `n + 0 = n` を証明できる | 証明できた。仮定のある定理、「ある」の結論、相互再帰も。[Isabelle 風との比較](lean-union-poly-dependent/docs/isabelle-style.md)もした |

@@ -77,8 +77,8 @@ def add (ops : Ops) (o : Op) : Except String Ops := do
     if ["(", ")", "[", "]", ".", "_", "#", ";;", "---"].contains n then throw s!"'{n}' は演算子に使えません"
     if n == "," && !(o.leftOpen && o.rightOpen && o.names.length == 1) then
       throw "',' は '_,_' の形でだけ使えます"
-  if o.leftOpen || o.rightOpen then
-    if o.prec == 0 || o.prec > 1024 then throw "優先順位は 1 から 1024 です"
+  if (o.leftOpen || o.rightOpen) && (o.prec == 0 || o.prec > 1024) then
+    throw "優先順位は 1 から 1024 です"
   if o.lead == "," && o.prec ≥ argLevel then
     throw "'_,_' の優先順位は 10 以下にします（引数の区切りと区別するため）"
   if o.leftOpen && o.lead == "|" && o.prec ≥ argLevel then
@@ -140,9 +140,8 @@ def parsePattern (s : String) : Except String (Bool × Bool × List String) := d
   if inner.isEmpty then throw "名前の部分がありません"
   for n in inner do
     if n.isEmpty then throw "穴 '_' が続いています"
-    match lex n with
-    | .ok [t] => if t.text != n then throw s!"'{n}' は 1 語ではありません"
-    | _ => throw s!"'{n}' は 1 語ではありません"
+    -- `;;` と `---` も 1 語だが、`Ops.add` が断る
+    if !(oneWord n || n == ";;" || n == "---") then throw s!"'{n}' は 1 語ではありません"
   return (leftOpen, rightOpen, inner)
 
 def Op.ofPattern (prec : Nat) (assoc : Assoc) (pattern : String) : Except String Op := do

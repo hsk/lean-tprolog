@@ -30,19 +30,19 @@
   - 核（`Dep/Check.lean`）は、1 段ずつの場合分けの木だけを検査する。節を木に直すのは `Dep/Compile.lean`（信じなくてよい）。
   - 検査は、項の型（単一化）、網羅性、停止性（大きさの和の辞書式順序）の 3 つ。`errors_sound` で健全性を証明した。
   - 右側は `apply a, apply b` でも書ける。項の形との比較は `docs/isabelle-style.md`（詰まった回数は、人が書いて測る必要がある）。
-  - 計画の 4 段階で残るのは、1 段目の `print` そのものの往復の証明（`Proofs/Roundtrip.lean` の `sorry`）。確かめてから返す `printChecked` は証明した。難しいので Opus に頼む候補。
-  - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。
+  - 1 段目の `print` の往復（式の場合）を証明した（`Proofs/Roundtrip.lean` の `roundtrip`、`sorry` なし）。`print` は語の列（`pieces`）を作ってから文字列にする。横線の規則の往復は未証明。
+  - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。証明のときにさらに 2 つ見つけて直した（`print` が `#rule` の形も演算子として表示していた。定理の `Declared` が 1 語でない名前を許していた）。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
 - 証明したもの: スキーマの検査器の健全性、変換の型の保存（`transform_preserves`）。
-- 未証明: 式の往復、健全性、完全性（`Proofs/` の `sorry`）。`run` の燃料が足りること。
+- 未証明: 式の構文解析の健全性、完全性（`Proofs/Spec.lean` の `sorry`）。`run` の燃料が足りること。
 - 見つかった穴: `Matches` の `same` が定義した名前にも使えるので、仕様では `m` そのものが `m` に当てはまる。検査器は `false` なので、今の仕様では完全性が成り立たない。
 - 次の候補:
   - `same` を定義していない見出しに限り、検査器の完全性を示す
   - 式の構文解析の健全性の証明（仕様の規則を、実装の再帰に沿って当てはめる）
-  - `Mixfix/Printer.lean` の `printAt` から `partial` を外し、往復を証明する
+  - 横線の規則（`print` の `.rule`）の往復を証明する
   - 2 段目（Prolog）。変換の条件と計算はここで扱う
 - ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列、変換のパターンの `many[p]`。
 

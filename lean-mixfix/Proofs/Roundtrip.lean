@@ -1,21 +1,17 @@
-import Mixfix
+import Proofs.Print
 
 /-!
 # 目標: 表示して読み直すと、同じ木になる
 
-`printChecked` の往復は証明した。`print` そのものの往復は、まだ証明していない（`sorry`）。
+`print` の往復（式の場合）を証明した。筋道は次のとおり。
+
+1. `Proofs/Lex.lean`: 語の列を文字列にして `lex` すると、同じ語の列に戻る。
+2. `Proofs/Table.lean`: 宣言の検査を通った表では、同じ語の演算子が 1 つに決まるなど。
+3. `Proofs/Read.lean`、`Proofs/Print.lean`: `pieces` が作った語の列を、`expr` が元の木に読む。
 -/
 namespace Mixfix
 
-/-- 宣言の検査を通って作られた表。任意の `List Op` では、定理は成り立たない
-（同じ語の演算子が 2 つある表などは、読み方が 1 つに決まらない）。 -/
-inductive Declared : Ops → Prop where
-  | empty : Declared []
-  | op {ops ops' : Ops} {o : Op} : Declared ops → ops.add o = .ok ops' → Declared ops'
-  | rule {ops ops' : Ops} {w s : String} : Declared ops → ops.addRule w s = .ok ops' → Declared ops'
-  | name {ops : Ops} {start : String} : Declared ops → Declared (ops.addName start)
-
-/-! ## 証明できたもの: 確かめてから返す表示 -/
+/-! ## 確かめてから返す表示 -/
 
 theorem sameTree_eq : ∀ a b : Hedge Unit, sameTree a b = true → a = b
   | .node () l cs, .node () l' cs', h => by
@@ -46,25 +42,39 @@ theorem printChecked_roundtrip (ops : Ops) (h : Hedge Unit) (s : String)
   cases hp
   exact ⟨t, ht, sameTree_eq _ _ same⟩
 
-/-! ## まだ証明していないもの
+/-! ## 本命の定理 -/
 
-`printChecked` は、確かめに失敗すると文字列を返さない。「`print` が成功すれば、
-いつも確かめに通る」は、テストと fuzz で確かめているだけで、証明していない。 -/
+/-- 燃料は足りる。 -/
+theorem parse_pieces {ops : Ops} (ht : Table ops) {h : Hedge Unit} {ps : List Piece}
+    (hp : pieces ops 0 none h = .ok ps) : ∃ t, parse ops (render ps) = .ok t ∧ t.erase = h := by
+  obtain ⟨good, reads⟩ := pieces_ok ht h 0 none ps (Nat.zero_le _) hp
+  obtain ⟨ts, hlex, hfit⟩ := lex_render good
+  obtain ⟨t, ht, herase⟩ := reads.done hfit (Nat.le_refl _) (R := [])
+    ((ts.getLast?.map (·.span.stop)).getD ⟨1, 1⟩) trivial (fol' := none) trivial (below_none _)
+    (f := fuelFor ts) (by unfold fuelFor; omega)
+  refine ⟨t, ?_, herase⟩
+  rw [List.append_nil] at ht
+  unfold parse
+  simp [hlex, ht, bind, Except.bind, pure, Except.pure]
 
-/-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。
-
-今は証明できない。`printAt` が `partial` なので、Lean は中身を見られない。
-反例が出れば、前提を足すか、実装を直す（下の 2 つは直した）。 -/
+/-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。 -/
 theorem roundtrip (ops : Ops) (hops : Declared ops) (h : Hedge Unit) (s : String)
     (hrule : ∀ name cs, h ≠ .node () (.rule name) cs)
     (hprint : print ops h = .ok s) :
     ∃ t, parse ops s = .ok t ∧ t.erase = h := by
-  sorry
+  have hp : printAt ops 0 none h = .ok s := by
+    unfold print at hprint
+    split at hprint
+    · exact absurd rfl (hrule _ _)
+    · exact hprint
+  obtain ⟨ps, hps, hs⟩ := bind_ok hp
+  cases hs
+  exact parse_pieces hops.table hps
 
-/-! ## 具体例なら、今でも確かめられる
+/-! ## 具体例
 
 `#guard` はビルドのときに式を計算し、`true` でなければ失敗する。
-これは証明ではなく、テストと同じもの。 -/
+定理があるので、ここは実装と定理の言い方を見比べるための例。 -/
 
 private def small : Ops :=
   match parseProgram "#op 65 left _+_\n#op 70 left _*_" with
@@ -84,11 +94,14 @@ private def roundtrips (src : String) : Bool :=
 
 /-! ## 2026-12-17 に見つけた反例
 
-この定理は、ここにある 2 つを直すまで偽だった。fuzz がリストを作らなかったので、見つからなかった。
+この定理は、ここにある 4 つを直すまで偽だった。1 と 2 は、fuzz がリストを作らなかったので見つからなかった。
+3 と 4 は、証明を始めるときに見つけた。
 
 1. `|` がリストの区切りと、ふつうの名前や演算子を兼ねていた。
    `|` は名前にせず、`|` で始まる中置・後置の演算子の優先順位は 10 以下にした。
-2. 引数やリストの要素を、後ろの `,` や `|` を考えずに表示していた。右端に穴がある演算子が、区切りを取り込む。 -/
+2. 引数やリストの要素を、後ろの `,` や `|` を考えずに表示していた。右端に穴がある演算子が、区切りを取り込む。
+3. `print` が、`#rule` の形（`_:-_,_` など）を演算子として表示していた。読み直せないので、演算子だけを引く。
+4. `Declared` が任意の `Op` を許していて、`"x y"` のような 1 語でない名前が入った。`#op` と同じ道筋に限った。 -/
 
 private def separators : Ops :=
   match parseProgram "#op 3 right _,_\n#op 2 right _|_\n#op 1 none then_" with
@@ -108,5 +121,11 @@ private def nil : Hedge Unit := .node () (.sym "[]") []
 #guard survives (.node () (.mix "[_|_]") [thenA, .node () (.mix "[_|_]") [a, nil]])
 #guard survives (.node () (.mix "[_|_]") [thenA, a])
 #guard (parseProgram "#op 11 none _|_").toOption.isNone
+
+private def ruleOnly : Ops := (Ops.addRule [] ":-" ",").toOption.getD []
+#guard (print ruleOnly (.node () (.mix "_:-_,_") [a, a, a])).toOption.isNone
+
+/-- info: 'Mixfix.roundtrip' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms roundtrip
 
 end Mixfix

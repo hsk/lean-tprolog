@@ -26,7 +26,7 @@ def State.expect (s : State) (text : String) (ctx : String) : Except Error (Span
     else s.fail s!"{ctx}: '{text}' が必要です"
   | [] => s.fail s!"{ctx}: '{text}' が必要です"
 
-private def isName (t : String) : Bool :=
+def isName (t : String) : Bool :=
   !t.isEmpty && !["(", ")", "[", "]", "{", "}", ",", "|", ".", "_", "#", ";;", "---"].contains t
 
 /-- 並置の右側を、`t` から読み始められるか。
