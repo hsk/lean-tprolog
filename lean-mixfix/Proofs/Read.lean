@@ -177,8 +177,8 @@ end
 def Next (ops : Ops) (follow : Option Nat) : List Token → Prop
   | [] => True
   | t :: _ =>
-    t.text ≠ "[" ∧ (t.glued = true → isClose t.text = true) ∧
-    (Stop ops t.text ∨ ∃ p, follow = some p ∧
+    (t.text = "[" → t.detached = true) ∧ (t.glued = true → isClose t.text = true) ∧
+    (Stop ops t.text ∨ (t.detached = true ∧ ops.infixOf t.text = none) ∨ ∃ p, follow = some p ∧
       ((∃ q, ops.infixOf t.text = some q ∧ q.prec = p) ∨
        (ops.infixOf t.text = none ∧ ∃ app, ops.juxta = some app ∧ app.prec = p)))
 
@@ -193,17 +193,26 @@ theorem loop_stop {ops : Ops} {follow : Option Nat} {m : Nat} {R : List Token} {
   | nil => rfl
   | cons a as =>
     obtain ⟨_, _, h⟩ := hn
-    rcases h with ⟨h1, h2⟩ | ⟨p, hp, ⟨q, h1, h2⟩ | ⟨h1, app, h2, h3⟩⟩
+    rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨p, hp, ⟨q, h1, h2⟩ | ⟨h1, app, h2, h3⟩⟩
     · simp only [h1]
       cases ops.juxta with
       | none => rfl
       | some app => simp [h2 app]; rfl
+    · simp only [h2]
+      cases ops.juxta with
+      | none => rfl
+      | some app => simp [h1]; rfl
     · have := hb p hp
       simp only [h1]
       rw [ite_eq_left (by simp; left; omega)]; rfl
     · have := hb p hp
       simp only [h1, h2]
       rw [ite_eq_left (by simp; left; right; omega)]; rfl
+
+/-- 横線の上の、次の行の前提の始まり。 -/
+theorem next_detached {ops : Ops} {t : Token} {R} (h1 : t.detached = true) (h2 : t.glued = false)
+    (h3 : ops.infixOf t.text = none) (fol : Option Nat) : Next ops fol (t :: R) :=
+  ⟨fun _ => h1, fun h => absurd h (by simp [h2]), .inr (.inl ⟨h1, h3⟩)⟩
 
 /-! ## 主張 -/
 
@@ -224,9 +233,9 @@ theorem Reads.done {ops h minPrec follow ps} (hr : Reads ops h minPrec follow ps
 
 theorem below_none (m : Nat) : Below none m := by intro p hp; cases hp
 
-/-- 式は `]` から始まらず、空でもない。`expr` が失敗してしまうため。 -/
+/-- 式は `]` や `#` から始まらず、空でもない。`expr` が失敗してしまうため。 -/
 theorem Reads.head {ops h minPrec follow ps} (ht : Table ops) (hr : Reads ops h minPrec follow ps)
-    {T} (hT : Fits T ps) : ∃ t ts, T = t :: ts ∧ t.text ≠ "]" := by
+    {T} (hT : Fits T ps) : ∃ t ts, T = t :: ts ∧ t.text ≠ "]" ∧ t.text ≠ "#" := by
   obtain ⟨t, lvl, f', e, _, _, h3⟩ := hr T hT 0 (Nat.zero_le _) [] ⟨0, 0⟩ trivial (2 * T.length + 3) (by omega)
   obtain ⟨g, rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
   have hl : loop ops (g + 1) 0 t lvl ⟨[], ⟨0, 0⟩⟩ = .ok (t, ⟨[], ⟨0, 0⟩⟩) := by unfold loop; rfl
@@ -234,12 +243,13 @@ theorem Reads.head {ops h minPrec follow ps} (ht : Table ops) (hr : Reads ops h 
   cases T with
   | nil => unfold expr at e; cases e
   | cons a as =>
-    refine ⟨a, as, rfl, ?_⟩
-    intro ha
-    unfold expr at e
-    have h1 := prefixOf_bad ht (w := "]") (.inl (by decide))
-    simp [ha, h1, isName] at e
-    cases e
+    refine ⟨a, as, rfl, ?_, ?_⟩ <;> intro ha <;> unfold expr at e
+    · have h1 := prefixOf_bad ht (w := "]") (.inl (by decide))
+      simp [ha, h1, isName] at e
+      cases e
+    · have h1 := prefixOf_bad ht (w := "#") (.inl (by decide))
+      simp [ha, h1, isName] at e
+      cases e
 
 /-! ## 1 段ずつ -/
 
@@ -287,7 +297,10 @@ theorem expr_name {ops : Ops} (ht : Table ops) {f m eof} {t : Token} {R} {follow
   cases R with
   | nil => simp [h1, n1, n2, n3, hr, hi]
   | cons a as =>
-    have := hn.1
+    have : (a.text == "[" && !a.detached) = false := by
+      by_cases h : a.text = "["
+      · simp [h, hn.1 h]
+      · simp [h]
     simp [h1, n1, n2, n3, hr, hi, this]
 
 theorem expr_args {ops : Ops} (ht : Table ops) {f m eof} {t b : Token} {T R cs stop}

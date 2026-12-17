@@ -83,13 +83,18 @@ theorem flush_behind {s : LexState} (h : Behind s) : Behind s.flush := by
 
 /-! ## 1 文字ずつ -/
 
+theorem pos_eq {p q : Pos} (h : (p == q) = true) : p = q := by
+  obtain ⟨a, b⟩ := p; obtain ⟨a', b'⟩ := q
+  have : (a == a' && b == b') = true := h
+  simp at this
+  rw [this.1, this.2]
+
 theorem step_space {s : LexState} (h : Ready s) :
     s.step ' ' = .ok { s.flush with pos := ⟨s.pos.line, s.pos.col + 1⟩, glued := false } := by
   have hw : (' ' : Char).isWhitespace = true := by decide
   have hp := flush_pos s
-  unfold LexState.step
-  simp [h.dashes, h.blocks, h.comment, LexState.endDashes, hw, LexState.advance, hp]
-  rfl
+  unfold LexState.step LexState.read
+  simp [h.dashes, h.blocks, h.comment, hw, LexState.advance, hp]
 
 theorem step_solo {s : LexState} {c : Char} (h : Ready s) (hc : isSolo c = true)
     (hsemi : c = ';' → ∀ t, s.flush.toks.back? = some t → t.text = ";" → t.span.stop ≠ s.pos) :
@@ -102,32 +107,19 @@ theorem step_solo {s : LexState} {c : Char} (h : Ready s) (hc : isSolo c = true)
   have hp := flush_pos s
   have hg := flush_glued s
   refine ⟨true, s.glued, ?_, rfl⟩
-  unfold LexState.step
-  simp only [h.dashes, h.blocks, h.comment, LexState.endDashes, hw, hc]
-  simp only [LexState.advance, beq_iff_eq, hn, ite_false, hp, hg, ite_true, Bool.false_eq_true]
-  by_cases hs : c = ';'
-  · subst hs
-    simp only [ite_true]
+  unfold LexState.step LexState.read
+  simp only [h.dashes, h.blocks, h.comment, hw, hc, Bool.false_eq_true, ite_false, ite_true, LexState.solo]
+  have hpush : pushSolo s.flush.toks s.pos ⟨s.pos.line, s.pos.col + 1⟩ s.glued c =
+      s.flush.toks.push ⟨c.toString, ⟨s.pos, ⟨s.pos.line, s.pos.col + 1⟩⟩, s.glued, false, false, false⟩ := by
+    unfold pushSolo
     split
     · rename_i t ht
-      have := hsemi rfl t ht
-      by_cases h1 : t.text = ";"
-      · have h2 : (t.span.stop == s.pos) = false := by
-          have := this h1
-          cases hb : t.span.stop == s.pos with
-          | false => rfl
-          | true =>
-            exfalso; apply this
-            rcases hx : t.span.stop with ⟨a, b⟩
-            rcases hy : s.pos with ⟨a', b'⟩
-            rw [hx, hy] at hb
-            have : (a == a' && b == b') = true := hb
-            simp at this
-            rw [this.1, this.2]
-        simp [h2]; rfl
-      · simp [h1]; rfl
+      refine ite_eq_right ?_
+      simp only [Bool.and_eq_true, beq_iff_eq]
+      rintro ⟨⟨h1, h2⟩, h3⟩
+      exact hsemi h1 t ht h2 (pos_eq h3)
     · rfl
-  · simp [hs]; rfl
+  simp [LexState.advance, hn, hp, hg, hpush]
 
 /-- 語の 1 文字目。 -/
 theorem step_first {s : LexState} {c : Char} (h : Ready s) (hk : classify c ≠ 0)
@@ -138,10 +130,8 @@ theorem step_first {s : LexState} {c : Char} (h : Ready s) (hk : classify c ≠ 
   have hw := class_not_space hk
   have hn : c ≠ '\n' := by intro h'; subst h'; revert hk; chars <;> decide
   have he : s.cur.isEmpty = true := String.isEmpty_iff.2 hcur
-  unfold LexState.step
-  simp only [h.dashes, h.blocks, h.comment, LexState.endDashes, hw, hs]
-  simp [LexState.advance, hn, hk, flush_of_empty hcur, hcur, h.dashes, h.blocks, h.comment]
-  rfl
+  unfold LexState.step LexState.read LexState.letter
+  simp [LexState.advance, hw, hs, hn, hk, flush_of_empty hcur, hcur, h.dashes, h.blocks, h.comment]
 
 /-- 語の 2 文字目から。 -/
 theorem step_more {s : LexState} {c a : Char} {cs : List Char} (h : Ready s) (hk : classify c ≠ 0)
@@ -167,11 +157,10 @@ theorem step_more {s : LexState} {c a : Char} {cs : List Char} (h : Ready s) (hk
     · have := hb h'
       simp only [beq_eq_false_iff_ne.2 this.1, beq_eq_false_iff_ne.2 this.2]; simp
     · simp [h']
-  unfold LexState.step
-  simp only [h.dashes, h.blocks, h.comment, LexState.endDashes, hw, hs, hcond]
-  simp only [hf, ha, he, LexState.advance]
+  unfold LexState.step LexState.read LexState.letter
+  rw [he] at hcond
+  simp only [h.dashes, h.blocks, h.comment, hw, hs, hcond, hf, ha, he, LexState.advance]
   simp [hn, hk, he, h.dashes, h.blocks, h.comment]
-  rfl
 
 /-! ## 1 語ずつ -/
 
@@ -181,8 +170,9 @@ theorem steps_more : ∀ (cs : List Char) (s : LexState) (a : Char) (as : List C
     (∀ c ∈ cs, classify c = k ∧ isSolo c = false) →
     (k = 1 ∨ noComment ((a :: as).getLast (by simp) :: cs) = true) →
     ∃ s', cs.foldlM LexState.step s = .ok s' ∧ Ready s' ∧ s'.cur.toList = s.cur.toList ++ cs ∧
-      s'.toks = s.toks ∧ s'.curGlued = s.curGlued ∧ s.pos.col ≤ s'.pos.col
-  | [], s, _, _, _, h, _, _, _, _, _ => ⟨s, rfl, h, by simp, rfl, rfl, Nat.le_refl _⟩
+      s'.toks = s.toks ∧ s'.curGlued = s.curGlued ∧ s.pos.col ≤ s'.pos.col ∧
+      s'.curStart = s.curStart ∧ s'.pos.line = s.pos.line
+  | [], s, _, _, _, h, _, _, _, _, _ => ⟨s, rfl, h, by simp, rfl, rfl, Nat.le_refl _, rfl, rfl⟩
   | c :: cs, s, a, as, k, h, hk, hcur, ha, hcs, hcom => by
     have hc := hcs c (by simp)
     have hlast : s.cur.toList.getLast? = some ((a :: as).getLast (by simp)) := by
@@ -198,7 +188,7 @@ theorem steps_more : ∀ (cs : List Char) (s : LexState) (a : Char) (as : List C
         simpa using this)
     have hcur' : (s.cur.push c).toList = a :: (as ++ [c]) := by
       rw [String.toList_push, hcur]; rfl
-    obtain ⟨s', e, r, c1, c2, c3, c4⟩ := steps_more cs
+    obtain ⟨s', e, r, c1, c2, c3, c4, c5, c6⟩ := steps_more cs
       { s with pos := ⟨s.pos.line, s.pos.col + 1⟩, cur := s.cur.push c, glued := true }
       a (as ++ [c]) k ⟨h.1, h.2, h.3⟩ hk hcur' ha (fun x hx => hcs x (by simp [hx])) (by
         rcases hcom with h1 | h1
@@ -208,7 +198,7 @@ theorem steps_more : ∀ (cs : List Char) (s : LexState) (a : Char) (as : List C
           have : (a :: (as ++ [c])).getLast (by simp) = c := by
             simp [List.getLast_cons]
           rw [this]; exact h1.2)
-    refine ⟨s', ?_, r, ?_, c2, c3, ?_⟩
+    refine ⟨s', ?_, r, ?_, c2, c3, ?_, c5, c6⟩
     · rw [List.foldlM_cons, hstep]; exact e
     · rw [c1, String.toList_push]; simp
     · exact Nat.le_trans (Nat.le_succ _) c4
@@ -225,7 +215,8 @@ theorem read_word {s : LexState} {w : String} (h : Ready s) (hb : Behind s) (hw 
     (hf : Fresh s ∨ ∃ c, w.toList = [c] ∧ isSolo c = true ∧ c ≠ ';') :
     ∃ s' t, w.toList.foldlM LexState.step s = .ok s' ∧ Ready s' ∧ Behind s' ∧
       s'.done = s.done ++ [t] ∧ t.text = w ∧ t.glued = s.glued ∧ t.detached = false ∧
-      ((∃ c, w.toList = [c] ∧ isSolo c = true ∧ c ≠ ';') → Fresh s') := by
+      ((∃ c, w.toList = [c] ∧ isSolo c = true ∧ c ≠ ';') → Fresh s') ∧
+      t.span = ⟨s.pos, s'.pos⟩ ∧ s'.pos.line = s.pos.line ∧ s.pos.col < s'.pos.col := by
   by_cases hsolo : ∃ c, w.toList = [c] ∧ isSolo c = true
   · obtain ⟨c, e, hc⟩ := hsolo
     have hwc : w = c.toString := by
@@ -237,7 +228,7 @@ theorem read_word {s : LexState} {w : String} (h : Ready s) (hb : Behind s) (hw 
       · rw [e] at e'; cases e'; exact absurd h1 hne)
     have hcur := flush_cur s
     refine ⟨_, ⟨c.toString, ⟨s.pos, ⟨s.pos.line, s.pos.col + 1⟩⟩, g, false, false, false⟩,
-      by rw [e, List.foldlM_cons, e1]; rfl, ?_, ?_, ?_, hwc.symm, e2, rfl, ?_⟩
+      by rw [e, List.foldlM_cons, e1]; rfl, ?_, ?_, ?_, hwc.symm, e2, rfl, ?_, ?_⟩
     · have := flush_ready h; exact ⟨this.1, this.2, this.3⟩
     · intro t ht; simp at ht; subst ht; exact Nat.le_refl _
     · unfold LexState.done
@@ -250,6 +241,7 @@ theorem read_word {s : LexState} {w : String} (h : Ready s) (hb : Behind s) (hw 
       have : c.toString = ";" := ht'
       rw [← String.toList_inj] at this
       simpa [Char.toString] using this
+    · exact ⟨rfl, rfl, Nat.lt_succ_self _⟩
   · have hf : Fresh s := by
       rcases hf with hf | ⟨c, e, hc, _⟩
       · exact hf
@@ -288,7 +280,7 @@ theorem read_word {s : LexState} {w : String} (h : Ready s) (hb : Behind s) (hw 
             exact ⟨by rw [this.1, ha.1], this.2⟩
     obtain ⟨a, as, e, hk, hs, has, hcom⟩ := key
     have hstep := step_first h hk hs hf.1
-    obtain ⟨s', e', r, c1, c2, c3, c4⟩ := steps_more as
+    obtain ⟨s', e', r, c1, c2, c3, c4, c5, c6⟩ := steps_more as
       { s with pos := ⟨s.pos.line, s.pos.col + 1⟩, cur := "".push a, curStart := s.pos,
                curGlued := s.glued, glued := true }
       a [] (classify a) ⟨h.1, h.2, h.3⟩ hk (by simp) rfl has (by simpa using hcom)
@@ -296,7 +288,8 @@ theorem read_word {s : LexState} {w : String} (h : Ready s) (hb : Behind s) (hw 
       rw [← String.toList_inj, c1, e]; simp
     have hne : s'.cur.isEmpty = false := by
       apply isEmpty_false.2; intro h'; rw [hcur'] at h'; rw [h'] at e; simp at e
-    refine ⟨s', ⟨s'.cur, ⟨s'.curStart, s'.pos⟩, s'.curGlued, false, false, false⟩, ?_, r, ?_, ?_, hcur', c3, rfl, ?_⟩
+    refine ⟨s', ⟨s'.cur, ⟨s'.curStart, s'.pos⟩, s'.curGlued, false, false, false⟩, ?_, r, ?_, ?_, hcur', c3, rfl, ?_,
+      by rw [c5], c6, c4⟩
     · rw [e, List.foldlM_cons, hstep]; exact e'
     · intro t ht
       rw [c2] at ht
@@ -326,6 +319,19 @@ def Fits : List Token → List Piece → Prop
   | t :: ts, p :: ps => t.text = p.text ∧ (t.glued = true → p.glued = true) ∧ t.detached = false ∧ Fits ts ps
   | _, _ => False
 
+/-- 1 行 `L` に並ぶ語の位置。`p` は前の語の終わりの桁で、間の空白は多くても 1 つ。
+`g` は、先頭の語が `glued` でもよいか。 -/
+def Placed (L : Nat) : Nat → Bool → List Token → Prop
+  | _, _, [] => True
+  | p, g, t :: ts => t.span.start.line = L ∧ t.span.stop.line = L ∧ p ≤ t.span.start.col ∧
+      t.span.start.col ≤ p + 1 ∧ t.span.start.col < t.span.stop.col ∧ (t.glued = true → g = true) ∧
+      Placed L t.span.stop.col true ts
+
+theorem placed_mono {L p : Nat} {ts : List Token} {g : Bool} (h : Placed L p g ts) : Placed L p true ts := by
+  cases ts with
+  | nil => trivial
+  | cons t ts => exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, fun _ => rfl, h.2.2.2.2.2.2⟩
+
 theorem isClose_solo {w : String} (h : isClose w = true) :
     ∃ c, w.toList = [c] ∧ isSolo c = true ∧ c ≠ ';' := by
   simp [isClose] at h
@@ -348,8 +354,8 @@ theorem render_cons (p : Piece) (ps : List Piece) :
 theorem read_pieces : ∀ (ps : List Piece) (o : Bool) (s : LexState),
     Good o ps → Ready s → Behind s → (o = true → Fresh s) →
     ∃ s' ts, (render ps).toList.foldlM LexState.step s = .ok s' ∧ Ready s' ∧
-      s'.done = s.done ++ ts ∧ Fits ts ps
-  | [], _, s, _, h, _, _ => ⟨s, [], rfl, h, by simp, trivial⟩
+      s'.done = s.done ++ ts ∧ Fits ts ps ∧ Placed s.pos.line s.pos.col s.glued ts
+  | [], _, s, _, h, _, _ => ⟨s, [], rfl, h, by simp, trivial, trivial⟩
   | p :: ps, o, s, hg, h, hb, hf => by
     obtain ⟨hw, hgl, hg⟩ := hg
     cases hp : p.glued with
@@ -358,16 +364,20 @@ theorem read_pieces : ∀ (ps : List Piece) (o : Bool) (s : LexState),
         rcases hgl hp with h1 | h1
         · exact .inl (hf h1)
         · exact .inr (isClose_solo h1)
-      obtain ⟨s1, t, e1, r1, b1, d1, t1, t2, t3, f1⟩ := read_word h hb hw hf'
-      obtain ⟨s2, ts, e2, r2, d2, g2⟩ := read_pieces ps _ s1 hg r1 b1 (fun ho => f1 (isOpen_solo ho))
-      refine ⟨s2, t :: ts, ?_, r2, by rw [d2, d1]; simp, t1, fun _ => hp, t3, g2⟩
-      rw [render_cons, hp, ite_eq_left rfl, String.toList_append, List.foldlM_append, e1]; exact e2
+      obtain ⟨s1, t, e1, r1, b1, d1, t1, t2, t3, f1, q1, q2, q3⟩ := read_word h hb hw hf'
+      obtain ⟨s2, ts, e2, r2, d2, g2, q4⟩ := read_pieces ps _ s1 hg r1 b1 (fun ho => f1 (isOpen_solo ho))
+      refine ⟨s2, t :: ts, ?_, r2, by rw [d2, d1]; simp, ⟨t1, fun _ => hp, t3, g2⟩, ?_⟩
+      · rw [render_cons, hp, ite_eq_left rfl, String.toList_append, List.foldlM_append, e1]; exact e2
+      · rw [q2] at q4
+        refine ⟨by rw [q1], by rw [q1]; exact q2, by rw [q1]; exact Nat.le_refl _, by rw [q1]; exact Nat.le_succ _,
+          by rw [q1]; exact q3, by rw [t2]; exact id, ?_⟩
+        rw [q1]; exact placed_mono q4
     | false =>
       have hs := step_space h
       have hb0 := flush_behind hb
       have hp0 := flush_pos s
       have r0 := flush_ready h
-      obtain ⟨s1, t, e1, r1, b1, d1, t1, t2, t3, f1⟩ := read_word
+      obtain ⟨s1, t, e1, r1, b1, d1, t1, t2, t3, f1, q1, q2, q3⟩ := read_word
         (s := { s.flush with pos := ⟨s.pos.line, s.pos.col + 1⟩, glued := false })
         ⟨r0.1, r0.2, r0.3⟩
         (by intro t ht; have := hb0 t ht; rw [hp0] at this; exact Nat.le_succ_of_le this) hw
@@ -376,24 +386,28 @@ theorem read_pieces : ∀ (ps : List Piece) (o : Bool) (s : LexState),
           have := hb0 t ht
           rw [hp0, h'] at this
           exact absurd this (Nat.not_succ_le_self _)⟩)
-      obtain ⟨s2, ts, e2, r2, d2, g2⟩ := read_pieces ps _ s1 hg r1 b1 (fun ho => f1 (isOpen_solo ho))
+      obtain ⟨s2, ts, e2, r2, d2, g2, q4⟩ := read_pieces ps _ s1 hg r1 b1 (fun ho => f1 (isOpen_solo ho))
       have hd0 : LexState.done { s.flush with pos := ⟨s.pos.line, s.pos.col + 1⟩, glued := false } = s.done := by
         unfold LexState.done
         rw [flush_of_empty (by exact flush_cur s)]
-      refine ⟨s2, t :: ts, ?_, r2, by rw [d2, d1, hd0]; simp, t1, ?_, t3, g2⟩
+      refine ⟨s2, t :: ts, ?_, r2, by rw [d2, d1, hd0]; simp, ⟨t1, ?_, t3, g2⟩, ?_⟩
       · rw [render_cons, hp, ite_eq_right (by simp), String.toList_append, String.toList_append]
         have : (" " : String).toList = [' '] := by simp
         rw [this, List.append_assoc, List.singleton_append, List.foldlM_cons, hs]
         show List.foldlM LexState.step _ _ = _
         rw [List.foldlM_append, e1]; exact e2
       · intro h'; rw [t2] at h'; cases h'
+      · rw [q2] at q4
+        refine ⟨by rw [q1], by rw [q1]; exact q2, by rw [q1]; exact Nat.le_succ _, by rw [q1]; exact Nat.le_refl _,
+          by rw [q1]; exact q3, fun h' => by (rw [t2] at h'; cases h'), ?_⟩
+        rw [q1]; exact placed_mono q4
 
 /-- 語の列を文字列にして読むと、同じ語の列になる。 -/
 theorem lex_render {ps : List Piece} (h : Good true ps) :
-    ∃ ts, lex (render ps) = .ok ts ∧ Fits ts ps := by
-  obtain ⟨s', ts, e, r, d, f⟩ := read_pieces ps true {} h ⟨rfl, rfl, rfl⟩
+    ∃ ts, lex (render ps) = .ok ts ∧ Fits ts ps ∧ Placed 1 1 false ts := by
+  obtain ⟨s', ts, e, r, d, f, q⟩ := read_pieces ps true {} h ⟨rfl, rfl, rfl⟩
     (by intro t ht; simp at ht) (fun _ => ⟨rfl, by intro t ht; simp at ht⟩)
-  refine ⟨ts, ?_, f⟩
+  refine ⟨ts, ?_, f, q⟩
   have hd : LexState.done {} = [] := by unfold LexState.done; rw [flush_of_empty rfl]
   rw [hd] at d
   unfold lex

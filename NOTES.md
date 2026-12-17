@@ -1,4 +1,4 @@
-# 引き継ぎメモ（2026-12-17）
+# 引き継ぎメモ（2026-12-18）
 
 `hlang-lean` で始めた会話のまとめ。計画は [README.md](README.md)。
 
@@ -30,19 +30,20 @@
   - 核（`Dep/Check.lean`）は、1 段ずつの場合分けの木だけを検査する。節を木に直すのは `Dep/Compile.lean`（信じなくてよい）。
   - 検査は、項の型（単一化）、網羅性、停止性（大きさの和の辞書式順序）の 3 つ。`errors_sound` で健全性を証明した。
   - 右側は `apply a, apply b` でも書ける。項の形との比較は `docs/isabelle-style.md`（詰まった回数は、人が書いて測る必要がある）。
-  - 1 段目の `print` の往復（式の場合）を証明した（`Proofs/Roundtrip.lean` の `roundtrip`、`sorry` なし）。`print` は語の列（`pieces`）を作ってから文字列にする。横線の規則の往復は未証明。
+  - 1 段目の `print` の往復を証明した（`Proofs/Roundtrip.lean`。式は `roundtrip`、横線の規則は `roundtrip_rule`）。`print` は語の列（`pieces`）を作ってから文字列にする。
+  - 横線の規則では `print` の穴が 3 つあった（名前 `;;`、`{` が閉じない演算子、`#name` の形に見える先頭の括弧）。今は、読み直せない形ならエラーにする。
+  - 1 段目の式の構文解析の健全性（`Proofs/Sound.lean`）と完全性（`Proofs/Complete.lean`）を証明した。読み方が 1 つに決まることも出る（`reads_unique`）。初めの仕様は空白を見ていなくて、`a_` と `_x` で完全性が偽だったので、仕様を直した。
   - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。証明のときにさらに 2 つ見つけて直した（`print` が `#rule` の形も演算子として表示していた。定理の `Declared` が 1 語でない名前を許していた）。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
 - 証明したもの: スキーマの検査器の健全性、変換の型の保存（`transform_preserves`）。
-- 未証明: 式の構文解析の健全性、完全性（`Proofs/Spec.lean` の `sorry`）。`run` の燃料が足りること。
+- 未証明: `run` の燃料が足りること。
 - 見つかった穴: `Matches` の `same` が定義した名前にも使えるので、仕様では `m` そのものが `m` に当てはまる。検査器は `false` なので、今の仕様では完全性が成り立たない。
 - 次の候補:
   - `same` を定義していない見出しに限り、検査器の完全性を示す
-  - 式の構文解析の健全性の証明（仕様の規則を、実装の再帰に沿って当てはめる）
-  - 横線の規則（`print` の `.rule`）の往復を証明する
+  - 横線の規則と項目の区切りの仕様（今あるのは式の仕様だけ）
   - 2 段目（Prolog）。変換の条件と計算はここで扱う
 - ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列、変換のパターンの `many[p]`。
 

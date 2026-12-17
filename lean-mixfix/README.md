@@ -57,7 +57,13 @@ a ;; b                           -- 1 行に複数書くときは ;;
 
 ## まだないもの
 
-- 横線の規則の往復の証明。式の往復（表示できたら、必ず読み直せて同じ）は証明した（`Proofs/Roundtrip.lean` の `roundtrip`）。
-- 構文解析が仕様（`Proofs/Spec.lean`）に対して健全で完全なことの証明。
+- 横線の規則と項目の区切りの仕様。仕様（`Proofs/Spec.lean`）があるのは式だけ。
 - 位置の範囲（終わりの位置）のテスト。
 - 数と名前の区別。`1` も名前として読む。文字列もまだない。
+
+## 証明したもの
+
+`lake build Proofs` で確かめる（`sorry` なし）。
+
+- 往復: 表示できたら、必ず読み直せて同じ木になる。式は `roundtrip`、横線の規則は `roundtrip_rule`（`Proofs/Roundtrip.lean`）。
+- 式の構文解析は、仕様に対して健全（`Proofs/Sound.lean`）で完全（`Proofs/Complete.lean`）。読み方は 1 つに決まる（`reads_unique`）。

@@ -191,13 +191,16 @@ def parse (ops : Ops) (src : String) : Except Error Tree := do
 改行か 3 つ以上の空白で離れていれば別の前提。
 `#` で始まる項目は指示。`#op` の宣言は、後ろの項目から効く。 -/
 
-private def depthAfter (d : Nat) (t : String) : Nat :=
+/-! 以下は `parseProgram` の部品。証明で使うので公開しているが、名前は `File` の中に置く。 -/
+namespace File
+
+def depthAfter (d : Nat) (t : String) : Nat :=
   if ["(", "[", "{"].contains t then d + 1
   else if [")", "]", "}"].contains t then d - 1
   else d
 
 /-- 直前に空行があるトークンに印を付ける。`blank` は空行の行番号（小さい順）。 -/
-private def markPara : List Nat → List Token → List Token → List Token
+def markPara : List Nat → List Token → List Token → List Token
   | _, acc, [] => acc.reverse
   | blank, acc, t :: rest =>
     let line := t.span.start.line
@@ -207,7 +210,7 @@ private def markPara : List Nat → List Token → List Token → List Token
 
 /-- 後ろから 1 回たどって、塊の残りに行の先頭の横線があるトークンに印を付ける。
 塊は、空行、`;;`、1 列目の `#` で切れる。 -/
-private def markRuled (toks : List Token) : List Token :=
+def markRuled (toks : List Token) : List Token :=
   (toks.reverse.foldl (init := []) fun (acc : List Token) t =>
     let startsLine (next : Token) := t.span.stop.line < next.span.start.line
     let ruled := match acc with
@@ -219,7 +222,7 @@ private def markRuled (toks : List Token) : List Token :=
 
 /-- 今の項目に属するトークンと、残りに分ける。区切りの `;;` は捨てる。
 `rule` は、この項目が横線のある塊かどうか。 -/
-private def splitItem (rule : Bool) (depth : Nat) (acc : List Token) :
+def splitItem (rule : Bool) (depth : Nat) (acc : List Token) :
     List Token → List Token × List Token
   | [] => (acc.reverse, [])
   | t :: rest =>
@@ -230,20 +233,20 @@ private def splitItem (rule : Bool) (depth : Nat) (acc : List Token) :
     else splitItem rule (depthAfter depth t.text) (t :: acc) rest
 
 /-- 項目を 1 つ切り出す。指示（`#`）は、横線の規則を使わない。 -/
-private def nextItem : List Token → List Token × List Token
+def nextItem : List Token → List Token × List Token
   | [] => ([], [])
   | t :: rest =>
     let rule := t.text != "#" && (t.text == "---" || t.ruled)
     splitItem rule 0 [] (t :: rest)
 
 /-- くっついて並ぶトークンをつないで、演算子の形にする。 -/
-private def takePattern : List Token → String → String × List Token
+def takePattern : List Token → String → String × List Token
   | t :: rest, acc =>
     if acc.isEmpty || t.glued then takePattern rest (acc ++ t.text)
     else (acc, t :: rest)
   | [], acc => (acc, [])
 
-private def parseAssoc : String → Option Assoc
+def parseAssoc : String → Option Assoc
   | "left" => some .left
   | "right" => some .right
   | "none" => some .none
@@ -251,7 +254,7 @@ private def parseAssoc : String → Option Assoc
 
 /-- 穴の `:数` を抜き出して、形の文字列と、穴ごとの下限にする。
 穴と語の間は空けてもよい。語と語は空白で離せない。`skip` は読み飛ばす残りの数。 -/
-private def readPattern : List Token → Nat → String → Bool → List (Option Nat) →
+def readPattern : List Token → Nat → String → Bool → List (Option Nat) →
     Option (String × List (Option Nat))
   | [], _, acc, _, bounds => some (acc, bounds.reverse)
   | _ :: rest, skip + 1, acc, afterWord, bounds => readPattern rest skip acc afterWord bounds
@@ -265,7 +268,7 @@ private def readPattern : List Token → Nat → String → Bool → List (Optio
     else readPattern rest 0 (acc ++ t.text) true bounds
 
 /-- `#op` の後ろを読む。`left` `right` `none` は省略でき、省略すると `none`。 -/
-private def declaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops := do
+def declaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops := do
   let usage := "#op の後ろには、'65 left _+_' や '25 _:26 -> _:25' のように書きます"
   let p :: rest := s.toks | s.fail usage
   let some prec := p.text.toNat? | s.fail "優先順位の数が必要です"
@@ -292,7 +295,7 @@ private def declaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops
   | .error m => throw ⟨start, s!"'{pattern}': {m}"⟩
 
 /-- 前提を、トークンがなくなるまで並べて読む。 -/
-private def premises (ops : Ops) (eof : Pos) : Nat → List Token → Except Error (List Tree)
+def premises (ops : Ops) (eof : Pos) : Nat → List Token → Except Error (List Tree)
   | _, [] => return []
   | 0, toks => State.fail ⟨toks, eof⟩ "前提が多すぎます"
   | fuel + 1, toks => do
@@ -300,7 +303,7 @@ private def premises (ops : Ops) (eof : Pos) : Nat → List Token → Except Err
     return e :: (← premises ops eof fuel s.toks)
 
 /-- 前提の並びでは、改行か 3 つ以上の空白で離れたものは適用にしない。括弧の中は問わない。 -/
-private def detach (depth : Nat) (prev : Option Token) : List Token → List Token
+def detach (depth : Nat) (prev : Option Token) : List Token → List Token
   | [] => []
   | t :: rest =>
     let far := prev.any fun p =>
@@ -308,7 +311,7 @@ private def detach (depth : Nat) (prev : Option Token) : List Token → List Tok
     { t with detached := depth == 0 && far } :: detach (depthAfter depth t.text) (some t) rest
 
 /-- 括弧の外の `sep` で区切る。 -/
-private def splitAll (sep : String) (depth : Nat) (acc : List Token) :
+def splitAll (sep : String) (depth : Nat) (acc : List Token) :
     List Token → List (List Token × Option Token)
   | [] => [(acc.reverse, none)]
   | t :: rest =>
@@ -316,7 +319,7 @@ private def splitAll (sep : String) (depth : Nat) (acc : List Token) :
     else splitAll sep (depthAfter depth t.text) (t :: acc) rest
 
 /-- 括弧の外にある最初の横線で、前後に分ける。 -/
-private def splitRule (depth : Nat) (acc : List Token) :
+def splitRule (depth : Nat) (acc : List Token) :
     List Token → Option (List Token × Token × List Token)
   | [] => none
   | t :: rest =>
@@ -326,7 +329,7 @@ private def splitRule (depth : Nat) (acc : List Token) :
     else splitRule (depthAfter depth t.text) (t :: acc) rest
 
 /-- 横線の後ろの、同じ行にあるのが規則の名前。`E-App` でも `(E-App)` でもよい。 -/
-private def ruleName (eof : Pos) (bar : Token) (after : List Token) :
+def ruleName (eof : Pos) (bar : Token) (after : List Token) :
     Except Error (String × List Token) := do
   let (line, rest) := after.span (·.span.start.line == bar.span.start.line)
   match line with
@@ -339,7 +342,7 @@ private def ruleName (eof : Pos) (bar : Token) (after : List Token) :
     return (name, rest)
 
 /-- 項目の末尾が `#name` で宣言した形の `(名前)` なら、切り離す。 -/
-private def trailingName (ops : Ops) (item : List Token) : String × List Token :=
+def trailingName (ops : Ops) (item : List Token) : String × List Token :=
   match item.reverse with
   | close :: rev =>
     if close.text != ")" then ("", item) else
@@ -351,21 +354,21 @@ private def trailingName (ops : Ops) (item : List Token) : String × List Token 
     | _ => ("", item)
   | [] => ("", item)
 
-/-- 項目の先頭が `#name` で宣言した形の `(名前)` なら、切り離す。 -/
-private def leadingName (ops : Ops) (item : List Token) : String × List Token :=
+/-- 項目の先頭が `#name` で宣言した形の `(名前)` なら、名前と残りに分ける。 -/
+def leadingName (ops : Ops) (item : List Token) : Option (String × List Token) :=
   match item with
   | openParen :: rest =>
-    if openParen.text != "(" then ("", item) else
+    if openParen.text != "(" then none else
     let (inner, more) := rest.span (·.text != ")")
     match more with
     | _ :: next :: after =>
       let (name, extra) := takePattern inner ""
-      if extra.isEmpty && ops.isRuleName name then (name, next :: after) else ("", item)
-    | _ => ("", item)
-  | [] => ("", item)
+      if extra.isEmpty && ops.isRuleName name then some (name, next :: after) else none
+    | _ => none
+  | [] => none
 
 /-- 先頭の名前を除いた項目を読む。 -/
-private def body (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
+def body (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
   let whole (toks : List Token) : Except Error Tree := do
     let (e, s) ← expr ops (fuelFor toks) 0 ⟨toks, eof⟩
     if !s.toks.isEmpty then s.fail "項目の終わり（';;' か改行）が必要です"
@@ -403,13 +406,13 @@ private def body (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree
     | _ => single
 
 /-- `_w_` の形から、間の語を取り出す。 -/
-private def infixWord (pattern : String) : Except String String := do
+def infixWord (pattern : String) : Except String String := do
   match ← parsePattern pattern with
   | (true, true, [w]) => if w.isEmpty then throw "語が必要です" else return w
   | _ => throw s!"'{pattern}' は '_語_' の形にします"
 
 /-- `#rule` の後ろを読む。`_where_ _;_ (_)` のように、規則の語、区切り、名前の有無。 -/
-private def ruleDeclaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops := do
+def ruleDeclaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops := do
   let (word, rest) := takePattern s.toks ""
   let (sep, rest) := takePattern rest ""
   if sep.isEmpty || !rest.isEmpty then
@@ -419,7 +422,7 @@ private def ruleDeclaration (ops : Ops) (start : Pos) (s : State) : Except Error
   | .error m => throw ⟨start, m⟩
 
 /-- `#name` の後ろを読む。`(E-_)` は、`E-` で始まる名前。 -/
-private def nameDeclaration (ops : Ops) (s : State) : Except Error Ops := do
+def nameDeclaration (ops : Ops) (s : State) : Except Error Ops := do
   let (pattern, rest) := takePattern s.toks ""
   let start := String.ofList ((pattern.toList.drop 1).dropLast.dropLast)
   if !rest.isEmpty || start.isEmpty || pattern != s!"({start}_)" then
@@ -427,8 +430,8 @@ private def nameDeclaration (ops : Ops) (s : State) : Except Error Ops := do
   return ops.addName start
 
 /-- 指示でない項目を 1 つ読む。名前は先頭にも末尾にも書けるが、両方は書けない。 -/
-private def term (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
-  let (name, rest) := leadingName ops item
+def term (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
+  let (name, rest) := (leadingName ops item).getD ("", item)
   let tree ← body ops eof rest
   if name.isEmpty then return tree
   let start := (item.head?.map (·.span.start)).getD eof
@@ -437,7 +440,7 @@ private def term (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree
   | .node _ (.rule other) _ => State.fail ⟨item, eof⟩ s!"規則の名前が 2 つあります: {name} と {other}"
   | c => return .node ⟨start, c.ann.stop⟩ (.rule name) [c]
 
-private def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (acc : Array Tree) (toks : List Token) :
+def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (acc : Array Tree) (toks : List Token) :
     Except Error (Ops × List Tree) := do
   match fuel with
   | 0 => State.fail ⟨toks, ⟨1, 1⟩⟩ "項目が多すぎます"
@@ -475,7 +478,7 @@ private def items' (use : Ops → Pos → String → Except Error Ops) (fuel : N
           items' use fuel ops (acc.push e) rest
 
 /-- `#use` を `depth` 段まで辿って読む。読み込むファイルに書けるのは指示だけ。 -/
-private def file (files : String → Option String) : Nat → Ops → String →
+def file (files : String → Option String) : Nat → Ops → String →
     Except Error (Ops × List Tree)
   | 0, _, _ => throw ⟨⟨1, 1⟩, "#use が深すぎます（循環しているかもしれません）"⟩
   | depth + 1, ops, src => do
@@ -490,10 +493,12 @@ private def file (files : String → Option String) : Nat → Ops → String →
       if l.toList.all Char.isWhitespace then some (i + 1) else none
     items' use (toks.length + 1) ops #[] (markRuled (markPara blank [] toks))
 
+end File
+
 /-- ファイルを読み、できた演算子の表と項の列を返す。`files` は `#use` で読む中身。 -/
 def parseProgram (src : String) (ops : Ops := [])
     (files : String → Option String := fun _ => none) : Except Error (Ops × List Tree) :=
-  file files 16 ops src
+  File.file files 16 ops src
 
 /-- `#use` で指定されている名前（読む前にファイルを集めるため）。 -/
 def usedNames (src : String) : List String :=

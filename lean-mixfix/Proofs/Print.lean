@@ -90,7 +90,7 @@ theorem good_wrap {b : Bool} {a : List Piece} (h : Good true a) : Good true (wra
 theorem next_close {ops : Ops} (ht : Table ops) {follow} {t : Token} {R}
     (h : t.text = ")" ∨ t.text = "]") : Next ops follow (t :: R) := by
   refine ⟨?_, fun _ => ?_, .inl (stop_close ht h)⟩
-  · rcases h with h | h <;> rw [h] <;> decide
+  · rcases h with h | h <;> rw [h] <;> simp
   · rcases h with h | h <;> rw [h] <;> decide
 
 theorem next_word {ops : Ops} {fol} {t : Token} {R} (h1 : t.text ≠ "[") (h2 : t.glued = false)
@@ -98,12 +98,12 @@ theorem next_word {ops : Ops} {fol} {t : Token} {R} (h1 : t.text ≠ "[") (h2 : 
       ((∃ q, ops.infixOf t.text = some q ∧ q.prec = p) ∨
        (ops.infixOf t.text = none ∧ ∃ app, ops.juxta = some app ∧ app.prec = p))) :
     Next ops fol (t :: R) :=
-  ⟨h1, fun h => absurd h (by simp [h2]), h3⟩
+  ⟨fun h => absurd h h1, fun h => absurd h (by simp [h2]), h3.imp id .inr⟩
 
 theorem next_sep {ops : Ops} (ht : Table ops) {w : String} (hw : w = "," ∨ w = "|") {t : Token} {R}
     (h : t.text = w) (hg : w = "|" → t.glued = false) : Next ops (sepPrec ops w) (t :: R) := by
   refine ⟨?_, fun hg' => ?_, ?_⟩
-  · rw [h]; rcases hw with h | h <;> subst h <;> decide
+  · rw [h]; rcases hw with h | h <;> subst h <;> simp
   · rcases hw with h' | h'
     · rw [h, h']; decide
     · rw [hg h'] at hg'; cases hg'
@@ -114,7 +114,7 @@ theorem next_sep {ops : Ops} (ht : Table ops) {w : String} (hw : w = "," ∨ w =
       rcases hw with h | h <;> subst h
       · exact not_arg_comma ht app
       · exact not_arg_bar app
-    | some q => exact .inr ⟨q.prec, by simp [sepPrec, e], .inl ⟨q, rfl, rfl⟩⟩
+    | some q => exact .inr (.inr ⟨q.prec, by simp [sepPrec, e], .inl ⟨q, rfl, rfl⟩⟩)
 
 theorem below_sep {ops : Ops} (ht : Table ops) {w : String} (hw : w = "," ∨ w = "|") :
     Below (sepPrec ops w) argLevel := by
@@ -265,7 +265,7 @@ theorem items_ok {ops : Ops} (ht : Table ops) : ∀ (cs : List (Hedge Unit)) (ps
       simp [he, h1, bind, Except.bind, pure, Except.pure]
     · intro T hT
       obtain ⟨A, C, rfl, hA, hC⟩ := fits_split hT
-      obtain ⟨t, ts, rfl, h⟩ := r1.head ht hA
+      obtain ⟨t, ts, rfl, h, _⟩ := r1.head ht hA
       exact ⟨t, ts ++ C, rfl, h⟩
   | c :: d :: cs, ps, ih, _, hp => by
     unfold itemPieces at hp
@@ -288,7 +288,7 @@ theorem items_ok {ops : Ops} (ht : Table ops) : ∀ (cs : List (Hedge Unit)) (ps
       simp [he, h1, hes, bind, Except.bind, pure, Except.pure]
     · intro T hT
       obtain ⟨A, C, rfl, hA, hC⟩ := fits_split hT
-      obtain ⟨t, ts, rfl, h⟩ := r1.head ht hA
+      obtain ⟨t, ts, rfl, h, _⟩ := r1.head ht hA
       exact ⟨t, ts ++ C, rfl, h⟩
 
 theorem tail_ok {ops : Ops} (ht : Table ops) : ∀ (t : Hedge Unit) (ps : List Piece),
@@ -317,9 +317,9 @@ theorem tail_ok {ops : Ops} (ht : Table ops) : ∀ (t : Hedge Unit) (ps : List P
       rw [hfol] at rx
       have hnx : Next ops (sepPrec ops ",") (c :: (A ++ (C ++ R))) := next_sep ht (.inl rfl) h1 (by simp)
       obtain ⟨e, he, hh⟩ := rx.done (f := g) hX (Nat.le_refl _) eof hnx hnx (below_sep ht (.inl rfl)) (by omega)
-      obtain ⟨t0, ts, rfl, hx⟩ := rx.head ht hX
+      obtain ⟨t0, ts, rfl, hx, _⟩ := rx.head ht hX
       obtain ⟨e2, he2, hh2⟩ := r2 h a r1 A (fits_spaced hA) C hC R eof c.span.stop g (by omega)
-      obtain ⟨t1, ts1, rfl, hx1⟩ := r1.head ht (fits_spaced hA)
+      obtain ⟨t1, ts1, rfl, hx1, _⟩ := r1.head ht (fits_spaced hA)
       simp at he he2
       refine ⟨.node ⟨start, e2.ann.stop⟩ (.mix "[_|_]") [e, e2], ?_, ?_⟩
       · unfold listTail
@@ -341,7 +341,7 @@ theorem tail_ok {ops : Ops} (ht : Table ops) : ∀ (t : Hedge Unit) (ps : List P
       rw [hfol] at rx
       have hnx : Next ops none (c :: R) := next_close ht (.inr h1)
       obtain ⟨e, he, hh⟩ := rx.done (f := g) hX (Nat.le_refl _) eof hnx hnx (below_none _) (by omega)
-      obtain ⟨t0, ts, rfl, hx⟩ := rx.head ht hX
+      obtain ⟨t0, ts, rfl, hx, _⟩ := rx.head ht hX
       simp at he
       refine ⟨.node ⟨start, c.span.stop⟩ (.mix "[_|_]") [e, .node c.span (.sym "[]") []], ?_, ?_⟩
       · unfold listTail
@@ -366,7 +366,7 @@ theorem tail_ok {ops : Ops} (ht : Table ops) : ∀ (t : Hedge Unit) (ps : List P
       have hnx : Next ops (sepPrec ops "|") (c :: (A ++ (d :: R))) :=
         next_sep ht (.inr rfl) h1 (fun _ => h2 rfl)
       obtain ⟨e, he, hh⟩ := rx.done (f := g) hX (Nat.le_refl _) eof hnx hnx (below_sep ht (.inr rfl)) (by omega)
-      obtain ⟨t0, ts, rfl, hx⟩ := rx.head ht hX
+      obtain ⟨t0, ts, rfl, hx, _⟩ := rx.head ht hX
       have hnx2 : Next ops none (d :: R) := next_close ht (.inr h3)
       obtain ⟨e2, he2, hh2⟩ := r1.done (f := g) (fits_spaced hA) (Nat.le_refl _) eof hnx2 hnx2 (below_none _) (by omega)
       simp at he

@@ -3,7 +3,7 @@ import Mixfix.Parser
 /-! 生垣を、必要な所だけ括弧を付けて表示する。読み直すと同じ生垣になるのが目標。 -/
 namespace Mixfix
 
-private def parens (b : Bool) (s : String) : String := if b then s!"({s})" else s
+def parens (b : Bool) (s : String) : String := if b then s!"({s})" else s
 
 /-! ## 語の列
 
@@ -132,26 +132,54 @@ def printAt (ops : Ops) (minPrec : Nat) (follow : Option Nat) (h : Hedge α) : E
   return render (← pieces ops minPrec follow h)
 
 /-- 前提や結論を 1 行で表示する。中置の演算子で始まると前の行につながるので、括弧を付ける。 -/
-private def printLine (ops : Ops) (h : Hedge α) : Except String String := do
+def printLine (ops : Ops) (h : Hedge α) : Except String String := do
   let s ← printAt ops 0 none h
   match lex s with
   | .ok (t :: _) => return parens (ops.infixOf t.text).isSome s
   | _ => return s
 
-/-- 読み直して同じ名前になるか（空白なしで並び、外側が括弧でない）。 -/
-private def printableRuleName (n : String) : Bool :=
-  match lex n with
-  | .ok (t :: ts) => !n.toList.any "()[]{},".toList.contains && ts.all (·.glued) && String.join ((t :: ts).map (·.text)) == n
+/-- 括弧が閉じているか。`_{_` のような演算子があると、閉じずに終わって横線を見つけられない。 -/
+def balanced (s : String) : Bool :=
+  match lex s with
+  | .ok toks => toks.foldl (fun d t => File.depthAfter d t.text) 0 == 0
+  | .error _ => false
+
+/-- 前提を表示する。 -/
+def printPremise (ops : Ops) (h : Hedge α) : Except String String := do
+  let s ← printLine ops h
+  if !balanced s then throw s!"前提の括弧が閉じていません: {s}"
+  return s
+
+def barLine (name : String) : String := if name.isEmpty then "----------" else s!"---------- {name}"
+
+/-- `barLine name` を読むと、横線と、空白なしで並ぶ `name` に分かれるか。
+`;;` は項目を切ってしまう。位置の条件はいつも成り立つはずだが、証明で使うのでここで確かめる。 -/
+def printableBar (name : String) : Bool :=
+  !(barLine name).toList.contains '\n' && !name.toList.any "()[]{},".toList.contains &&
+  match lex (barLine name) with
+  | .ok (bar :: ts) =>
+    bar.text == "---" && bar.span.start.line == 1 && bar.span.stop.line == 1 && ts.isEmpty == name.isEmpty &&
+    String.join (ts.map (·.text)) == name && ts.tail.all (·.glued) &&
+    ts.all fun t => t.text != "(" && t.text != ";;" && t.span.start.line == 1 && t.span.stop.line == 1 &&
+      t.span.start.col != 1
   | _ => false
 
-/-- 項目を 1 つ表示する。規則は項目の一番外にだけ書ける。 -/
+/-- 項目の先頭が、`#name` で宣言した形の `(名前)` に読めてしまうか。 -/
+def looksNamed (ops : Ops) (s : String) : Bool :=
+  match lex s with
+  | .ok toks => (File.leadingName ops toks).isSome
+  | .error _ => false
+
+/-- 項目を 1 つ表示する。規則は項目の一番外にだけ書ける。読み直せない形になるときは、断る。 -/
 def print (ops : Ops) : Hedge α → Except String String
   | .node _ (.rule name) cs => do
     let some c := cs.getLast? | throw "規則に結論がありません"
-    let ps ← cs.dropLast.mapM (printLine ops)
-    if !(name.isEmpty || printableRuleName name) then throw s!"規則の名前として書けません: {name}"
-    let bar := if name.isEmpty then "----------" else s!"---------- {name}"
-    return "\n".intercalate (ps ++ [bar, ← printLine ops c])
+    let ps ← cs.dropLast.mapM (printPremise ops)
+    if !printableBar name then throw s!"規則の名前として書けません: {name}"
+    let last ← printLine ops c
+    let s := ps.foldr (fun p s => p ++ "\n" ++ s) (barLine name ++ "\n" ++ last)
+    if looksNamed ops s then throw s!"先頭の括弧が、規則の名前に読めてしまいます: {s}"
+    return s
   | h => printAt ops 0 none h
 
 /-! ## 確かめてから返す表示 -/

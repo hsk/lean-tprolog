@@ -5,3 +5,5 @@ import Proofs.Read
 import Proofs.Print
 import Proofs.Roundtrip
 import Proofs.Spec
+import Proofs.Sound
+import Proofs.Complete

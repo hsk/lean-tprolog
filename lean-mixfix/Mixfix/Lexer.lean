@@ -80,43 +80,62 @@ def LexState.endDashes (s : LexState) : LexState :=
       let tok : Token := ⟨"---", ⟨start, s.pos⟩, glued, false, false, false⟩
       { s with dashes := none, toks := s.toks.push tok, glued := true }
 
-def LexState.step (s : LexState) (c : Char) : Except Error LexState := do
-  if let some (start, n, glued) := s.dashes then
-    if c == '-' then return { s.advance c with dashes := some (start, n + 1, glued) }
-  let s := s.endDashes
-  if let opened :: outer := s.blocks then
-    let s' := { s.advance c with glued := false }
-    if s.prev == '/' && c == '-' then
-      return { s' with blocks := ⟨s.pos.line, s.pos.col - 1⟩ :: s.blocks, prev := ' ' }
-    if s.prev == '-' && c == '/' then return { s' with blocks := outer, prev := ' ' }
-    return { s' with blocks := opened :: outer, prev := c }
-  if s.comment then
-    return { s.advance c with comment := c != '\n', glued := false }
-  if c.isWhitespace then
-    return { s.flush.advance c with glued := false }
-  if isSolo c then
-    let s := s.flush
-    let s' := s.advance c
-    if c == ';' then
-      if let some t := s.toks.back? then
-        if t.text == ";" && t.span.stop == s.pos then
-          return { s' with toks := s.toks.pop.push ⟨";;", ⟨t.span.start, s'.pos⟩, t.glued, false, false, false⟩, glued := true }
-    return { s' with toks := s'.toks.push ⟨c.toString, ⟨s.pos, s'.pos⟩, s.glued, false, false, false⟩, glued := true }
-  -- `--` と `/-` も、前に記号があってもコメントの始まり
-  if c == '-' && !s.cur.isEmpty && (s.cur.back == '-' || s.cur.back == '/') then
-    let start : Pos := ⟨s.pos.line, s.pos.col - 1⟩
-    let before := { s with cur := String.ofList s.cur.toList.dropLast, pos := start }.flush
-    let s' := { before with cur := "", pos := s.pos }.advance c
-    if s.cur.back == '-' then
-      let glued := if s.cur.length == 1 then s.curGlued else true
-      return { s' with dashes := some (start, 2, glued) }
-    else return { s' with glued := false, blocks := [start], prev := ' ' }
-  let k := classify c
-  if k == 0 then throw ⟨s.pos, s!"使えない文字です: {c}"⟩
-  let same := !s.cur.isEmpty && classify s.cur.front == k
-  let s := if same then s else s.flush
+/-- ブロックコメントの中の 1 文字。 -/
+def LexState.inBlock (s : LexState) (opened : Pos) (outer : List Pos) (c : Char) : LexState :=
+  let s' := { s.advance c with glued := false }
+  if s.prev == '/' && c == '-' then
+    { s' with blocks := ⟨s.pos.line, s.pos.col - 1⟩ :: opened :: outer, prev := ' ' }
+  else if s.prev == '-' && c == '/' then { s' with blocks := outer, prev := ' ' }
+  else { s' with blocks := opened :: outer, prev := c }
+
+/-- 区切りの文字 `c` を足した語の列。`;` が 2 つ続けば `;;` にまとめる。 -/
+def pushSolo (toks : Array Token) (start stop : Pos) (glued : Bool) (c : Char) : Array Token :=
+  match toks.back? with
+  | some t =>
+    if c == ';' && t.text == ";" && t.span.stop == start then
+      toks.pop.push ⟨";;", ⟨t.span.start, stop⟩, t.glued, false, false, false⟩
+    else toks.push ⟨c.toString, ⟨start, stop⟩, glued, false, false, false⟩
+  | none => toks.push ⟨c.toString, ⟨start, stop⟩, glued, false, false, false⟩
+
+/-- 区切りの文字。 -/
+def LexState.solo (s : LexState) (c : Char) : LexState :=
+  let s := s.flush
+  let s' := s.advance c
+  { s' with toks := pushSolo s'.toks s.pos s'.pos s.glued c, glued := true }
+
+/-- コメントか横線を始める、2 文字目の `-`。1 文字目の前までの語は、ここで終わる。 -/
+def LexState.second (s : LexState) (c : Char) : LexState :=
+  let start : Pos := ⟨s.pos.line, s.pos.col - 1⟩
+  let before := { s with cur := String.ofList s.cur.toList.dropLast, pos := start }.flush
+  let s' := { before with cur := "", pos := s.pos }.advance c
+  if s.cur.back == '-' then
+    { s' with dashes := some (start, 2, if s.cur.length == 1 then s.curGlued else true) }
+  else { s' with glued := false, blocks := [start], prev := ' ' }
+
+/-- 名前や記号の文字。同じ種類が続く間は 1 語。 -/
+def LexState.letter (s : LexState) (c : Char) : LexState :=
+  let s := if !s.cur.isEmpty && classify s.cur.front == classify c then s else s.flush
   let s := if s.cur.isEmpty then { s with curStart := s.pos, curGlued := s.glued } else s
-  return { s.advance c with cur := s.cur.push c, glued := true }
+  { s.advance c with cur := s.cur.push c, glued := true }
+
+/-- `-` の並びの途中ではないときの 1 文字。 -/
+def LexState.read (s : LexState) (c : Char) : Except Error LexState :=
+  match s.blocks with
+  | opened :: outer => .ok (s.inBlock opened outer c)
+  | [] =>
+    if s.comment then .ok { s.advance c with comment := c != '\n', glued := false }
+    else if c.isWhitespace then .ok { s.flush.advance c with glued := false }
+    else if isSolo c then .ok (s.solo c)
+    -- `--` と `/-` も、前に記号があってもコメントの始まり
+    else if c == '-' && !s.cur.isEmpty && (s.cur.back == '-' || s.cur.back == '/') then .ok (s.second c)
+    else if classify c == 0 then .error ⟨s.pos, s!"使えない文字です: {c}"⟩
+    else .ok (s.letter c)
+
+def LexState.step (s : LexState) (c : Char) : Except Error LexState :=
+  match s.dashes with
+  | some (start, n, glued) =>
+    if c == '-' then .ok { s.advance c with dashes := some (start, n + 1, glued) } else s.endDashes.read c
+  | none => s.read c
 
 /-- 入力が終わったときの語の列。 -/
 def lexEnd (s : LexState) : Except Error (List Token) :=
