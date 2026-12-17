@@ -51,6 +51,11 @@ def toTerms (names : List String) (ts : List Tree) : List Term × List String :=
     (acc ++ [u], names)
 
 def mkClause (name : String) (head : Tree) (body : List Tree) : Except Error Clause := do
+  -- 横線の塊は空行まで続くので、直前の宣言が前提に混ざりやすい
+  for b in body do
+    if let .node sp (.mix m) _ := b then
+      if ["_::_", "_::=_", "?-_", "theorem_shows_", "proof_by_"].contains m then
+        throw ⟨sp.start, "横線の上に宣言が混ざっています。空行で区切ってください"⟩
   let (h, names) := toTerm [] head
   let (b, names) := toTerms names body
   match h with

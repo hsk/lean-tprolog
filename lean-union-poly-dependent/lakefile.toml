@@ -1,0 +1,30 @@
+name = "union-poly-dependent"
+defaultTargets = ["Dep", "ldep"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[require]]
+name = "union-poly"
+path = "../lean-union-poly"
+
+[[lean_lib]]
+name = "Dep"
+
+# 証明。`lake build DepProofs` で確かめる
+[[lean_lib]]
+name = "DepProofs"
+
+[[lean_exe]]
+name = "ldep"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

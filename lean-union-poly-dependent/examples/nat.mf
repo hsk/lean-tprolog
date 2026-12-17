@@ -1,0 +1,41 @@
+-- n + 0 = n を証明する
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero] by plusZ
+proof plusZero[succ[M]] by plusS[plusZero[M]]
+
+-- 2 つの引数の定理: m + n が何かの形になる場合
+le :: nat, nat
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+theorem leRefl[N : nat] shows le[N, N]
+proof leRefl[zero] by leZ
+proof leRefl[succ[M]] by leS[leRefl[M]]
+
+theorem leSucc[N : nat] shows le[N, succ[N]]
+proof leSucc[zero] by leZ
+proof leSucc[succ[M]] by leS[leSucc[M]]
+
+-- 前の定理を補題として使う
+theorem leSucc2[N : nat] shows le[succ[N], succ[succ[N]]]
+proof leSucc2[N] by leS[leSucc[N]]
+
+?- plus[succ[succ[zero]], zero, R]

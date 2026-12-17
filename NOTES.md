@@ -20,7 +20,11 @@
 - `lean-union-poly/`: lean-union に型の引数と多相を足した。`lake test`、`lake build PolyProofs`、`lake exe lpoly examples/list.mf`。
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
-- その次は `lean-union-dependent`（定理証明）。
+- `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。
+  - 定理は「`X : 型` について判断 `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
+  - 検査は、項の型（単一化）、網羅性、停止性の 3 つ。`errors_sound` で健全性を証明した。
+  - 次の一歩の候補は、仮定のある定理（導出を引数に取って場合分けする）。交換法則に要る。
+  - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（リモートはなし）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。

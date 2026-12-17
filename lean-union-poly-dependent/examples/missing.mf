@@ -1,0 +1,18 @@
+-- 場合が足りない
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+
+theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[succ[zero]] by plusS[plusZ]
+proof plusZero[zero] by plusZ

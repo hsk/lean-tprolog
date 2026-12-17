@@ -1,0 +1,18 @@
+-- 誤った証明は、理由を示して断る（1 つ目で止まる）
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+
+theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero] by plusZ
+proof plusZero[succ[M]] by plusZ
