@@ -1,0 +1,30 @@
+name = "union"
+defaultTargets = ["Union", "lunion"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "mixfix-schema"
+path = "../lean-mixfix-schema"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[lean_lib]]
+name = "Union"
+
+# 証明。`lake build UnionProofs` で確かめる
+[[lean_lib]]
+name = "UnionProofs"
+
+[[lean_exe]]
+name = "lunion"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

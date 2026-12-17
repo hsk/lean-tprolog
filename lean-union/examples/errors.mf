@@ -1,0 +1,17 @@
+-- 型の合わない節は、実行する前に断る
+#use union
+
+nat ::= zero | succ[nat]
+color ::= red | blue
+
+add :: nat, nat -> nat
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+paint :: nat -> color
+paint[zero, red]
+paint[succ[N], N]
+
+bad :: nat -> nat
+bad[N, R] :- add[N, red, R]
+bad[N, M]

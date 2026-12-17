@@ -1,0 +1,17 @@
+-- 自然数。`nat` の値は、`even` と `odd` のどちらかにも入る
+#use union
+
+nat ::= zero | succ[nat]
+even ::= zero | succ[odd]
+odd ::= succ[even]
+
+add :: nat, nat -> nat
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+double :: nat -> even
+double[zero, zero]
+double[succ[N], succ[succ[R]]] :- double[N, R]
+
+?- add[succ[zero], succ[zero], R]
+?- double[succ[succ[zero]], R], add[R, succ[zero], S]

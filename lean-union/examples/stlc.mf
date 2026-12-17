@@ -1,0 +1,67 @@
+-- 単純型付きラムダ計算の型検査（⊢）と評価（⊨）
+#use union
+#op 5 none _⊢_:_
+#op 5 none _⊨_⇓_
+#op 12 none fun_↦_
+#op 15 right _=>_
+
+ty ::= tint | ty => ty
+e ::= int | atom | e + e | app[e, e] | fun atom ↦ e
+tenv ::= [] | [bind[atom, ty] | tenv]
+env ::= [] | [bind[atom, v] | env]
+v ::= int | closure[env, atom, e]
+
+_ ⊢ _ : _ :: tenv, e -> ty
+_ ⊨ _ ⇓ _ :: env, e -> v
+lookupT :: atom, tenv -> ty
+lookup :: atom, env -> v
+plus :: v, v -> v
+
+lookupT[X, [bind[X, T] | _], T] :- !
+lookupT[X, [_ | G], T] :- lookupT[X, G, T]
+
+lookup[X, [bind[X, V] | _], V] :- !
+lookup[X, [_ | E], V] :- lookup[X, E, V]
+
+integer[I]
+---------------- T-Int
+G ⊢ I : tint
+
+atom[X]
+lookupT[X, G, T]
+---------------- T-Var
+G ⊢ X : T
+
+G ⊢ A : tint   G ⊢ B : tint
+---------------- T-Plus
+G ⊢ A + B : tint
+
+integer[I]
+---------------- E-Int
+E ⊨ I ⇓ I
+
+atom[X]
+lookup[X, E, V]
+---------------- E-Var
+E ⊨ X ⇓ V
+
+E ⊨ A ⇓ V1   E ⊨ B ⇓ V2
+plus[V1, V2, V]
+---------------- E-Plus
+E ⊨ A + B ⇓ V
+
+integer[I]
+integer[J]
+K is I + J
+---------------- P-Int
+plus[I, J, K]
+
+E ⊨ (fun X ↦ B) ⇓ closure[E, X, B]
+
+E ⊨ F ⇓ closure[E2, X, B]   E ⊨ A ⇓ V1
+[bind[X, V1] | E2] ⊨ B ⇓ V
+---------------- E-App
+E ⊨ app[F, A] ⇓ V
+
+?- [] ⊢ 1 + 2 : T
+?- [] ⊨ app[(fun x ↦ x + x), 20 + 1] ⇓ V

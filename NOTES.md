@@ -13,7 +13,11 @@
   - 条件分岐は `when C then T else E`。`->` だと判断の演算子より強くて、黙って取り違えた。
   - GC は参照カウントで足りる。普通の Prolog の機能があれば十分、UTF-8 は使いたい。
 - `lean-prolog-fast/`: 高速化のメモ。参考にしたい言語は ron（場所は未確認）。
-- 次は `lean-union`（lean-prolog に union 型を入れる。`::=` は `lean-mixfix-schema` を使う）。その次は `lean-union-dependent`（定理証明）。
+- `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。
+  - 型の検査は実行前だけ。実行は lean-prolog のまま。述語の型は `add :: nat, nat -> nat`。
+  - 証明したもの: 部分型の健全性、型の付いた節から導けた述語の出力は型に合う（`call_sound`）。
+  - まだ: 網羅性、型の引数（`list[a]`）と多相、`findall` などの型検査。
+- その次は `lean-union-dependent`（定理証明）。
 - git で管理している（リモートはなし）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
