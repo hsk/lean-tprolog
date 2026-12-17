@@ -18,7 +18,7 @@ def isName (ops : Ops) (t : String) : Bool :=
 def startsArg (ops : Ops) (app : Op) (t : String) : Bool :=
   match ops.prefixOf t with
   | some o => app.rightMin ≤ o.level && !ops.any (fun p => p.kind == .op && p.names.tail.contains t)
-  | none => t == "(" || isName ops t
+  | none => t == "(" || t == "_" || isName ops t
 
 def stops (ops : Ops) (m level : Nat) (rest : List String) : Bool :=
   match rest with
@@ -51,7 +51,10 @@ partial def reads (ops : Ops) (m : Nat) (ws : List String) : List R :=
         match rest with
         | "[" :: r => (args ops r).map fun (cs, r) => (.node () (.sym t) cs, atomLevel, r)
         | _ => [(.node () (.sym t) [], atomLevel, rest)]
-      asOp ++ asParen ++ asName
+      let asAnon : List R := if t == "_" then [(.node () (.sym "_") [], atomLevel, rest)] else []
+      let asList : List R := if t != "[" then [] else
+        (listTail ops rest).map fun (e, r) => (e, atomLevel, r)
+      asOp ++ asParen ++ asName ++ asAnon ++ asList
   starts.flatMap (extend ops m)
 
 /-- 中置・後置の演算子や適用で、続けても止めてもよい。 -/
@@ -92,6 +95,25 @@ partial def rightEnd (ops : Ops) (o : Op) (ws : List String) : List (List (Hedge
   (reads ops o.rightMin ws).filterMap fun (e, level, r) =>
     if stops ops o.rightMin level r then some ([e], r) else none
 
+partial def listTail (ops : Ops) (ws : List String) : List (Hedge Unit × List String) :=
+  let nil : Hedge Unit := .node () (.sym "[]") []
+  let cons (h t : Hedge Unit) : Hedge Unit := .node () (.mix "[_|_]") [h, t]
+  match ws with
+  | "]" :: r => [(nil, r)]
+  | _ =>
+    (reads ops argLevel ws).flatMap fun (h, level, r) =>
+      if !stops ops argLevel level r then [] else
+      match r with
+      | "]" :: r => [(cons h nil, r)]
+      | "|" :: r => (reads ops argLevel r).filterMap fun (t, level, r) =>
+          if !stops ops argLevel level r then none else
+          match r with | "]" :: r => some (cons h t, r) | _ => none
+      | "," :: r =>
+        match r with
+        | "]" :: _ => []
+        | _ => (listTail ops r).map fun (t, r) => (cons h t, r)
+      | _ => []
+
 partial def args (ops : Ops) (ws : List String) : List (List (Hedge Unit) × List String) :=
   match ws with
   | "]" :: r => [([], r)]
@@ -117,7 +139,9 @@ def cases : List (String × List String × Nat) :=
     ("#op 0 none |_|\n#op 65 left _+_", ["a", "|", "+", "f", "[", "]"], 7),
     ("#op 3 right _,_\n#op 65 left _+_", ["a", "f", "[", "]", ",", "+", "(", ")"], 6),
     ("#op 10 _:5 @ _:80\n#op 70 _:5 ! _:3\n#op 60 _:90 ?", ["a", "@", "!", "?"], 9),
-    ("#op 50 _:0 < _:90\n#op 20 ~ _:60\n#op 55 _:56 & _:11", ["a", "<", "~", "&"], 9) ]
+    ("#op 50 _:0 < _:90\n#op 20 ~ _:60\n#op 55 _:56 & _:11", ["a", "<", "~", "&"], 9),
+    ("#op 1024 left __\n#op 65 left _+_\n#op 2 right _|_", ["a", "_", "[", "]", ",", "|", "+"], 7),
+    ("#op 1024 left __\n#op 75 right -_\n#op 3 right _,_", ["a", "_", "[", "]", ",", "-", "f", "|"], 6) ]
 
 def next (s : Nat) : Nat := (s * 1103515245 + 12345) % 2147483648
 def pick [Inhabited α] (xs : List α) (s : Nat) : α × Nat :=

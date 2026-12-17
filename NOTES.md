@@ -8,6 +8,10 @@
 - `lean-mixfix-schema/`: 読んだ `::=` を木のスキーマにして別の木を検査する。子を組み替えるだけの変換器と、実行前の型の検査もある。
 - `lean-mixfix-schema-fast/`: 高速な読み込みの研究テーマのメモ（コードはまだない）。
 - `lean-prolog/`: mixfix の演算子と規則で書く Prolog（型なし、素直な解釈系）。`lake test`、`lake build PrologProofs`、`lake exe lprolog examples/eval.mf`。
+  - 失敗の説明（`Prolog/Explain.lean`、未証明）がある。論文のネタにしたい。草稿は `lean-prolog/paper-draft.md`。SAT/SMT のような分かりにくいエラーにしないのが目標（難しければ無理はしない）。
+  - 実行系は gdis_prolog の形の機械（ゴール、データベース、選択点のスタック）。`forall[C, A]` は `\+ (C, \+ A)`。
+  - 条件分岐は `when C then T else E`。`->` だと判断の演算子より強くて、黙って取り違えた。
+  - GC は参照カウントで足りる。普通の Prolog の機能があれば十分、UTF-8 は使いたい。
 - `lean-prolog-fast/`: 高速化のメモ。参考にしたい言語は ron（場所は未確認）。
 - 次は `lean-union`（lean-prolog に union 型を入れる。`::=` は `lean-mixfix-schema` を使う）。その次は `lean-union-dependent`（定理証明）。
 - git で管理している（リモートはなし）。

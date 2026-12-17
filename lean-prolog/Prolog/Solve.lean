@@ -3,7 +3,10 @@ import Prolog.Term
 /-!
 # 節の実行
 
+状態を 1 歩ずつ進める機械（[gdis_prolog](https://github.com/hsk/gdis_prolog) の形）。
+状態は、残りのゴール、データベース、選択点のスタックを持つ。選択点は「次に試す節」を覚える。
 深さ優先で、節は書いた順に試す。置き換えは、残りのゴールにすぐ適用する。
+再帰しないので、深い再帰でも Lean のスタックは伸びない。
 -/
 namespace Prolog
 open Mixfix (Label Span)
@@ -67,6 +70,18 @@ inductive Goal where
   | cut
   /-- `\+ a` -/
   | naf (a : Term)
+  /-- `when C then T else E` -/
+  | ite (c t e : Term)
+  /-- `==` 形が同じ。 -/
+  | same (a b : Term)
+  | nsame (a b : Term)
+  | isVar (a : Term)
+  | nonVar (a : Term)
+  | findall (t g l : Term)
+  | write (t : Term)
+  | nl
+  | atomChars (a l : Term)
+  | atomLength (a n : Term)
   | call
 
 def classify : Term → Goal
@@ -74,12 +89,22 @@ def classify : Term → Goal
   | .node _ (.sym "fail") [] => .falsity
   | .node _ (.sym "integer") [a] => .isInt a
   | .node _ (.sym "atom") [a] => .isAtom a
+  | .node _ (.sym "var") [a] => .isVar a
+  | .node _ (.sym "nonvar") [a] => .nonVar a
+  | .node _ (.sym "findall") [t, g, l] => .findall t g l
+  | .node _ (.sym "write") [t] => .write t
+  | .node _ (.sym "nl") [] => .nl
+  | .node _ (.sym "atomChars") [a, l] => .atomChars a l
+  | .node _ (.sym "atomLength") [a, n] => .atomLength a n
   | .node _ (.sym "!") [] => .cut
   | .node _ (.mix "\\+_") [a] => .naf a
+  | .node _ (.mix "when_then_else_") [c, t, e] => .ite c t e
   | .node _ (.mix m) [a, b] =>
     match m with
     | "_,_" => .conj a b
     | "_|_" => .disj a b
+    | "_==_" => .same a b
+    | "_\\==_" => .nsame a b
     | "_=_" => .eq a b
     | "_!=_" => .neq a b
     | "_is_" => .is a b
@@ -107,94 +132,292 @@ def isAtom : Term → Bool
   | .node _ (.sym s) [] => s.toInt?.isNone
   | _ => false
 
-structure Result where
-  answers : List Subst := []
-  /-- 深さや単一化の燃料が尽きて、調べ切れなかった枝がある。 -/
-  truncated : Bool := false
-  /-- 実行できないゴールがあった。 -/
-  error : Option String := none
-  /-- 実行した `!` が、ここより後の選択肢を捨てる。値はその節を呼んだ深さ。 -/
-  cut : Option Nat := none
-  deriving Inhabited
+def nil : Term := .node none (.sym "[]") []
+def cons (h t : Term) : Term := .node none (.mix "[_|_]") [h, t]
+def list (ts : List Term) : Term := ts.foldr cons nil
 
-def Result.map (f : Subst → Subst) (r : Result) : Result := { r with answers := r.answers.map f }
+/-- 1 文字の名前を並べたリストなら、つないだ文字列。 -/
+partial def charsOf : Term → Option String
+  | .node _ (.sym "[]") [] => some ""
+  | .node _ (.mix "[_|_]") [.node _ (.sym c) [], t] =>
+    if c.length = 1 then (charsOf t).map (c ++ ·) else none
+  | _ => none
 
-def Result.append (a b : Result) : Result :=
-  { answers := a.answers ++ b.answers, truncated := a.truncated || b.truncated,
-    error := a.error <|> b.error,
-    cut := match a.cut, b.cut with
-      | some x, some y => some (min x y)
-      | x, y => x <|> y }
+/-- 置き換えに出てくる変数と重ならない、次の番号。 -/
+def freshAfter (next : Nat) (σ : Subst) : Nat :=
+  σ.foldl (fun n (_, t) => t.vars.foldl (fun m v => max m (v + 1)) n) next
 
-/-- 選択肢を順に試す。答えが `limit` 個集まるか、エラーが出るか、
-深さ `d` のこの分岐が `!` で切られたら止める。 -/
-def collect {α} (limit d : Nat) (f : α → Result) : List α → Result → Result
-  | [], acc => acc
-  | a :: as, acc =>
-    if acc.answers.length ≥ limit ∨ acc.error.isSome ∨ acc.cut.any (d ≤ ·) then acc
-    else collect limit d f as (acc.append (f a))
+/-! ## 機械 -/
 
-/-- 呼び出しの分岐を抜けたら、その節の `!` は役目を終える。 -/
-def Result.leave (d : Nat) (r : Result) : Result :=
-  if r.cut = some d then { r with cut := none } else r
+/-- 残りの仕事。`barrier` は、そのゴールの `!` が戻るスタックの高さ。 -/
+inductive Item where
+  | goal (barrier : Nat) (t : Term)
+  /-- 選択点を高さ `h` まで捨てる。 -/
+  | cutTo (h : Nat)
+  | fail
+  /-- `findall` の答えを 1 つ集めて、失敗する。 -/
+  | collect (t : Term)
+
+def Item.map (f : Term → Term) : Item → Item
+  | .goal b t => .goal b (f t)
+  | .collect t => .collect (f t)
+  | i => i
+
+/-- 選択点から再開する方法。 -/
+inductive Alt where
+  | resume (items : List Item)
+  /-- ゴール `g` を、残りの節で試す。 -/
+  | clauses (g : Term) (cs : List Clause) (rest : List Item)
+  /-- `findall` の中を調べ終えた。集めた答えを `l` にする。 -/
+  | collected (barrier : Nat) (l : Term) (rest : List Item)
+
+structure Choice where
+  alt : Alt
+  /-- ここまでの置き換えを適用した問い合わせと、その変数の値。 -/
+  query : Term
+  vals : List Term
+  next : Nat
+
+inductive Event where
+  /-- `updated` は、それまでにデータベースを書き換えたか。 -/
+  | answer (query : Term) (vals : List Term) (updated : Bool)
+  | write (t : Term)
+  | nl
+  | trace (depth : Nat) (g : Term)
+
+structure Machine where
+  db : Program
+  items : List Item
+  query : Term
+  vals : List Term
+  next : Nat
+  stack : List Choice := []
+  height : Nat := 0
+  /-- `findall` の集めている答え。内側が先頭。 -/
+  bags : List (List Term) := []
+  updated : Bool := false
+  /-- 新しい順。 -/
+  events : List Event := []
+  found : Nat := 0
+  tracing : Bool := false
+
+inductive Step where
+  | more (m : Machine)
+  | done (m : Machine) (error : Option String)
 
 def describe : Term → String
   | .node sp _ _ => match sp with | some s => s!"{s.start}: " | none => ""
   | .var _ => ""
 
-/-- `solve P limit depth next goals`。`next` は未使用の変数の番号。
-ゴールには、その中の `!` がどの呼び出しのものか（呼んだときの深さ）を付ける。 -/
-def solve (P : Program) (limit : Nat) : Nat → Nat → List (Nat × Term) → Result
-  | _, _, [] => { answers := [[]] }
-  | 0, _, _ => { truncated := true }
-  | depth + 1, next, (barrier, g) :: rest =>
-    let apply (σ : Subst) (goals : List (Nat × Term)) := goals.map fun (b, t) => (b, σ.apply t)
-    let unifyThen (next' : Nat) (s t : Term) (more : List (Nat × Term)) : Result :=
-      match unify s t with
-      | .ok σ => (solve P limit depth next' (apply σ (more ++ rest))).map (σ ++ ·)
-      | .fail => {}
-      | .outOfFuel => { truncated := true }
-    let error (msg : String) : Result := { error := some (describe g ++ msg) }
-    let continue' : Result := solve P limit depth next rest
+namespace Machine
+
+/-- いちばん新しい選択点に戻る。なければ終わり。 -/
+def backtrack (m : Machine) : Step :=
+  match m.stack with
+  | [] => .done m none
+  | cp :: stack =>
+    let m := { m with stack, height := m.height - 1, query := cp.query, vals := cp.vals, next := cp.next }
+    match cp.alt with
+    | .resume items => .more { m with items }
+    | .clauses g cs rest => .more (backtrack.tryClauses m g rest cs)
+    | .collected barrier l rest =>
+      let found := (m.bags.head?.getD []).reverse
+      .more { m with
+        bags := m.bags.tail
+        next := found.foldl (fun n t => t.vars.foldl (fun k v => max k (v + 1)) n) m.next
+        items := .goal barrier (.node none (.mix "_=_") [l, list found]) :: rest }
+where
+  /-- 結論が合う最初の節を使う。後ろに節が残れば、選択点を積む。 -/
+  tryClauses (m : Machine) (g : Term) (rest : List Item) : List Clause → Machine
+    | [] => { m with items := [.fail] }
+    | c :: cs =>
+      if sameHead c.head g then
+        let sp := inputPos g
+        match unify g (rename m.next sp c.head) with
+        | .ok σ =>
+          let items := c.body.map (fun b => Item.goal m.height (rename m.next sp b)) ++ rest
+          let more := cs.any fun d => sameHead d.head g
+          { m with
+            items := items.map (Item.map σ.apply)
+            query := σ.apply m.query
+            vals := m.vals.map σ.apply
+            next := m.next + c.nvars
+            stack := if more then ⟨.clauses g cs rest, m.query, m.vals, m.next⟩ :: m.stack else m.stack
+            height := if more then m.height + 1 else m.height }
+        | _ => tryClauses m g rest cs
+      else tryClauses m g rest cs
+
+/-- 選択点を積む。 -/
+def push (m : Machine) (alt : Alt) : Machine :=
+  { m with stack := ⟨alt, m.query, m.vals, m.next⟩ :: m.stack, height := m.height + 1 }
+
+def cutTo (m : Machine) (h : Nat) : Machine :=
+  if h < m.height then { m with stack := m.stack.drop (m.height - h), height := h } else m
+
+/-- `s` と `t` を単一化して、残り `rest` に進む。 -/
+def unifyThen (m : Machine) (s t : Term) (rest : List Item) : Step :=
+  match unify s t with
+  | .ok σ => .more { m with
+      items := rest.map (Item.map σ.apply)
+      query := σ.apply m.query
+      vals := m.vals.map σ.apply }
+  | .fail => m.backtrack
+  | .outOfFuel => .done m (some "単一化が大きすぎます")
+
+end Machine
+
+/-- 引数を後ろに足す（`call[F, A, B]`）。名前の項にだけ足せる。 -/
+def addArgs : Term → List Term → Option Term
+  | g, [] => some g
+  | .node sp (.sym f) as, more => some (.node sp (.sym f) (as ++ more))
+  | _, _ => none
+
+/-- 新しい節にするために、変数を 0 から振り直す。 -/
+def asClause (t : Term) : Clause :=
+  let vs := t.vars.eraseDups
+  { name := "", head := t.sub (fun v => .var (vs.idxOf v)), body := [], nvars := vs.length }
+
+/-- 組み込みの述語。節では定義できない。 -/
+def isBuiltin : Term → Bool
+  | t@(.node _ (.sym n) as) =>
+    (n == "call" && !as.isEmpty) ||
+    (["assertz", "asserta", "retract"].contains n && as.length == 1) ||
+    (match classify t with | .call => false | _ => true)
+  | t => match classify t with | .call => false | _ => true
+
+def isCallable : Term → Bool
+  | .var _ => false
+  | t => !isBuiltin t
+
+/-- 1 歩進める。 -/
+def step (limit : Nat) (m : Machine) : Step :=
+  match m.items with
+  | [] =>
+    let m := { m with
+      events := .answer m.query m.vals m.updated :: m.events
+      found := m.found + 1 }
+    if m.found ≥ limit then .done m none else m.backtrack
+  | .fail :: _ => m.backtrack
+  | .cutTo h :: rest => .more { m.cutTo h with items := rest }
+  | .collect t :: _ =>
+    let bags := match m.bags with
+      | b :: bs => (t :: b) :: bs
+      | [] => []
+    { m with bags }.backtrack
+  | .goal barrier g :: rest =>
+    let go : Step := .more { m with items := rest }
+    let error (msg : String) : Step := .done m (some (describe g ++ msg))
+    let h := m.height
     match classify g with
-    | .truth => continue'
-    | .falsity => {}
-    | .conj a b => solve P limit depth next ((barrier, a) :: (barrier, b) :: rest)
+    | .truth => go
+    | .falsity => m.backtrack
+    | .conj a b => .more { m with items := .goal barrier a :: .goal barrier b :: rest }
     | .disj a b =>
-      collect limit (depth + 1) (fun x => solve P limit depth next ((barrier, x) :: rest)) [a, b] {}
-    | .eq a b => unifyThen next a b []
+      .more { m.push (.resume (.goal barrier b :: rest)) with items := .goal barrier a :: rest }
+    | .eq a b => m.unifyThen a b rest
     | .neq a b =>
       if a.ground && b.ground then
-        if a.same b then {} else continue'
+        if a.same b then m.backtrack else go
       else error "'!=' の両側は、値が決まっていないといけません"
     | .is a e =>
       match eval e with
-      | some n => unifyThen next a (int n) []
+      | some n => m.unifyThen a (int n) rest
       | none => error "'is' の右側を計算できません"
     | .cmp f a b =>
       match eval a, eval b with
-      | some x, some y => if f x y then continue' else {}
+      | some x, some y => if f x y then go else m.backtrack
       | _, _ => error "比較の両側を計算できません"
-    | .isInt a => if (toInt? a).isSome then continue' else {}
-    | .isAtom a => if isAtom a then continue' else {}
-    | .cut =>
-      let r := continue'
-      { r with cut := some (match r.cut with | some x => min x barrier | none => barrier) }
+    | .isInt a => if (toInt? a).isSome then go else m.backtrack
+    | .isAtom a => if isAtom a then go else m.backtrack
+    | .cut => .more { m.cutTo barrier with items := rest }
     | .naf a =>
-      let r := solve P 1 depth next [(depth, a)]
-      if r.error.isSome then { error := r.error }
-      else if !r.answers.isEmpty then {}
-      else if r.truncated then { truncated := true }
-      else continue'
+      -- `a` が解けたら、戻り先を捨てて失敗する。解けなければ、戻り先から続ける
+      .more { m.push (.resume rest) with items := [.goal (h + 1) a, .cutTo h, .fail] }
+    | .ite c t e =>
+      .more { m.push (.resume (.goal barrier e :: rest)) with
+        items := .goal (h + 1) c :: .cutTo h :: .goal barrier t :: rest }
+    | .same a b => if a.same b then go else m.backtrack
+    | .nsame a b => if a.same b then m.backtrack else go
+    | .isVar a => match a with | .var _ => go | _ => m.backtrack
+    | .nonVar a => match a with | .var _ => m.backtrack | _ => go
+    | .findall t goal l =>
+      .more { m.push (.collected barrier l rest) with
+        bags := [] :: m.bags
+        items := [.goal (h + 1) goal, .collect t] }
+    | .write t => .more { m with items := rest, events := .write t :: m.events }
+    | .nl => .more { m with items := rest, events := .nl :: m.events }
+    | .atomChars a l =>
+      match a with
+      | .node _ (.sym s) [] =>
+        m.unifyThen l (list (s.toList.map fun c => .node none (.sym c.toString) [])) rest
+      | _ =>
+        match charsOf l with
+        | some s => m.unifyThen a (.node none (.sym s) []) rest
+        | none => error "atomChars の両側とも値が決まっていません"
+    | .atomLength a n =>
+      match a with
+      | .node _ (.sym s) [] => m.unifyThen n (int s.length) rest
+      | _ => error "atomLength の第 1 引数は名前か数です"
     | .call =>
-      if !P.any (fun c => sameHead c.head g) then error "定義のない述語です"
-      else
-        let try1 (c : Clause) : Result :=
-          if sameHead c.head g then
-            let sp := inputPos g
-            unifyThen (next + c.nvars) g (rename next sp c.head)
-              (c.body.map fun b => (depth + 1, rename next sp b))
-          else {}
-        (collect limit (depth + 1) try1 P {}).leave (depth + 1)
+      match g with
+      | .var _ => error "ゴールが決まっていません"
+      | .node _ (.sym "call") (f :: more) =>
+        match addArgs f more with
+        | some f => .more { m with items := .goal h f :: rest }
+        | none => error "call で引数を足せるのは、名前の項だけです"
+      | .node _ (.sym "assertz") [t] =>
+        if isCallable t then
+          .more { m with items := rest, db := m.db ++ [asClause t], updated := true }
+        else error "assertz できるのは事実だけです"
+      | .node _ (.sym "asserta") [t] =>
+        if isCallable t then
+          .more { m with items := rest, db := asClause t :: m.db, updated := true }
+        else error "asserta できるのは事実だけです"
+      | .node _ (.sym "retract") [t] =>
+        let fits (c : Clause) : Bool :=
+          c.body.isEmpty && sameHead c.head t &&
+            match unify t (rename m.next none c.head) with | .ok _ => true | _ => false
+        match m.db.find? fits with
+        | none => m.backtrack
+        | some c =>
+          let m := { m with
+            db := m.db.eraseP fits, updated := true, next := m.next + c.nvars }
+          m.unifyThen t (rename (m.next - c.nvars) none c.head) rest
+      | _ =>
+        if !m.db.any (fun c => sameHead c.head g) then error "定義のない述語です"
+        else
+          let m := if m.tracing then { m with events := .trace h g :: m.events } else m
+          .more (Machine.backtrack.tryClauses m g rest m.db)
+
+structure Result where
+  /-- 古い順。 -/
+  events : List Event
+  /-- 歩数の上限で打ち切った。 -/
+  truncated : Bool
+  error : Option String
+  db : Program
+
+/-- 上限の歩数まで進める。 -/
+def runSteps (limit : Nat) : Nat → Machine → Result
+  | 0, m => ⟨m.events.reverse, true, none, m.db⟩
+  | fuel + 1, m =>
+    match step limit m with
+    | .more m => runSteps limit fuel m
+    | .done m error => ⟨m.events.reverse, false, error, m.db⟩
+
+/-- 答え（置き換えた問い合わせと、変数の値）。 -/
+def Result.answers (r : Result) : List (Term × List Term) :=
+  r.events.filterMap fun
+    | .answer q vals _ => some (q, vals)
+    | _ => none
+
+def initial (P : Program) (nvars : Nat) (goal : Term) (tracing : Bool := false) : Machine :=
+  { db := P, items := [.goal 0 goal], query := goal,
+    vals := (List.range nvars).map .var, next := nvars, tracing }
+
+/-- `goal`（変数は `0 .. nvars-1`）の答えを `limit` 個まで探す。 -/
+def solve (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 10)
+    (fuel : Nat := 1000000) (tracing : Bool := false) : Result :=
+  runSteps limit fuel (initial P nvars goal tracing)
 
 end Prolog

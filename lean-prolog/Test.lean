@@ -14,7 +14,13 @@ def run (body : String) : IO (Except String (List (List String))) := do
   | .ok src, .ok (ops, _) =>
     for c in src.program do
       if let .error e := checkClause src.modes c then return .error e
-    return .ok (src.queries.map fun q => answerLines ops q (runQuery src.program q))
+    let mut db := src.program
+    let mut out := []
+    for q in src.queries do
+      let r := runQuery db q
+      db := r.db
+      out := out ++ [answerLines ops q r]
+    return .ok out
   | .error e, _ => return .error (toString e)
   | _, .error e => return .error (toString e)
 
@@ -29,13 +35,41 @@ def cases : List (String × String × List (List String)) := [
   ("否定", "p[a]\n?- \\+ p[b]\n?- \\+ p[a]", [["はい"], ["いいえ"]]),
   ("計算", "?- X is 2 + 3 * 4\n?- 7 % 2 =:= 1", [["X = 14"], ["はい"]]),
   ("違う", "?- a != b\n?- a != a", [["はい"], ["いいえ"]]),
-  ("横線の節", "p[a]\n\np[X]\n---------- R\nq[X]\n\n?- q[Z]", [["Z = a"]])]
+  ("横線の節", "p[a]\n\np[X]\n---------- R\nq[X]\n\n?- q[Z]", [["Z = a"]]),
+  ("無名変数", "?- [_, _] = [a, b]\np[_, a]\n?- p[b, X]", [["はい"], ["X = a"]]),
+  ("リスト", "?- [H | T] = [a, b, c]", [["H = a, T = [b, c]"]]),
+  ("append", "?- append[X, Y, [a, b]]", [["X = [], Y = [a, b]", "X = [a], Y = [b]", "X = [a, b], Y = []"]]),
+  ("length と reverse", "?- length[[a, b, c], N]\n?- reverse[[a, b, c], R]", [["N = 3"], ["R = [c, b, a]"]]),
+  ("between", "?- between[1, 3, X]", [["X = 1", "X = 2", "X = 3"]]),
+  ("組み込みの上書き", "member[x, y]\n?- member[A, B]", [["A = x, B = y"]]),
+  ("if", "s[X, Y] :- when X >= 0 then Y = plus else Y = minus\n?- s[3, A]\n?- s[-3, A]", [["A = plus"], ["A = minus"]]),
+  ("if は条件を 1 回だけ", "?- when member[X, [a, b]] then Y = X else Y = none", [["X = a, Y = a"]]),
+  ("if と後の変数", "p[f[_]]\n?- (when p[X] then Y = g[X, Z] else fail), Z = c", [["X = f[G3], Y = g[f[G3], c], Z = c"]]),
+  ("if の中の判断", "#op 5 none _⊢_\n_ ⊢ ok\np[X] :- when X == a then e ⊢ ok else e ⊢ ng\n?- p[a]\n?- p[b]", [["はい"], ["いいえ"]]),
+  ("==", "?- f[X] == f[X]\n?- f[X] == f[Y]\n?- a \\== b", [["X = G0"], ["いいえ"], ["はい"]]),
+  ("var", "?- var[X], X = a, nonvar[X]", [["X = a"]]),
+  ("findall", "p[a]\np[b]\n?- findall[f[X], p[X], L]\n?- findall[X, fail, L]", [["X = G0, L = [f[a], f[b]]"], ["X = G0, L = []"]]),
+  ("write", "?- write[hello[[1, 2]]], nl, write[世界]", [["hello[[1, 2]]", "世界", "はい"]]),
+  ("write は実行した順", "p[1]\np[2]\n?- p[X], write[X], nl", [["1", "X = 1", "2", "X = 2"]]),
+  ("forall", "p[a]\np[b]\nq[a]\nq[b]\nr[a]\n?- forall[p[X], q[X]]\n?- forall[p[X], r[X]]\n?- forall[fail, r[z]]", [["X = G0"], ["いいえ"], ["はい"]]),
+  ("forall と write", "?- forall[member[X, [1, 2]], (write[X], nl)]", [["1", "2", "X = G0"]]),
+  ("call", "add[X, Y, Z] :- Z is X + Y\n?- call[add, 1, 2, R]\n?- G = add[2, 3, R], call[G]", [["R = 3"], ["G = add[2, 3, 5], R = 5"]]),
+  ("call の中の ! は外に効かない", "p[a]\np[b]\n?- p[X], call[!]", [["X = a", "X = b"]]),
+  ("maplist", "double[X, Y] :- Y is X * 2\n?- maplist[double, [1, 2, 3], R]", [["R = [2, 4, 6]"]]),
+  ("findall の入れ子", "p[a]\np[b]\n?- findall[f[X, Ys], (p[X], findall[Y, p[Y], Ys]), L]", [["X = G0, Ys = G1, Y = G2, L = [f[a, [a, b]], f[b, [a, b]]]"]]),
+  ("否定は最後まで解く", "p[a]\np[b]\nq[b]\n?- \\+ (p[X], q[X])\n?- \\+ (p[X], q[X], X == a)", [["いいえ"], ["X = G0"]]),
+  ("assertz と retract", "c[0]\nincr[] :- retract[c[N]], M is N + 1, assertz[c[M]]\n?- incr[], incr[], c[X]\n?- c[Y]", [["X = 2"], ["Y = 2"]]),
+  ("assertz と後戻り", "p[1]\n?- p[X], assertz[p[2]]\n?- p[Y]", [["X = 1"], ["Y = 1", "Y = 2"]]),
+  ("深い再帰", "n[0] :- !\nn[K] :- J is K - 1, n[J]\n?- n[50000]", [["はい"]]),
+  ("atomChars", "?- atomChars[こんにちは, L], atomLength[こんにちは, N]", [["L = [こ, ん, に, ち, は], N = 5"]]),
+  ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/
 def errors : List (String × String × String) := [
   ("未定義", "?- nope[a]", "定義のない述語"),
   ("計算できない", "?- X is Y + 1", "計算できません"),
-  ("打ち切り", "loop :- loop\n?- loop", "打ち切った"),
+  ("打ち切り", "loop :- loop\n?- loop", "打ち切り"),
+  ("組み込みは定義できない", "call[F, A, B]\n?- a == a", "組み込みの述語は定義できません"),
   ("モード: 出力が決まらない", "p :: in, out\np[X, Y]", "出力の値が決まりません"),
   ("モード: 未束縛", "p :: in\nq :: in\nq[a]\np[X] :- q[Y]", "値が決まる前")]
 
@@ -54,16 +88,32 @@ def main : IO UInt32 := do
     unless has text needle do
       failures := failures + 1
       IO.println s!"失敗: {name}: {text}"
-  -- 位置の伝播: 節が作った項は、分解した入力の位置をもらう
+  -- 失敗の説明
   let files ← lib
+  let typing := "#use prolog\n#op 5 none _⊢_:_\n#op 15 right _=>_\n\ninteger[I]\n------ T-Int\nG ⊢ I : int\n\nG ⊢ E1 : (S => T)   G ⊢ E2 : S\n------ T-App\nG ⊢ app[E1, E2] : T\n\n?- empty ⊢ app[1, 2] : T\n?- empty ⊢ foo[1] : T"
+  match parseSource typing files, parseProgram typing [] (fun n => List.lookup n files) with
+  | .ok src, .ok (ops, _) =>
+    let texts := src.queries.map fun q => "\n".intercalate (whyNot ops src.program q)
+    match parseSource "#use prolog\np[1]\np[2]\neven[2]\n?- forall[p[X], even[X]]" files with
+    | .ok src =>
+      let text := "\n".intercalate (src.queries.flatMap (whyNot ops src.program))
+      unless (text.splitOn "forall が破れる場合があります: p[1]").length > 1 do
+        failures := failures + 1; IO.println s!"失敗: forall の説明:\n{text}"
+    | .error _ => failures := failures + 1; IO.println "失敗: forall の説明の例が読めません"
+    for (text, needles) in texts.zip [["規則 T-App の 1 番目", "13:16", "empty ⊢ 1 : X1 => X2", "T-Int では、'int' でないといけない"],
+        ["'foo[1]' の形を扱う規則がありません", "app[X1, X2]"]] do
+      unless needles.all (has text) do
+        failures := failures + 1; IO.println s!"失敗: 説明:\n{text}"
+  | _, _ => failures := failures + 1; IO.println "失敗: 説明の例が読めません"
+  -- 位置の伝播: 節が作った項は、分解した入力の位置をもらう
   match parseSource "#use prolog\nwrap[box[X], pair[X, X]]\n?- wrap[box[a], R]" files with
   | .ok src =>
     for q in src.queries do
       let r := runQuery src.program q
       let ok := match r.answers, q.goal with
-        | [σ], .node _ _ (input :: _) => (σ.apply (.var 0)).pos == input.pos
+        | [(_, v :: _)], .node _ _ (input :: _) => v.pos == input.pos
         | _, _ => false
       unless ok do failures := failures + 1; IO.println "失敗: 位置の伝播"
   | .error e => failures := failures + 1; IO.println (toString e)
-  IO.println s!"{cases.length + errors.length + 1} 件中 {failures} 件が失敗"
+  IO.println s!"{cases.length + errors.length + 4} 件中 {failures} 件が失敗"
   return if failures == 0 then 0 else 1

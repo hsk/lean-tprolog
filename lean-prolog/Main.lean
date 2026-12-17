@@ -4,7 +4,8 @@ open Prolog Mixfix
 
 /-- ファイルの節を読み、`?-` の問い合わせを順に実行する。 -/
 def main (args : List String) : IO UInt32 := do
-  let [path] := args | IO.eprintln "使い方: lprolog ファイル"; return 2
+  let tracing := args.contains "-t"
+  let [path] := args.filter (· != "-t") | IO.eprintln "使い方: lprolog [-t] ファイル"; return 2
   try
     let src ← load path
     let mut bad := false
@@ -20,10 +21,15 @@ def main (args : List String) : IO UInt32 := do
       | .ok (ops, _) => ops
       | .error _ => []
     let mut failed := false
+    -- `assertz` などの書き換えは、後の問い合わせに残る
+    let mut db := src.program
     for q in src.queries do
       IO.println s!"?- {show' ops q.goal q.names}"
-      let r := runQuery src.program q
+      let r := runQuery db q (tracing := tracing)
+      db := r.db
       if r.error.isSome then failed := true
       for line in answerLines ops q r do IO.println s!"  {line}"
+      if r.answers.isEmpty && r.error.isNone && !r.truncated then
+        for line in whyNot ops db q do IO.println s!"    {line}"
     return if failed then 1 else 0
   catch e => IO.eprintln e.toString; return 1

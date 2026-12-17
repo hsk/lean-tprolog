@@ -32,6 +32,7 @@ def isVarName (s : String) : Bool :=
 
 /-- 読んだ木を項にする。`names` は、この項目で出てきた変数の名前。 -/
 partial def toTerm (names : List String) : Tree → Term × List String
+  | .node _ (.sym "_") [] => (.var names.length, names ++ ["_"])
   | .node sp (.sym s) [] =>
     if isVarName s then
       match names.idxOf? s with
@@ -52,9 +53,12 @@ def toTerms (names : List String) (ts : List Tree) : List Term × List String :=
 def mkClause (name : String) (head : Tree) (body : List Tree) : Except Error Clause := do
   let (h, names) := toTerm [] head
   let (b, names) := toTerms names body
-  match h, classify h with
-  | .node .., .call => return { name, head := h, body := b, nvars := names.length }
-  | _, _ => throw ⟨head.ann.start, s!"節の頭にできません: {head.dump}"⟩
+  match h with
+  | .var _ => throw ⟨head.ann.start, s!"節の頭にできません: {head.dump}"⟩
+  | .node .. =>
+    if isBuiltin h then
+      throw ⟨head.ann.start, s!"組み込みの述語は定義できません（別の名前にしてください）: {head.dump}"⟩
+    return { name, head := h, body := b, nvars := names.length }
 
 def commas : Tree → List Tree
   | .node _ (.mix "_,_") [a, b] => a :: commas b
@@ -113,6 +117,17 @@ partial def flow (m : Modes) (bound : List Nat) (g : Term) : Except String (List
   | .is a e => need [e]; return add a
   | .isInt a | .isAtom a => need [a]; return bound
   | .naf a => discard <| flow m bound a; return bound
+  | .ite c t e =>
+    let x ← flow m (← flow m bound c) t
+    let y ← flow m bound e
+    return x.filter y.contains
+  | .same a b | .nsame a b => need [a, b]; return bound
+  | .isVar _ | .nonVar _ | .nl => return bound
+  | .write t => need [t]; return bound
+  | .findall _ g l => discard <| flow m bound g; return add l
+  | .atomChars a l =>
+    if covered bound a then return add l else need [l]; return add a
+  | .atomLength a n => need [a]; return add n
   | .call =>
     match g with
     | .var _ => throw "ゴールに変数は書けません"
@@ -145,14 +160,46 @@ partial def collectUsed (dirs : List System.FilePath) (found : List (String × S
         break
   return found
 
+/-- 最初から使える述語。同じ名前と引数の数の節をファイルに書けば、そちらだけが使われる。 -/
+def prelude' : String :=
+  "#use prolog
+append[[], L, L]
+append[[H | T], L, [H | R]] :- append[T, L, R]
+member[X, [X | _]]
+member[X, [_ | T]] :- member[X, T]
+reverse[L, R] :- revappend[L, [], R]
+revappend[[], A, A]
+revappend[[H | T], A, R] :- revappend[T, [H | A], R]
+length[[], 0]
+length[[_ | T], N] :- length[T, M], N is M + 1
+between[L, H, L] :- L <= H
+between[L, H, X] :- L < H, M is L + 1, between[M, H, X]
+select[X, [X | T], T]
+select[X, [H | T], [H | R]] :- select[X, T, R]
+forall[C, A] :- \\+ (C, \\+ A)
+once[G] :- G, !
+repeat[]
+repeat[] :- repeat[]
+maplist[_, []]
+maplist[F, [X | Xs]] :- call[F, X], maplist[F, Xs]
+maplist[_, [], []]
+maplist[F, [X | Xs], [Y | Ys]] :- call[F, X, Y], maplist[F, Xs, Ys]
+"
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (_, trees) ← parseProgram text [] (fun n => List.lookup n files)
-  trees.foldlM addItem {}
+  let src ← trees.foldlM addItem {}
+  let (_, lib) ← parseProgram prelude' [] (fun n => List.lookup n files)
+  let lib ← lib.foldlM addItem {}
+  -- 組み込みの節は、位置を持たない
+  let extra := (lib.program.filter fun c => !src.program.any fun d => sameHead c.head d.head).map
+    fun c => { c with head := c.head.strip, body := c.body.map Term.strip }
+  return { src with program := src.program ++ extra }
 
 def load (path : String) : IO Source := do
   let text ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
-  let files ← collectUsed [dir, "lib", "../lean-mixfix/lib"] [] text
+  let files ← collectUsed [dir, "lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ text)
   match parseSource text files with
   | .ok s => return s
   | .error e => throw (IO.userError s!"{path}:{e}")
@@ -169,21 +216,30 @@ def show' (ops : Ops) (t : Term) (names : List String := []) : String :=
   | .ok s => s
   | .error _ => (toHedge names t).dump
 
-def runQuery (p : Program) (q : Query) (limit : Nat := 10) (depth : Nat := 20000) : Result :=
-  let r := solve p limit depth q.names.length [(0, q.goal)]
-  { r with answers := r.answers.take limit }
+def runQuery (p : Program) (q : Query) (limit : Nat := 10) (fuel : Nat := 1000000)
+    (tracing : Bool := false) : Result :=
+  solve p q.names.length q.goal limit fuel tracing
 
+/-- 出力と答えを、実行した順の行にする。 -/
 def answerLines (ops : Ops) (q : Query) (r : Result) : List String :=
-  let one (σ : Subst) :=
-    if q.names.isEmpty then "はい"
-    else ", ".intercalate <| q.names.zipIdx.map fun (n, i) => s!"{n} = {show' ops (σ.apply (.var i))}"
-  let answers := r.answers.map one
+  let answer (vals : List Term) :=
+    let shown := q.names.zip vals |>.filter (·.1 != "_")
+    if shown.isEmpty then "はい"
+    else ", ".intercalate <| shown.map fun (n, t) => s!"{n} = {show' ops t}"
+  -- `write` した文字は、改行か次の行が来るまでためる
+  let flush (lines : List String) (buf : String) := if buf.isEmpty then lines else buf :: lines
+  let (lines, buf) := r.events.foldl (init := (([] : List String), "")) fun (lines, buf) e =>
+    match e with
+    | .write t => (lines, buf ++ show' ops t)
+    | .nl => (buf :: lines, "")
+    | .answer _ vals _ => (answer vals :: flush lines buf, "")
+    | .trace d g => (s!"| {String.ofList (List.replicate d ' ')}{show' ops g}" :: flush lines buf, "")
   let tail :=
     match r.error with
     | some e => [s!"エラー: {e}"]
     | none =>
       (if r.answers.isEmpty && !r.truncated then ["いいえ"] else []) ++
-      (if r.truncated then ["（深さの上限で打ち切った枝があります）"] else [])
-  answers ++ tail
+      (if r.truncated then ["（歩数の上限で打ち切りました）"] else [])
+  (flush lines buf).reverse ++ tail
 
 end Prolog

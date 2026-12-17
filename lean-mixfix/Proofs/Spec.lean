@@ -23,7 +23,7 @@ def IsName (ops : Ops) (t : String) : Prop :=
 def StartsArg (ops : Ops) (app : Op) (t : String) : Prop :=
   match ops.prefixOf t with
   | some o => app.rightMin ≤ o.level ∧ ∀ p ∈ ops, p.kind = .op → t ∉ p.names.tail
-  | none => t = "(" ∨ IsName ops t
+  | none => t = "(" ∨ t = "_" ∨ IsName ops t
 
 /-- 下限 `m` の場所で読んだ、優先順位 `level` の部分式は、後ろの語 `next` で先へ伸ばせる。 -/
 def Extends (ops : Ops) (m level : Nat) (next : Option String) : Prop :=
@@ -59,6 +59,10 @@ inductive Expr (ops : Ops) : Nat → Option String → Words → Hedge Unit → 
   | paren {m next ws t level} :
       Expr ops 0 (some ")") ws t level →
       Expr ops m next ("(" :: ws ++ [")"]) t atomLevel
+  /-- 無名の穴 `_`。 -/
+  | anon {m next} : Expr ops m next ["_"] (.node () (.sym "_") []) atomLevel
+  /-- リスト `[a, b | t]`。 -/
+  | list {m next ws t} : ListTail ops ws t → Expr ops m next ("[" :: ws) t atomLevel
   /-- 左に穴がない演算子（前置、`<<_>>` のように閉じた形）。 -/
   | prefixOp {m next o ws₁ cs₁ ws₂ cs₂} :
       ops.prefixOf o.lead = some o → m ≤ o.level →
@@ -97,6 +101,20 @@ inductive RightEnd (ops : Ops) : Op → Option String → Words → List (Hedge 
       o.rightOpen = true →
       Expr ops o.rightMin next ws t level → Stops ops o.rightMin level next →
       RightEnd ops o next ws [t]
+
+/-- リストの `[` の後ろ。 -/
+inductive ListTail (ops : Ops) : Words → Hedge Unit → Prop where
+  | nil : ListTail ops ["]"] (.node () (.sym "[]") [])
+  | last {ws h level} : Expr ops argLevel (some "]") ws h level →
+      Stops ops argLevel level (some "]") →
+      ListTail ops (ws ++ ["]"]) (.node () (.mix "[_|_]") [h, .node () (.sym "[]") []])
+  | tail {ws h level ws' t level'} : Expr ops argLevel (some "|") ws h level →
+      Stops ops argLevel level (some "|") →
+      Expr ops argLevel (some "]") ws' t level' → Stops ops argLevel level' (some "]") →
+      ListTail ops (ws ++ "|" :: ws' ++ ["]"]) (.node () (.mix "[_|_]") [h, t])
+  | more {ws h level ws' t} : Expr ops argLevel (some ",") ws h level →
+      Stops ops argLevel level (some ",") → ListTail ops ws' t →
+      ws' ≠ ["]"] → ListTail ops (ws ++ "," :: ws') (.node () (.mix "[_|_]") [h, t])
 
 /-- `[` の後ろから `]` まで。 -/
 inductive Args (ops : Ops) : Words → List (Hedge Unit) → Prop where

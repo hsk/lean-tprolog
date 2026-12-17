@@ -16,6 +16,19 @@ private def printableName (ops : Ops) (n : String) : Bool :=
 `follow` は、すぐ後ろに来る中置・後置の演算子の優先順位。右端の穴がそれを
 取り込んでしまうときは、括弧を付ける。 -/
 partial def printAt (ops : Ops) (minPrec : Nat) (follow : Option Nat) : Hedge α → Except String String
+  | .node _ (.mix "[_|_]") [h, t] => do
+    let rec elements : Hedge α → List (Hedge α) × Option (Hedge α)
+      | .node _ (.mix "[_|_]") [h, t] => let (es, tail) := elements t; (h :: es, tail)
+      | .node _ (.sym "[]") [] => ([], none)
+      | t => ([], some t)
+    let (es, tail) := elements t
+    let parts ← (h :: es).mapM (printAt ops argLevel none)
+    let rest ← match tail with
+      | some t => pure s!" | {← printAt ops argLevel none t}"
+      | none => pure ""
+    return s!"[{", ".intercalate parts}{rest}]"
+  | .node _ (.sym "[]") [] => return "[]"
+  | .node _ (.sym "_") [] => return "_"
   | .node _ (.sym n) cs => do
     if !printableName ops n then throw s!"名前として書けません: {n}"
     if cs.isEmpty then return n

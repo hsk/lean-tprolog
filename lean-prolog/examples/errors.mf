@@ -1,0 +1,28 @@
+-- 失敗の説明の例。どの問い合わせも型が付かない
+#use prolog
+#op 5 none _⊢_:_
+#op 15 right _=>_
+#op 10 none if_then_else_
+
+integer[I]
+------------------------- T-Int
+G ⊢ I : int
+
+boolean[B]
+------------------------- T-Bool
+G ⊢ B : bool
+
+G ⊢ E1 : int   G ⊢ E2 : int
+------------------------- T-Plus
+G ⊢ E1 + E2 : int
+
+G ⊢ C : bool   G ⊢ E1 : T   G ⊢ E2 : T
+------------------------- T-If
+G ⊢ (if C then E1 else E2) : T
+
+boolean[true]
+boolean[false]
+
+?- empty ⊢ 1 + (2 + true) : T
+?- empty ⊢ (if true then 1 else false) : T
+?- empty ⊢ nope[1] : T

@@ -34,7 +34,7 @@ private def isName (t : String) : Bool :=
 def startsArg (ops : Ops) (app : Op) (t : String) : Bool :=
   match ops.prefixOf t with
   | some o => o.level ≥ app.rightMin && !ops.any (fun p => p.kind == .op && p.names.tail.contains t)
-  | none => t == "(" || (isName t && !ops.reserved t)
+  | none => t == "(" || t == "_" || (isName t && !ops.reserved t)
 
 mutual
 /-- 優先順位が `minPrec` 以上の式を読む。 -/
@@ -55,12 +55,21 @@ def expr (ops : Ops) : Nat → Nat → State → Except Error (Tree × State)
           let (e, s') ← expr ops fuel 0 s'
           let (_, s') ← s'.expect ")" "括弧"
           loop ops fuel minPrec e atomLevel s'
+        else if t.text == "_" then
+          -- 無名の穴。名前の一部には書けない（`_x` は 2 語に切れてしまうので断る）
+          if rest.head?.any fun n => n.glued && n.text.toList.head?.any isWordChar then
+            s.fail "名前に '_' は使えません"
+          else loop ops fuel minPrec (.node t.span (.sym "_") []) atomLevel s'
+        else if t.text == "[" then do
+          let (e, s') ← listTail ops fuel t.span.start s'
+          loop ops fuel minPrec e atomLevel s'
         else if !isName t.text || ops.reserved t.text then
           s.fail "式が必要です"
         else
           match rest with
           | b :: rest' =>
-            if b.text == "[" then do
+            -- 横線の上で離れた `[` は、次の前提のリスト
+            if b.text == "[" && !b.detached then do
               let (cs, stop, s') ← children ops fuel { s with toks := rest' }
               loop ops fuel minPrec (.node ⟨t.span.start, stop⟩ (.sym t.text) cs) atomLevel s'
             else loop ops fuel minPrec (.node t.span (.sym t.text) []) atomLevel s'
@@ -78,7 +87,7 @@ def loop (ops : Ops) : Nat → Nat → Tree → Nat → State → Except Error (
         match ops.juxta with
         | none => return (left, s)
         | some app =>
-          if t.detached || !startsArg ops app t.text || app.prec < minPrec || leftPrec < app.leftMin then
+          if t.detached || (t.text == "_" && t.glued) || !startsArg ops app t.text || app.prec < minPrec || leftPrec < app.leftMin then
             return (left, s)
           else do
             let (arg, s) ← expr ops fuel app.rightMin s
@@ -115,6 +124,34 @@ def children (ops : Ops) : Nat → State → Except Error (List Tree × Pos × S
       if t.text == "]" then return ([], t.span.stop, { s with toks := rest })
       else items ops fuel s
     | [] => s.fail "']' が必要です"
+
+/-- `[` の後ろの、リストの残り。`[a, b | t]` は `[_|_]` の入れ子にする。 -/
+def listTail (ops : Ops) : Nat → Pos → State → Except Error (Tree × State)
+  | 0, _, s => s.fail "入力が深すぎます"
+  | fuel + 1, start, s =>
+    match s.toks with
+    | [] => s.fail "']' が必要です"
+    | t :: rest =>
+      if t.text == "]" then
+        return (.node ⟨start, t.span.stop⟩ (.sym "[]") [], { s with toks := rest })
+      else do
+        let (h, s) ← expr ops fuel argLevel s
+        let cons (tail : Tree) : Tree := .node ⟨start, tail.ann.stop⟩ (.mix "[_|_]") [h, tail]
+        match s.toks with
+        | c :: more =>
+          if c.text == "," then
+            if more.head?.any (·.text == "]") then s.fail "',' の後ろに要素が必要です"
+            else do
+              let (tail, s) ← listTail ops fuel c.span.stop { s with toks := more }
+              return (cons tail, s)
+          else if c.text == "|" then do
+            let (tail, s) ← expr ops fuel argLevel { s with toks := more }
+            let (sp, s) ← s.expect "]" "リスト"
+            return (.node ⟨start, sp.stop⟩ (.mix "[_|_]") [h, tail], s)
+          else if c.text == "]" then
+            return (cons (.node c.span (.sym "[]") []), { s with toks := more })
+          else s.fail "','、'|'、']' のどれかが必要です"
+        | [] => s.fail "']' が必要です"
 
 def items (ops : Ops) : Nat → State → Except Error (List Tree × Pos × State)
   | 0, s => s.fail "入力が深すぎます"

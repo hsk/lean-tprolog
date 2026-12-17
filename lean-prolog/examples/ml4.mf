@@ -1,0 +1,96 @@
+-- CoPL の EvalML4: 整数、真偽値、関数、再帰、リスト、match
+#use prolog
+#op 5 none _⊢_⇓_
+#op 10 none if_then_else_
+#op 10 none let_be_in_
+#op 10 none letrec_be_in_
+#op 12 none fun_↦_
+-- match e with e1 or x & y ↦ e2   （空なら e1、頭 x と残り y なら e2）
+#op 10 none match_with_or_&_↦_
+#op 67 right _∷_
+
+integer[I]
+---------------- E-Int
+E ⊢ I ⇓ I
+
+boolean[B]
+---------------- E-Bool
+E ⊢ B ⇓ B
+
+atom[X]   notBoolean[X]   lookup[X, E, V]
+---------------- E-Var
+E ⊢ X ⇓ V
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+I is I1 + I2
+---------------- E-Plus
+E ⊢ E1 + E2 ⇓ I
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+I is I1 - I2
+---------------- E-Minus
+E ⊢ E1 - E2 ⇓ I
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+I is I1 * I2
+---------------- E-Times
+E ⊢ E1 * E2 ⇓ I
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+when I1 < I2 then B = true else B = false
+---------------- E-Lt
+E ⊢ (E1 < E2) ⇓ B
+
+E ⊢ C ⇓ B
+when B == true then E ⊢ E1 ⇓ V else E ⊢ E2 ⇓ V
+---------------- E-If
+E ⊢ (if C then E1 else E2) ⇓ V
+
+E ⊢ E1 ⇓ V1   [bind[X, V1] | E] ⊢ E2 ⇓ V
+---------------- E-Let
+E ⊢ (let X be E1 in E2) ⇓ V
+
+E ⊢ (fun X ↦ B) ⇓ closure[E, X, B]
+
+[bind[F, rec[E, F, X, B]] | E] ⊢ E2 ⇓ V
+---------------- E-LetRec
+E ⊢ (letrec F be (fun X ↦ B) in E2) ⇓ V
+
+E ⊢ E1 ⇓ F   E ⊢ E2 ⇓ A
+apply[F, A, V]
+---------------- E-App
+E ⊢ app[E1, E2] ⇓ V
+
+[bind[X, A] | E] ⊢ B ⇓ V
+---------------- C-Fun
+apply[closure[E, X, B], A, V]
+
+[bind[X, A], bind[F, rec[E, F, X, B]] | E] ⊢ B ⇓ V
+---------------- C-Rec
+apply[rec[E, F, X, B], A, V]
+
+E ⊢ nil ⇓ nil
+
+E ⊢ H ⇓ V1   E ⊢ T ⇓ V2
+---------------- E-Cons
+E ⊢ (H ∷ T) ⇓ (V1 ∷ V2)
+
+E ⊢ E0 ⇓ nil   E ⊢ E1 ⇓ V
+---------------- E-MatchNil
+E ⊢ (match E0 with E1 or X & Y ↦ E2) ⇓ V
+
+E ⊢ E0 ⇓ (V1 ∷ V2)   [bind[X, V1], bind[Y, V2] | E] ⊢ E2 ⇓ V
+---------------- E-MatchCons
+E ⊢ (match E0 with E1 or X & Y ↦ E2) ⇓ V
+
+boolean[true]
+boolean[false]
+notBoolean[X] :- X != true, X != false, X != nil
+
+lookup[X, [bind[X, V] | _], V] :- !
+lookup[X, [_ | E], V] :- lookup[X, E, V]
+
+?- [] ⊢ 1 + 2 * 3 ⇓ V
+?- [] ⊢ app[(fun x ↦ x * x), 7] ⇓ V
+?- [] ⊢ (letrec f be (fun n ↦ (if n < 1 then 1 else n * app[f, n - 1])) in app[f, 5]) ⇓ V
+?- [] ⊢ (letrec sum be (fun l ↦ (match l with 0 or h & t ↦ h + app[sum, t])) in app[sum, 1 ∷ 2 ∷ 3 ∷ nil]) ⇓ V

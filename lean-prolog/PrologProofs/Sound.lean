@@ -3,10 +3,18 @@ import Prolog.Solve
 /-!
 # 健全性
 
-`solve` が返した置き換えを適用すると、どのゴールも節から導ける。
+`solve` の返す答えは、問い合わせを置き換えたもので、節と組み込みから導ける。
 -/
 namespace Prolog
 open Term
+
+/-- 論理の意味を与えない組み込み。`Derives` は無条件に認めるので、何も主張しない。 -/
+def isExtra : Term → Bool
+  | .node _ (.sym n) as =>
+    (n, as.length) ∈ [("var", 1), ("nonvar", 1), ("findall", 3), ("write", 1), ("nl", 0),
+      ("atomChars", 2), ("atomLength", 2)] || n == "call" && !as.isEmpty
+  | .node _ (.mix n) [_, _] => n == "_\\==_"
+  | _ => false
 
 /-- 節と組み込みから導けるゴール。 -/
 inductive Derives (P : Program) : Term → Prop where
@@ -28,6 +36,12 @@ inductive Derives (P : Program) : Term → Prop where
   | cut {sp} : Derives P (.node sp (.sym "!") [])
   /-- 否定については何も主張しない（失敗が「偽」を意味することは示さない）。 -/
   | naf {sp a} : Derives P (.node sp (.mix "\\+_") [a])
+  | same {sp a b} : a.strip = b.strip → Derives P (.node sp (.mix "_==_") [a, b])
+  | iteThen {sp c t e} : Derives P c → Derives P t →
+      Derives P (.node sp (.mix "when_then_else_") [c, t, e])
+  /-- 条件が成り立たないことは主張しない。 -/
+  | iteElse {sp c t e} : Derives P e → Derives P (.node sp (.mix "when_then_else_") [c, t, e])
+  | extra {g} : isExtra g = true → Derives P g
   /-- 位置だけが違うゴールは同じ。 -/
   | congr {a b} : a.strip = b.strip → Derives P a → Derives P b
 
@@ -104,6 +118,101 @@ theorem strip_rename (base sp) (t : Term) :
   | node sp' l as ih =>
     simp only [rename, sub, strip, List.map_map, node.injEq, true_and]
     exact List.map_congr_left fun a ha => ih a ha
+
+theorem isExtra_sub (ρ : Nat → Term) (g : Term) (h : isExtra g = true) :
+    isExtra (g.sub ρ) = true := by
+  cases g with
+  | var => simp [isExtra] at h
+  | node sp l as =>
+    cases l with
+    | sym n => simpa [isExtra, sub] using h
+    | mix n =>
+      match as, h with
+      | [a, b], h => simpa [isExtra, sub] using h
+    | rule => simp [isExtra] at h
+
+theorem ground_sub (ρ : Nat → Term) (t : Term) (h : t.ground = true) : t.sub ρ = t := by
+  induction t using Term.induct' with
+  | var n => simp [ground] at h
+  | node sp l as ih =>
+    simp only [ground, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
+    simp only [sub, node.injEq, true_and]
+    conv => rhs; rw [← List.map_id as]
+    exact List.map_congr_left fun a ha => ih a ha (h a ha)
+
+theorem eval_sub_ground (t : Term) : ∀ n, eval t = some n → t.ground = true := by
+  induction t using Term.induct' with
+  | var n => simp [eval]
+  | node sp l as ih =>
+    intro n h
+    have : ∀ a ∈ as, ∃ m, eval a = some m := by
+      unfold eval at h
+      split at h
+      · simp at *
+      · rename_i e; injection e with _ _ e; subst e; simp
+      · rename_i e; injection e with _ _ e; subst e
+        intro a ha
+        rw [Option.map_eq_some_iff] at h
+        obtain ⟨m, hm, _⟩ := h
+        simp at ha; subst ha; exact ⟨m, hm⟩
+      · rename_i e; injection e with _ _ e; subst e
+        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+        obtain ⟨x, hx, y, hy, _⟩ := h
+        intro a ha
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact ⟨x, hx⟩
+        · simp at ha; subst ha; exact ⟨y, hy⟩
+      · simp at h
+    simp only [ground, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall]
+    intro a ha
+    obtain ⟨m, hm⟩ := this a ha
+    exact ih a ha m hm
+
+/-- 導けるゴールは、変数をどう置き換えても導ける。 -/
+theorem Derives.sub {P g} (τ : Nat → Term) (h : Derives P g) : Derives P (g.sub τ) := by
+  induction h with
+  | clause ρ hc _ ih =>
+    rw [sub_sub]
+    exact .clause _ hc fun b hb => by rw [← sub_sub]; exact ih b hb
+  | truth => simp only [Term.sub, List.map_cons, List.map_nil]; exact .truth
+  | conj _ _ a b => simp only [Term.sub, List.map_cons, List.map_nil]; exact .conj a b
+  | inl _ a => simp only [Term.sub, List.map_cons, List.map_nil]; exact .inl a
+  | inr _ a => simp only [Term.sub, List.map_cons, List.map_nil]; exact .inr a
+  | eq h => simp only [Term.sub, List.map_cons, List.map_nil]; exact .eq (by rw [strip_sub, strip_sub, h])
+  | neq ha hb h =>
+    simp only [Term.sub, List.map_cons, List.map_nil]; rw [ground_sub τ _ ha, ground_sub τ _ hb]
+    exact .neq ha hb h
+  | @is sp a e n he h =>
+    simp only [Term.sub, List.map_cons, List.map_nil]; rw [ground_sub τ e (eval_sub_ground _ _ he)]
+    refine .is he ?_
+    rw [strip_sub, h]
+    exact ground_sub _ _ (by simp [int, strip, ground])
+  | cmp hm hx hy hf =>
+    simp only [Term.sub, List.map_cons, List.map_nil]; rw [ground_sub τ _ (eval_sub_ground _ _ hx), ground_sub τ _ (eval_sub_ground _ _ hy)]
+    exact .cmp hm hx hy hf
+  | @isInt sp a n h =>
+    have ha : a.ground = true := by
+      unfold toInt? at h
+      split at h
+      · simp [ground]
+      · simp at h
+    simp only [Term.sub, List.map_cons, List.map_nil]; rw [ground_sub τ _ ha]
+    exact .isInt h
+  | @isAtom sp a h =>
+    have ha : a.ground = true := by
+      unfold Prolog.isAtom at h
+      split at h
+      · simp [ground]
+      · simp at h
+    simp only [Term.sub, List.map_cons, List.map_nil]; rw [ground_sub τ _ ha]
+    exact .isAtom h
+  | cut => simp only [Term.sub, List.map_cons, List.map_nil]; exact .cut
+  | naf => simp only [Term.sub, List.map_cons, List.map_nil]; exact .naf
+  | same h => simp only [Term.sub, List.map_cons, List.map_nil]; exact .same (by rw [strip_sub, strip_sub, h])
+  | iteThen _ _ a b => simp only [Term.sub, List.map_cons, List.map_nil]; exact .iteThen a b
+  | iteElse _ a => simp only [Term.sub, List.map_cons, List.map_nil]; exact .iteElse a
+  | extra h => exact .extra (isExtra_sub τ _ h)
+  | congr h _ ih => exact .congr (by rw [strip_sub, strip_sub, h]) ih
 
 /-! ## 単一化 -/
 
@@ -206,74 +315,17 @@ theorem unify_sound : ∀ fuel eqs σ, unifyList fuel eqs = .ok σ →
           · exact hall p (List.mem_append_right _ hp)
         · simp at h
 
-/-! ## 実行 -/
+/-! ## 機械の健全性
 
-/-- 答え `θ` は、どのゴールも導ける形にする。 -/
-def Good (P : Program) (goals : List (Nat × Term)) (θ : Subst) : Prop :=
-  ∀ g ∈ goals, Derives P (Subst.apply θ g.2)
-
-theorem collect_good {α} (limit d : Nat) (f : α → Result) (Q : Subst → Prop) :
-    ∀ (l : List α) (acc : Result), (∀ θ ∈ acc.answers, Q θ) → (∀ a ∈ l, ∀ θ ∈ (f a).answers, Q θ) →
-    ∀ θ ∈ (collect limit d f l acc).answers, Q θ := by
-  intro l
-  induction l with
-  | nil => intro acc h _; exact h
-  | cons a as ih =>
-    intro acc h hf
-    unfold collect
-    split
-    · exact h
-    · refine ih _ ?_ fun x hx => hf x (List.mem_cons_of_mem _ hx)
-      intro θ hθ
-      rcases List.mem_append.mp hθ with m | m
-      · exact h θ m
-      · exact hf a (by simp) θ m
+どの状態も「残りの仕事がすべて成り立てば、今の問い合わせは導ける」を保つ。
+選択点も、再開した後の状態について同じことを保つ。`!` は選択点を捨てるだけなので、保たれる。
+データベースを書き換えた後の答えについては、何も主張しない。 -/
 
 theorem apply_node (θ : Subst) (sp l as) :
     θ.apply (.node sp l as) = .node sp l (as.map θ.apply) := by
   rw [apply_eq_sub]
   simp only [sub, node.injEq, true_and]
   exact List.map_congr_left fun a _ => (apply_eq_sub θ a).symm
-
-theorem ground_sub (ρ : Nat → Term) (t : Term) (h : t.ground = true) : t.sub ρ = t := by
-  induction t using Term.induct' with
-  | var n => simp [ground] at h
-  | node sp l as ih =>
-    simp only [ground, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
-    simp only [sub, node.injEq, true_and]
-    conv => rhs; rw [← List.map_id as]
-    exact List.map_congr_left fun a ha => ih a ha (h a ha)
-
-theorem ground_apply (θ : Subst) (t : Term) (h : t.ground = true) : θ.apply t = t := by
-  rw [apply_eq_sub]; exact ground_sub _ _ h
-
-theorem eval_ground (t : Term) : ∀ n, eval t = some n → t.ground = true := by
-  induction t using Term.induct' with
-  | var n => simp [eval]
-  | node sp l as ih =>
-    intro n h
-    have : ∀ a ∈ as, ∃ m, eval a = some m := by
-      unfold eval at h
-      split at h
-      · simp at *
-      · rename_i e; injection e with _ _ e; subst e; simp
-      · rename_i e; injection e with _ _ e; subst e
-        intro a ha
-        rw [Option.map_eq_some_iff] at h
-        obtain ⟨m, hm, _⟩ := h
-        simp at ha; subst ha; exact ⟨m, hm⟩
-      · rename_i e; injection e with _ _ e; subst e
-        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-        obtain ⟨x, hx, y, hy, _⟩ := h
-        intro a ha
-        rcases List.mem_cons.mp ha with rfl | ha
-        · exact ⟨x, hx⟩
-        · simp at ha; subst ha; exact ⟨y, hy⟩
-      · simp at h
-    simp only [ground, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall]
-    intro a ha
-    obtain ⟨m, hm⟩ := this a ha
-    exact ih a ha m hm
 
 theorem same_strip (s : Term) : ∀ t, s.strip = t.strip → s.same t = true := by
   induction s using Term.induct' with
@@ -297,6 +349,29 @@ theorem same_strip (s : Term) : ∀ t, s.strip = t.strip → s.same t = true := 
           simp only [same.sameList, Bool.and_eq_true]
           exact ⟨ih a (by simp) b hs.1, ih2 (fun x hx => ih x (by simp [hx])) bs hs.2⟩
 
+theorem same_sound (a : Term) : ∀ b, a.same b = true → a.strip = b.strip := by
+  induction a using Term.induct' with
+  | var n => intro b h; cases b <;> simp_all [same, strip]
+  | node sp l as ih =>
+    intro b h
+    cases b with
+    | var => simp [same] at h
+    | node sp' l' bs =>
+      simp only [same, Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨hl, hs⟩ := h
+      simp only [strip, node.injEq, true_and]
+      refine ⟨hl, ?_⟩
+      clear hl
+      induction as generalizing bs with
+      | nil => cases bs <;> simp_all [same.sameList]
+      | cons x xs ih2 =>
+        cases bs with
+        | nil => simp [same.sameList] at hs
+        | cons y ys =>
+          simp only [same.sameList, Bool.and_eq_true] at hs
+          simp only [List.map_cons, List.cons.injEq]
+          exact ⟨ih x (by simp) y hs.1, ih2 (fun z hz => ih z (by simp [hz])) ys hs.2⟩
+
 /-- ゴール `g` の読み方 `r` が、`g` の形を正しく言い当てている。 -/
 def Shape (g : Term) : Goal → Prop
   | .truth => ∃ sp, g = .node sp (.sym "true") []
@@ -310,204 +385,459 @@ def Shape (g : Term) : Goal → Prop
   | .isAtom a => ∃ sp, g = .node sp (.sym "atom") [a]
   | .cut => ∃ sp, g = .node sp (.sym "!") []
   | .naf a => ∃ sp, g = .node sp (.mix "\\+_") [a]
-  | _ => True
+  | .ite c t e => ∃ sp, g = .node sp (.mix "when_then_else_") [c, t, e]
+  | .same a b => ∃ sp, g = .node sp (.mix "_==_") [a, b]
+  | .nsame _ _ | .isVar _ | .nonVar _ | .findall _ _ _ | .write _ | .nl
+  | .atomChars _ _ | .atomLength _ _ => isExtra g = true
+  | .falsity | .call => True
 
 theorem classify_shape (g : Term) : Shape g (classify g) := by
   unfold classify
   split
-  · exact ⟨_, rfl⟩
-  · trivial
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
+  all_goals first
+    | exact ⟨_, rfl⟩
+    | trivial
+    | (simp [Shape, isExtra]; done)
+    | skip
+  split
+  all_goals first
+    | exact ⟨_, rfl⟩
+    | (simp [Shape, isExtra]; done)
+    | skip
   · split
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-    · split
-      · rename_i f hf
-        exact ⟨_, _, hf, rfl⟩
-      · trivial
-  · trivial
+    · rename_i f hf
+      exact ⟨_, _, hf, rfl⟩
+    · trivial
 
-theorem solve_sound (P : Program) : ∀ depth limit next goals,
-    ∀ θ ∈ (solve P limit depth next goals).answers, Good P goals θ := by
-  intro depth
-  induction depth with
-  | zero =>
-    intro limit next goals θ h
-    cases goals with
-    | nil => intro g hg; simp at hg
-    | cons => simp [solve] at h
-  | succ depth ih =>
-    intro limit next goals
-    cases goals with
-    | nil => intro θ _ g hg; simp at hg
-    | cons bg rest =>
-      obtain ⟨barrier, g⟩ := bg
-      -- 先頭のゴールが導けることと、残りが良いことから、全体が良い
-      have cons : ∀ θ b, Derives P (Subst.apply θ g) → Good P rest θ → Good P ((b, g) :: rest) θ := by
-        intro θ b h1 h2 x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact h1
-        · exact h2 x hx
-      -- 単一化してから続きを解く場合
-      have unifyThen : ∀ next' s t (more : List (Nat × Term)) θ,
-          θ ∈ (match unify s t with
-            | .ok σ => (solve P limit depth next'
-                ((more ++ rest).map fun (b, t) => (b, σ.apply t))).map (σ ++ ·)
-            | .fail => {}
-            | .outOfFuel => { truncated := true } : Result).answers →
-          (Subst.apply θ s).strip = (Subst.apply θ t).strip ∧ Good P (more ++ rest) θ := by
-        intro next' s t more θ h
-        split at h
-        · rename_i σ hu
-          simp only [Result.map, List.mem_map] at h
-          obtain ⟨θ', hθ', e⟩ := h
-          subst e
-          refine ⟨?_, ?_⟩
-          · rw [apply_append, apply_append]
-            exact strip_apply θ' (unify_sound _ _ _ hu (s, t) (by simp))
-          · intro x hx
-            rw [apply_append]
-            exact ih _ _ _ θ' hθ' (x.1, Subst.apply σ x.2) (List.mem_map.mpr ⟨x, hx, rfl⟩)
-        · simp at h
-        · simp at h
-      intro θ h
-      have shape := classify_shape g
-      have go := ih limit next rest θ
-      unfold solve at h
-      simp only at h
-      split at h <;> rename_i e <;> rw [e] at shape <;> simp only [Shape] at shape
-      · obtain ⟨sp, rfl⟩ := shape
-        exact cons θ _ (by rw [apply_node]; exact .truth) (go h)
-      · simp at h
-      · rename_i a b
-        obtain ⟨sp, rfl⟩ := shape
-        have G := ih _ _ _ θ h
-        refine cons θ _ ?_ fun x hx => G x (by simp [hx])
-        rw [apply_node]
-        exact .conj (G (barrier, a) (by simp)) (G (barrier, b) (by simp))
-      · rename_i a b
-        obtain ⟨sp, rfl⟩ := shape
-        refine collect_good limit _ _ (Good P ((barrier, _) :: rest)) [a, b] {} (by simp) ?_ θ h
-        intro x hx θ hθ
-        have G := ih _ _ _ θ hθ
-        refine cons θ _ ?_ fun y hy => G y (by simp [hy])
-        rw [apply_node]
-        have gx := G (barrier, x) (by simp)
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with rfl | rfl
-        · exact .inl gx
-        · exact .inr gx
-      · rename_i a b
-        obtain ⟨sp, rfl⟩ := shape
-        obtain ⟨he, G⟩ := unifyThen _ a b [] θ h
-        exact cons θ _ (by rw [apply_node]; exact .eq he) G
-      · rename_i a b
-        obtain ⟨sp, rfl⟩ := shape
-        split at h
-        · rename_i hg
-          simp only [Bool.and_eq_true] at hg
-          split at h
-          · simp at h
-          · rename_i hs
-            refine cons θ _ ?_ (go h)
-            rw [apply_node]
-            simp only [List.map_cons, List.map_nil, ground_apply θ a hg.1, ground_apply θ b hg.2]
-            exact .neq hg.1 hg.2 fun c => hs (same_strip a b c)
-        · simp at h
-      · rename_i a ex
-        obtain ⟨sp, rfl⟩ := shape
-        split at h
-        · rename_i n hn
-          obtain ⟨he, G⟩ := unifyThen _ a (int n) [] θ h
-          refine cons θ _ ?_ G
-          rw [apply_node]
-          simp only [List.map_cons, List.map_nil, ground_apply θ ex (eval_ground ex n hn)]
-          rw [ground_apply θ (int n) (by simp [int, ground])] at he
-          exact .is hn he
-        · simp at h
-      · rename_i f a b
-        obtain ⟨sp, m, hm, rfl⟩ := shape
-        split at h
-        · rename_i x y hx hy
-          split at h
-          · rename_i hf
-            refine cons θ _ ?_ (go h)
-            rw [apply_node]
-            simp only [List.map_cons, List.map_nil, ground_apply θ a (eval_ground a x hx),
-              ground_apply θ b (eval_ground b y hy)]
-            exact .cmp hm hx hy hf
-          · simp at h
-        · simp at h
-      · rename_i a
-        obtain ⟨sp, rfl⟩ := shape
-        split at h
-        · rename_i hi
-          obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp hi
-          refine cons θ _ ?_ (go h)
-          have ha : a.ground = true := by
-            unfold toInt? at hn
-            split at hn
-            · simp [ground]
-            · simp at hn
-          rw [apply_node]
-          simp only [List.map_cons, List.map_nil, ground_apply θ a ha]
-          exact .isInt hn
-        · simp at h
-      · rename_i a
-        obtain ⟨sp, rfl⟩ := shape
-        split at h
-        · rename_i hi
-          refine cons θ _ ?_ (go h)
-          have ha : a.ground = true := by
-            unfold isAtom at hi
-            split at hi
-            · simp [ground]
-            · simp at hi
-          rw [apply_node]
-          simp only [List.map_cons, List.map_nil, ground_apply θ a ha]
-          exact .isAtom hi
-        · simp at h
-      · obtain ⟨sp, rfl⟩ := shape
-        exact cons θ _ (by rw [apply_node]; exact .cut) (go h)
-      · rename_i a
-        obtain ⟨sp, rfl⟩ := shape
-        split at h
-        · simp at h
-        · split at h
-          · simp at h
-          · split at h
-            · simp at h
-            · exact cons θ _ (by rw [apply_node]; exact .naf) (go h)
-      · split at h
-        · simp at h
-        · have leave : ∀ r : Result, (r.leave (depth + 1)).answers = r.answers := by
-            intro r; unfold Result.leave; split <;> rfl
-          rw [leave] at h
-          refine collect_good limit _ _ (Good P ((barrier, g) :: rest)) P {} (by simp) ?_ θ h
-          intro c hc θ hθ
-          split at hθ
-          · obtain ⟨he, G⟩ := unifyThen _ g _ _ θ hθ
-            refine cons θ _ ?_ fun x hx => G x (List.mem_append_right _ hx)
-            -- 節の変数の番号をずらしてから `θ` を適用する置き換え
-            have key : ∀ t : Term,
-                (Subst.apply θ (rename next (inputPos g) t)).strip =
-                  (t.sub (fun n => Subst.apply θ (.var (next + n)))).strip := by
+def Sat (P : Program) (θ : Nat → Term) : Item → Prop
+  | .goal _ t => Derives P (t.sub θ)
+  | .cutTo _ => True
+  | .fail => False
+  | .collect _ => False
+
+/-- `items` がすべて成り立つ置き換えでは、`q` が導ける。 -/
+def Cont (P : Program) (items : List Item) (q : Term) : Prop :=
+  ∀ θ, (∀ i ∈ items, Sat P θ i) → Derives P (q.sub θ)
+
+def AltOk (P : Program) (q : Term) : Alt → Prop
+  | .resume items => Cont P items q
+  | .clauses g cs rest => (∀ c ∈ cs, c ∈ P) ∧
+      ∀ θ, Derives P (g.sub θ) → (∀ i ∈ rest, Sat P θ i) → Derives P (q.sub θ)
+  | .collected _ _ rest => Cont P rest q
+
+def EventOk (P : Program) : Event → Prop
+  | .answer q _ false => Derives P q
+  | _ => True
+
+structure Inv (P : Program) (m : Machine) : Prop where
+  db : m.updated = false → ∀ c ∈ m.db, c ∈ P
+  items : m.updated = false → Cont P m.items m.query
+  stack : m.updated = false → ∀ cp ∈ m.stack, AltOk P cp.query cp.alt
+  events : ∀ e ∈ m.events, EventOk P e
+
+def StepOk (P : Program) : Step → Prop
+  | .more m => Inv P m
+  | .done m _ => Inv P m
+
+theorem sat_apply (P : Program) (σ : Subst) (θ : Nat → Term) (i : Item) :
+    Sat P θ (i.map σ.apply) ↔ Sat P (fun n => (σ.apply (.var n)).sub θ) i := by
+  cases i with
+  | goal b t => simp only [Item.map, Sat, apply_eq_sub σ t, sub_sub]
+  | cutTo => rfl
+  | fail => rfl
+  | collect => rfl
+
+/-- 単一化して置き換えた状態の正しさ。 -/
+theorem cont_unify (P : Program) (fuel : Nat) (s t q : Term) (σ : Subst) (rest : List Item)
+    (hu : unifyList fuel [(s, t)] = .ok σ)
+    (h : ∀ θ : Nat → Term, (s.sub θ).strip = (t.sub θ).strip →
+      (∀ i ∈ rest, Sat P θ i) → Derives P (q.sub θ)) :
+    Cont P (rest.map (Item.map σ.apply)) (σ.apply q) := by
+  intro θ hs
+  have e : ∀ u, (σ.apply u).sub θ = u.sub (fun n => (σ.apply (.var n)).sub θ) := by
+    intro u; rw [apply_eq_sub σ u, sub_sub]
+  rw [e]
+  refine h _ ?_ fun i hi => (sat_apply P σ θ i).mp (hs _ (List.mem_map_of_mem hi))
+  have := unify_sound _ _ _ hu (s, t) (by simp)
+  simp only at this
+  rw [← e, ← e, strip_sub, this, ← strip_sub]
+
+theorem inv_updated (P : Program) (m : Machine) (hu : m.updated = true)
+    (he : ∀ e ∈ m.events, EventOk P e) : Inv P m := by
+  refine ⟨?_, ?_, ?_, he⟩ <;> intro h <;> rw [hu] at h <;> simp at h
+
+theorem tryClauses_inv (P : Program) (m : Machine) (g : Term) (rest : List Item)
+    (cs : List Clause) (hdb : m.updated = false → ∀ c ∈ m.db, c ∈ P)
+    (hcs : m.updated = false → ∀ c ∈ cs, c ∈ P)
+    (hg : m.updated = false → ∀ θ, Derives P (g.sub θ) → (∀ i ∈ rest, Sat P θ i) →
+      Derives P (m.query.sub θ))
+    (hst : m.updated = false → ∀ cp ∈ m.stack, AltOk P cp.query cp.alt)
+    (hev : ∀ e ∈ m.events, EventOk P e) :
+    Inv P (Machine.backtrack.tryClauses m g rest cs) := by
+  induction cs with
+  | nil =>
+    refine ⟨hdb, fun _ θ h => ?_, hst, hev⟩
+    exact (h .fail (by simp [Machine.backtrack.tryClauses])).elim
+  | cons c cs ih =>
+    have ih := ih fun h d hd => hcs h d (List.mem_cons_of_mem _ hd)
+    unfold Machine.backtrack.tryClauses
+    split
+    · simp only
+      split
+      · rename_i σ hu
+        cases hupd : m.updated with
+        | true => exact inv_updated P _ rfl hev
+        | false =>
+          refine ⟨fun _ => hdb hupd, fun _ => ?_, fun _ => ?_, hev⟩
+          · refine cont_unify P _ _ _ _ _ _ hu fun θ he hs => ?_
+            have key : ∀ t : Term, ((rename m.next (inputPos g) t).sub θ).strip =
+                (t.sub (fun n => θ (m.next + n))).strip := by
               intro t
-              rw [strip_apply θ (t := t.sub fun n => .var (next + n)) (strip_rename _ _ t),
-                apply_eq_sub, sub_sub]
+              rw [strip_sub, strip_rename, ← strip_sub, sub_sub]
               simp only [sub]
-            have body : ∀ b ∈ c.body,
-                Derives P (b.sub fun n => Subst.apply θ (.var (next + n))) :=
-              fun b hb => .congr (key b)
-                (G (depth + 1, rename next (inputPos g) b)
-                  (List.mem_append_left _ (List.mem_map.mpr ⟨b, hb, rfl⟩)))
-            exact .congr ((he.trans (key c.head)).symm) (.clause _ hc body)
-          · simp at hθ
+            have hc : c ∈ P := hcs hupd c (by simp)
+            have body : ∀ b ∈ c.body, Derives P (b.sub fun n => θ (m.next + n)) := by
+              intro b hb
+              have := hs (.goal m.height (rename m.next (inputPos g) b))
+                (List.mem_append_left _ (List.mem_map.mpr ⟨b, hb, rfl⟩))
+              exact .congr (key b) this
+            have head : Derives P (g.sub θ) :=
+              .congr ((he.trans (key c.head)).symm) (.clause _ hc body)
+            exact hg hupd θ head fun i hi => hs i (List.mem_append_right _ hi)
+          · intro cp hcp
+            simp only at hcp
+            split at hcp
+            · rcases List.mem_cons.mp hcp with rfl | hcp
+              · exact ⟨fun d hd => hcs hupd d (List.mem_cons_of_mem _ hd), hg hupd⟩
+              · exact hst hupd cp hcp
+            · exact hst hupd cp hcp
+      · exact ih
+    · exact ih
+
+theorem backtrack_ok (P : Program) (m : Machine) (hdb : m.updated = false → ∀ c ∈ m.db, c ∈ P)
+    (hst : m.updated = false → ∀ cp ∈ m.stack, AltOk P cp.query cp.alt)
+    (hev : ∀ e ∈ m.events, EventOk P e) (hit : m.updated = false → Cont P m.items m.query) :
+    StepOk P m.backtrack := by
+  unfold Machine.backtrack
+  split
+  · exact ⟨hdb, hit, hst, hev⟩
+  · rename_i cp stack hs
+    have hcp : m.updated = false → AltOk P cp.query cp.alt :=
+      fun h => hst h cp (by rw [hs]; simp)
+    have hrest : m.updated = false → ∀ c ∈ stack, AltOk P c.query c.alt :=
+      fun h c hc => hst h c (by rw [hs]; exact List.mem_cons_of_mem _ hc)
+    simp only
+    split
+    · rename_i items ha
+      exact ⟨hdb, fun h => by have := hcp h; rw [ha] at this; exact this, hrest, hev⟩
+    · rename_i g cs rest ha
+      refine tryClauses_inv P _ g rest cs hdb (fun h => ?_) (fun h => ?_) hrest hev
+      · have := hcp h; rw [ha] at this; exact this.1
+      · have := hcp h; rw [ha] at this; exact this.2
+    · rename_i barrier l rest ha
+      refine ⟨hdb, fun h θ hs' => ?_, hrest, hev⟩
+      have := hcp h; rw [ha] at this
+      exact this θ fun i hi => hs' i (List.mem_cons_of_mem _ hi)
+
+/-- 選択点とデータベースと出力が同じで、残りの仕事が正しい状態。 -/
+theorem keep {P m} (inv : Inv P m) (items : List Item)
+    (h : m.updated = false → Cont P items m.query) : Inv P { m with items } :=
+  ⟨inv.db, h, inv.stack, inv.events⟩
+
+theorem cutTo_inv {P m} (inv : Inv P m) (n : Nat) (items : List Item)
+    (h : m.updated = false → Cont P items m.query) : Inv P { m.cutTo n with items } := by
+  unfold Machine.cutTo
+  split
+  · exact ⟨inv.db, h, fun u cp hcp => inv.stack u cp (List.mem_of_mem_drop hcp), inv.events⟩
+  · exact keep inv items h
+
+theorem push_inv {P m} (inv : Inv P m) (alt : Alt) (items : List Item)
+    (ha : m.updated = false → AltOk P m.query alt)
+    (h : m.updated = false → Cont P items m.query) : Inv P { m.push alt with items } := by
+  refine ⟨inv.db, h, fun u cp hcp => ?_, inv.events⟩
+  rcases List.mem_cons.mp hcp with rfl | hcp
+  · exact ha u
+  · exact inv.stack u cp hcp
+
+theorem unifyThen_ok {P m} (inv : Inv P m) (s t : Term) (rest : List Item)
+    (h : m.updated = false → ∀ θ : Nat → Term, (s.sub θ).strip = (t.sub θ).strip →
+      (∀ i ∈ rest, Sat P θ i) → Derives P (m.query.sub θ)) :
+    StepOk P (m.unifyThen s t rest) := by
+  unfold Machine.unifyThen
+  split
+  · rename_i σ hu
+    cases hupd : m.updated with
+    | true => exact inv_updated P _ rfl inv.events
+    | false =>
+      exact ⟨fun _ => inv.db hupd, fun _ => cont_unify P _ _ _ _ _ _ hu (h hupd),
+        fun _ => inv.stack hupd, inv.events⟩
+  · exact backtrack_ok P m inv.db inv.stack inv.events inv.items
+  · exact inv
+
+theorem step_ok (P : Program) (limit : Nat) (m : Machine) (inv : Inv P m) :
+    StepOk P (step limit m) := by
+  unfold step
+  split
+  · -- 答え
+    rename_i hi
+    have ev : ∀ e ∈ Event.answer m.query m.vals m.updated :: m.events, EventOk P e := by
+      intro e he
+      rcases List.mem_cons.mp he with rfl | he
+      · cases hupd : m.updated with
+        | true => exact True.intro
+        | false =>
+          have := inv.items hupd .var (by rw [hi]; simp)
+          rwa [sub_var] at this
+      · exact inv.events e he
+    simp only
+    split
+    · exact ⟨inv.db, inv.items, inv.stack, ev⟩
+    · exact backtrack_ok P _ inv.db inv.stack ev inv.items
+  · exact backtrack_ok P m inv.db inv.stack inv.events inv.items
+  · rename_i h rest hi
+    refine cutTo_inv inv h rest fun u θ hs => inv.items u θ ?_
+    rw [hi]
+    intro i hm
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact True.intro
+    · exact hs i hm
+  · exact backtrack_ok P _ inv.db inv.stack inv.events inv.items
+  · rename_i barrier g rest hi
+    -- 先頭のゴールが導けるなら、残りだけで足りる
+    have old : m.updated = false → ∀ θ : Nat → Term, Derives P (g.sub θ) →
+        (∀ i ∈ rest, Sat P θ i) → Derives P (m.query.sub θ) := by
+      intro u θ hg hr
+      refine inv.items u θ ?_
+      rw [hi]
+      intro i hm
+      rcases List.mem_cons.mp hm with rfl | hm
+      · exact hg
+      · exact hr i hm
+    have go : (m.updated = false → ∀ θ : Nat → Term, Derives P (g.sub θ)) →
+        StepOk P (.more { m with items := rest }) :=
+      fun d => keep inv rest fun u θ hr => old u θ (d u θ) hr
+    have back : StepOk P m.backtrack := backtrack_ok P m inv.db inv.stack inv.events inv.items
+    have shape := classify_shape g
+    have extra : isExtra g = true → m.updated = false → ∀ θ : Nat → Term, Derives P (g.sub θ) :=
+      fun h _ θ => .extra (isExtra_sub θ g h)
+    simp only
+    split <;> rename_i e <;> rw [e] at shape <;> simp only [Shape] at shape
+    · obtain ⟨sp, rfl⟩ := shape
+      exact go fun _ θ => by simp only [Term.sub, List.map_nil]; exact .truth
+    · exact back
+    · rename_i a b
+      obtain ⟨sp, rfl⟩ := shape
+      refine keep inv _ fun u θ hs => old u θ ?_ fun i hm => hs i (by simp [hm])
+      simp only [Term.sub, List.map_cons, List.map_nil]
+      exact .conj (hs (.goal barrier a) (by simp)) (hs (.goal barrier b) (by simp))
+    · rename_i a b
+      obtain ⟨sp, rfl⟩ := shape
+      refine push_inv inv _ _ (fun u θ hs => ?_) fun u θ hs => ?_
+      · refine old u θ ?_ fun i hm => hs i (by simp [hm])
+        simp only [Term.sub, List.map_cons, List.map_nil]
+        exact .inr (hs (.goal barrier b) (by simp))
+      · refine old u θ ?_ fun i hm => hs i (by simp [hm])
+        simp only [Term.sub, List.map_cons, List.map_nil]
+        exact .inl (hs (.goal barrier a) (by simp))
+    · rename_i a b
+      obtain ⟨sp, rfl⟩ := shape
+      refine unifyThen_ok inv a b rest fun u θ he hr => old u θ ?_ hr
+      simp only [Term.sub, List.map_cons, List.map_nil]
+      exact .eq he
+    · rename_i a b
+      obtain ⟨sp, rfl⟩ := shape
+      split
+      · rename_i hg
+        simp only [Bool.and_eq_true] at hg
+        split
+        · exact back
+        · rename_i hs
+          refine go fun _ θ => ?_
+          simp only [Term.sub, List.map_cons, List.map_nil, ground_sub θ a hg.1, ground_sub θ b hg.2]
+          exact .neq hg.1 hg.2 fun c => hs (same_strip a b c)
+      · exact inv
+    · rename_i a ex
+      obtain ⟨sp, rfl⟩ := shape
+      split
+      · rename_i n hn
+        refine unifyThen_ok inv a (int n) rest fun u θ he hr => old u θ ?_ hr
+        simp only [Term.sub, List.map_cons, List.map_nil, ground_sub θ ex (eval_sub_ground ex n hn)]
+        rw [ground_sub θ (int n) (by simp [int, ground])] at he
+        exact .is hn he
+      · exact inv
+    · rename_i f a b
+      obtain ⟨sp, mm, hm, rfl⟩ := shape
+      split
+      · rename_i x y hx hy
+        split
+        · rename_i hf
+          refine go fun _ θ => ?_
+          simp only [Term.sub, List.map_cons, List.map_nil,
+            ground_sub θ a (eval_sub_ground a x hx), ground_sub θ b (eval_sub_ground b y hy)]
+          exact .cmp hm hx hy hf
+        · exact back
+      · exact inv
+    · rename_i a
+      obtain ⟨sp, rfl⟩ := shape
+      split
+      · rename_i hi'
+        obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp hi'
+        have ha : a.ground = true := by
+          unfold toInt? at hn
+          split at hn
+          · simp [ground]
+          · simp at hn
+        refine go fun _ θ => ?_
+        simp only [Term.sub, List.map_cons, List.map_nil, ground_sub θ a ha]
+        exact .isInt hn
+      · exact back
+    · rename_i a
+      obtain ⟨sp, rfl⟩ := shape
+      split
+      · rename_i hi'
+        have ha : a.ground = true := by
+          unfold isAtom at hi'
+          split at hi'
+          · simp [ground]
+          · simp at hi'
+        refine go fun _ θ => ?_
+        simp only [Term.sub, List.map_cons, List.map_nil, ground_sub θ a ha]
+        exact .isAtom hi'
+      · exact back
+    · obtain ⟨sp, rfl⟩ := shape
+      refine cutTo_inv inv barrier rest fun u θ hr => old u θ ?_ hr
+      simp only [Term.sub, List.map_nil]
+      exact .cut
+    · rename_i a
+      obtain ⟨sp, rfl⟩ := shape
+      refine push_inv inv _ _ (fun u θ hr => old u θ ?_ hr) fun u θ hs => ?_
+      · simp only [Term.sub, List.map_cons, List.map_nil]; exact .naf
+      · exact (hs .fail (by simp)).elim
+    · rename_i c t el
+      obtain ⟨sp, rfl⟩ := shape
+      refine push_inv inv _ _ (fun u θ hs => ?_) fun u θ hs => ?_
+      · refine old u θ ?_ fun i hm => hs i (by simp [hm])
+        simp only [Term.sub, List.map_cons, List.map_nil]
+        exact .iteElse (hs (.goal barrier el) (by simp))
+      · refine old u θ ?_ fun i hm => hs i (by simp [hm])
+        simp only [Term.sub, List.map_cons, List.map_nil]
+        exact .iteThen (hs (.goal (m.height + 1) c) (by simp)) (hs (.goal barrier t) (by simp))
+    · rename_i a b
+      obtain ⟨sp, rfl⟩ := shape
+      split
+      · rename_i hs
+        refine go fun _ θ => ?_
+        simp only [Term.sub, List.map_cons, List.map_nil]
+        exact .same (by rw [strip_sub, strip_sub, same_sound a b hs])
+      · exact back
+    · split
+      · exact back
+      · exact go (extra shape)
+    · split
+      · exact go (extra shape)
+      · exact back
+    · split
+      · exact back
+      · exact go (extra shape)
+    · -- findall
+      refine ⟨inv.db, fun u θ hs => ?_, fun u cp hcp => ?_, inv.events⟩
+      · exact (hs (.collect _) (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl))).elim
+      · rcases List.mem_cons.mp hcp with rfl | hcp
+        · exact fun θ hr => old u θ (extra shape u θ) hr
+        · exact inv.stack u cp hcp
+    · exact ⟨inv.db, fun u θ hr => old u θ (extra shape u θ) hr, inv.stack,
+        fun ev hev => by
+          rcases List.mem_cons.mp hev with rfl | hev
+          · exact True.intro
+          · exact inv.events ev hev⟩
+    · exact ⟨inv.db, fun u θ hr => old u θ (extra shape u θ) hr, inv.stack,
+        fun ev hev => by
+          rcases List.mem_cons.mp hev with rfl | hev
+          · exact True.intro
+          · exact inv.events ev hev⟩
+    · split
+      · exact unifyThen_ok inv _ _ rest fun u θ _ hr => old u θ (extra shape u θ) hr
+      · split
+        · exact unifyThen_ok inv _ _ rest fun u θ _ hr => old u θ (extra shape u θ) hr
+        · exact inv
+    · split
+      · exact unifyThen_ok inv _ _ rest fun u θ _ hr => old u θ (extra shape u θ) hr
+      · exact inv
+    · -- 呼び出し
+      split
+      · exact inv
+      · rename_i sp f more
+        split
+        · refine keep inv _ fun u θ hs => old u θ (.extra ?_) fun i hm => hs i (by simp [hm])
+          simp [Term.sub, isExtra]
+        · exact inv
+      · split
+        · exact inv_updated P _ rfl inv.events
+        · exact inv
+      · split
+        · exact inv_updated P _ rfl inv.events
+        · exact inv
+      · split
+        · exact back
+        · unfold Machine.unifyThen
+          split
+          · exact inv_updated P _ rfl inv.events
+          · exact backtrack_ok P _ (fun u => by simp at u) (fun u => by simp at u) inv.events
+              (fun u => by simp at u)
+          · exact inv_updated P _ rfl inv.events
+      · split
+        · exact inv
+        · have ev : ∀ ev ∈ (if m.tracing then { m with events := .trace m.height g :: m.events }
+              else m).events, EventOk P ev := by
+            intro ev hev
+            split at hev
+            · rcases List.mem_cons.mp hev with rfl | hev
+              · exact True.intro
+              · exact inv.events ev hev
+            · exact inv.events ev hev
+          have same : ∀ m' : Machine, m' = (if m.tracing then
+              { m with events := .trace m.height g :: m.events } else m) →
+              m'.db = m.db ∧ m'.query = m.query ∧ m'.stack = m.stack ∧ m'.updated = m.updated := by
+            intro m' h; subst h; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+          obtain ⟨hd, hq, hs, hu⟩ := same _ rfl
+          show Inv P _
+          rw [hd]
+          refine tryClauses_inv P _ g rest m.db (fun u => ?_) (fun u => ?_) (fun u => ?_)
+            (fun u => ?_) ev
+          · rw [hd]; exact inv.db (hu ▸ u)
+          · exact inv.db (hu ▸ u)
+          · rw [hq]; exact old (hu ▸ u)
+          · rw [hs]; exact inv.stack (hu ▸ u)
+
+theorem runSteps_ok (P : Program) (limit : Nat) : ∀ fuel m, Inv P m →
+    ∀ e ∈ (runSteps limit fuel m).events, EventOk P e := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro m inv e he
+    exact inv.events e (by simpa [runSteps] using he)
+  | succ fuel ih =>
+    intro m inv e he
+    have ok := step_ok P limit m inv
+    unfold runSteps at he
+    split at he
+    · rename_i m' h
+      rw [h] at ok
+      exact ih m' ok e he
+    · rename_i m' err h
+      rw [h] at ok
+      exact ok.events e (by simpa using he)
+
+/-- データベースを書き換えずに出た答えは、節と組み込みから導ける。 -/
+theorem solve_sound (P : Program) (nvars : Nat) (goal : Term) (limit fuel : Nat) (tracing : Bool)
+    (q : Term) (vals : List Term)
+    (h : Event.answer q vals false ∈ (solve P nvars goal limit fuel tracing).events) :
+    Derives P q := by
+  have inv : Inv P (initial P nvars goal tracing) := by
+    refine ⟨fun _ c hc => hc, fun _ θ hs => ?_, fun _ cp hcp => ?_, fun e he => ?_⟩
+    · exact hs (.goal 0 goal) (by simp [initial])
+    · simp [initial] at hcp
+    · simp [initial] at he
+  exact runSteps_ok P limit fuel _ inv _ h
 
 end Prolog

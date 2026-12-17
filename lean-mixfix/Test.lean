@@ -158,6 +158,24 @@ def main : IO UInt32 := do
     if t.dump != "---(p, '_|_'(q, r), h)" then
       failures := failures + 1; IO.println s!"NG std: {t.dump}"
   | _ => failures := failures + 1; IO.println "NG std が読めません"
+  -- 無名の穴とリスト
+  for (src, want) in [("_", "_"), ("f[_, []]", "f(_, [])"), ("[a]", "'[_|_]'(a, [])"),
+      ("[a, b | T]", "'[_|_]'(a, '[_|_]'(b, T))"), ("[[a] | []]", "'[_|_]'('[_|_]'(a, []), [])"),
+      ("[ x + y , z ]", "'[_|_]'('_+_'(x, y), '[_|_]'(z, []))")] do
+    count := count + 1
+    let got := match parse table src with
+      | .ok t => (match print table t.erase with
+          | .ok s => (match parse table s with
+              | .ok u => if u.erase == t.erase then t.dump else s!"往復しない: {s}"
+              | .error e => s!"{s}: {e}")
+          | .error m => m)
+      | .error e => toString e
+    if got != want then
+      failures := failures + 1; IO.println s!"NG {src}: {got}"
+  for src in ["[a,]", "[a |]", "[a", "a_b", "_x"] do
+    count := count + 1
+    if (parse table src).isOk then
+      failures := failures + 1; IO.println s!"NG 読めてはいけない: {src}"
   -- 往復: 全演算子の 2 段の組み合わせ
   let trees := gen table 2
   let mut broken := 0
