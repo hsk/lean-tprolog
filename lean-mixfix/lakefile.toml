@@ -1,0 +1,38 @@
+name = "mixfix"
+defaultTargets = ["Mixfix", "mixfix"]
+testDriver = "test"
+
+[[lean_lib]]
+name = "Mixfix"
+
+[[lean_exe]]
+name = "mixfix"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"
+
+# 証明。`lake build Proofs` で確かめる（普段のビルドには含めない）
+[[lean_lib]]
+name = "Proofs"
+
+# 演算子の表を自動で作る往復テスト: `lake exe fuzz`
+[[lean_exe]]
+name = "fuzz"
+root = "Fuzz"
+
+# 標準の宣言の往復テスト: `lake exe stdtest`
+[[lean_exe]]
+name = "stdtest"
+root = "StdTest"
+
+# 速度の測定: `lake exe bench`
+[[lean_exe]]
+name = "bench"
+root = "Bench"
+
+# 仕様と実装の総当たり: `lake exe speccheck`
+[[lean_exe]]
+name = "speccheck"
+root = "SpecCheck"

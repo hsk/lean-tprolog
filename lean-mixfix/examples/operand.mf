@@ -1,0 +1,12 @@
+-- 演算子を宣言してから、それを使って書く
+#op 1 none _::=_
+#op 2 right _|_
+#op 40 right if_then_else_
+#op 50 none _=_
+#op 65 left _+_
+#op 70 left _*_
+#op 100 right -_
+
+reg ::= a | b | c
+operand ::= reg | pair | u8
+if x = 1 + 2 * 3 then f[x, - y] else g[]

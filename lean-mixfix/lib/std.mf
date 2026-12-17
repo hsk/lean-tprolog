@@ -1,0 +1,40 @@
+-- 標準の宣言。大体 Prolog で、変えた所はそのまま。`#use std` で読む。
+-- 優先順位は Lean と同じで、大きいほど強い。
+
+-- 規則
+#rule _:-_ _,_                 -- h :- p, q
+#rule _where_ _;_              -- c where p; q
+#name (E-_)                    -- (E-…) は規則の名前
+
+-- 制御。Prolog の `;`（または）は `|`
+#op 2 right _|_
+#op 3 right _,_
+#op 25 right _->_
+#op 40 right \+_
+
+-- 比較
+#op 50 none _=_
+#op 50 none _!=_
+#op 50 none _==_
+#op 50 none _\==_
+#op 50 none _is_
+#op 50 none _<_
+#op 50 none _>_
+#op 50 none _<=_
+#op 50 none _>=_
+#op 50 none _=:=_
+#op 50 none _=\=_
+
+-- 算術
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 70 left _/_
+#op 70 left _//_
+#op 70 left _%_
+#op 75 right _**_
+#op 75 right _^_
+#op 75 right -_
+
+-- 適用。横線より上は、改行か空白 3 つ以上で別の前提
+#op 1024 left __
