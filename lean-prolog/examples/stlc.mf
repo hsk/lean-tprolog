@@ -1,0 +1,32 @@
+-- 単純型付きラムダ計算の型検査。同じ規則が型推論にもなる
+#use prolog
+#op 5 none _⊢_:_
+#op 15 right _=>_              -- 関数の型
+#op 12 none fun_↦_
+
+lookup[X, bind[X, T, G], T] :- !
+lookup[X, bind[Y, S, G], T] :- lookup[X, G, T]
+
+integer[I]
+------------------------- T-Int
+G ⊢ I : int
+
+atom[X]   lookup[X, G, T]
+------------------------- T-Var
+G ⊢ X : T
+
+G ⊢ E1 : int   G ⊢ E2 : int
+------------------------- T-Plus
+G ⊢ E1 + E2 : int
+
+bind[X, S, G] ⊢ E : T
+------------------------- T-Abs
+G ⊢ (fun X ↦ E) : (S => T)
+
+G ⊢ E1 : (S => T)   G ⊢ E2 : S
+------------------------- T-App
+G ⊢ app[E1, E2] : T
+
+?- empty ⊢ app[(fun x ↦ x + 1), 41] : T
+?- empty ⊢ (fun f ↦ (fun x ↦ app[f, app[f, x]])) : T
+?- empty ⊢ app[1, 2] : T

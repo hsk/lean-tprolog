@@ -1,0 +1,22 @@
+name = "prolog"
+defaultTargets = ["Prolog", "lprolog"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[lean_lib]]
+name = "Prolog"
+
+# 証明。`lake build PrologProofs` で確かめる
+[[lean_lib]]
+name = "PrologProofs"
+
+[[lean_exe]]
+name = "lprolog"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

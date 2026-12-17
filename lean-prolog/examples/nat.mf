@@ -1,0 +1,14 @@
+-- 自然数。大文字で始まる名前は変数
+#use prolog
+
+add :: in, in, out
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+even[zero]
+even[succ[N]] :- odd[N]
+odd[succ[N]] :- even[N]
+
+?- add[succ[succ[zero]], succ[zero], R]
+?- even[succ[succ[zero]]]
+?- odd[zero]

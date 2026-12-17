@@ -1,0 +1,13 @@
+-- 後戻りとカット
+#use prolog
+
+member[X, cons[X, T]]
+member[X, cons[H, T]] :- member[X, T]
+
+max[X, Y, X] :- X >= Y, !
+max[X, Y, Y]
+
+?- member[X, cons[a, cons[b, cons[c, nil]]]]
+?- max[3, 5, M]
+?- max[7, 5, M]
+?- \+ member[d, cons[a, nil]]

@@ -1,0 +1,4 @@
+-- 論理型言語の宣言
+#use std
+#op 1 none ?-_                 -- 問い合わせ
+#op 1 none _::_                -- モードの宣言  add :: in, in, out
