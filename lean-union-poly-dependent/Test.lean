@@ -72,7 +72,7 @@ def cases : List (String × String × Option String) := [
   ("固定した変数は決められない", "theorem f[N : nat] shows plus[zero, N, zero]\nproof f[N] by plusZ", some "証明の項が合いません"),
   ("循環した証明", "theorem f[N : nat] shows plus[zero, zero, succ[zero]]\nproof f[N] by f[N]", some "停止することを確かめられません"),
   ("大きい値で呼ぶ", "theorem f[N : nat] shows plus[zero, zero, succ[zero]]\nproof f[zero] by f[succ[zero]]\nproof f[succ[M]] by f[M]", some "停止"),
-  ("まだない定理", "theorem f[N : nat] shows plus[N, zero, N]\nproof f[N] by g[N]\ntheorem g[N : nat] shows plus[N, zero, N]\nproof g[N] by f[N]", some "という名前の"),
+  ("まだない定理", "theorem f[N : nat] shows plus[N, zero, N]\nproof f[N] by g[N]\ntheorem g[N : nat] shows plus[N, zero, N]\nproof g[N] by f[N]", some "停止"),
   ("引数の型", plusZero ++ "proof plusZero[succ[M]] by plusS[plusZero[leaf]]", some "引数の型が合いません"),
   ("同じ変数を 2 回", "theorem f[M : nat, N : nat] shows plus[zero, M, M]\nproof f[X, X] by plusZ", some "2 回"),
   ("形にない変数", plusZero ++ "proof plusZero[succ[M]] by plusS[plusZero[K]]", some "形に出てこない変数"),
@@ -118,7 +118,20 @@ def cases : List (String × String × Option String) := [
   ("辞書式順序", "theorem a[M : nat, N : nat] shows plus[zero, zero, zero]\nproof a[zero, zero] by plusZ\nproof a[zero, succ[N]] by a[zero, N]\nproof a[succ[M], zero] by a[M, succ[zero]]\nproof a[succ[M], succ[N]] by obtain D from a[succ[M], N] in a[M, succ[succ[N]]]", none),
   ("順序がつかない", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], zero] by plusZ\nproof f[succ[M], succ[N]] by obtain D from f[M, succ[succ[N]]] in f[succ[succ[M]], N]", some "停止"),
   ("同じ値で入れ替える", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[M, N] by f[N, M]", some "停止"),
-  ("宣言が横線に混ざる", "even :: nat\n---------------- evenZ\neven[zero]", some "空行で区切ってください")]
+  ("宣言が横線に混ざる", "even :: nat\n---------------- evenZ\neven[zero]", some "空行で区切ってください"),
+  ("相互再帰", "even :: nat\nodd :: nat\n\n---------------- evenZ\neven[zero]\n\nodd[N]\n---------------- evenS\neven[succ[N]]\n\neven[N]\n---------------- oddS\nodd[succ[N]]\n\ntheorem pe[D : even[N]] shows even[succ[succ[N]]]\nproof pe[evenZ] by evenS[oddS[evenZ]]\nproof pe[evenS[E]] by evenS[po[E]]\n\ntheorem po[D : odd[N]] shows odd[succ[succ[N]]]\nproof po[oddS[E]] by oddS[pe[E]]", none),
+  ("相互の循環", "theorem f[N : nat] shows plus[zero, zero, succ[zero]]\nproof f[N] by g[N]\ntheorem g[N : nat] shows plus[zero, zero, succ[zero]]\nproof g[N] by f[N]", some "停止"),
+  ("和で小さくなる", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], N] by f[N, M]", none),
+  ("和が小さくならない", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], N] by f[succ[N], M]", some "停止"),
+  ("同じ引数を 2 回使うと和は使えない", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], zero] by plusZ\nproof f[succ[M], succ[N]] by f[succ[M], succ[M]]", some "停止"),
+  ("規則の引数の中の cases", "theorem f[N : nat] shows le[succ[N], succ[N]]\nproof f[N] by leS[(cases N with (zero => leZ | succ[M] => leS[(cases M with (zero => leZ | succ[K] => f[K]))]))]", none),
+  ("規則の引数の中の obtain", "theorem t[N : nat] shows exists R : nat in plus[N, zero, R]\nproof t[zero] by plusZ\nproof t[succ[M]] by plusS[(obtain D[R] from t[M] in D)]", none),
+  ("中の cases の名前の重なり", "theorem f[D : le[M, N]] shows le[succ[M], succ[N]]\nproof f[D] by leS[(cases D with (leZ => leZ | leS[D] => leS[D]))]", some "違う名前"),
+  ("logic の述語", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\ntheorem c[D : ge[M, N], E : ge[N, K]] shows ge[M, K]\nproof c[D, E] by geTr[D, E]", none),
+  ("logic の述語は実行できない", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n?- ge[succ[zero], zero]", some "実行できません"),
+  ("logic でも形は調べる", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[leaf, zero]", some "ならない形"),
+  ("logic を呼ぶ述語も logic", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\ntop :: nat\n\nge[N, zero]\n---------------- tp\ntop[N]", some "logic にします"),
+  ("logic と書かなければモードを調べる", "ge :: nat, nat\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n", some "入力の型が合いません")]
 
 def main : IO UInt32 := do
   let fs ← files

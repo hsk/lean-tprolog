@@ -87,16 +87,31 @@ proof plusZero[succ[M]] by plusS[plusZero[M]]
 
 ### 停止性
 
-自分を呼ぶ所ごとに、引数の位置（値の引数、続いて仮定）が、
-「小さい（中身を取り出したもの）」「同じ」「分からない」のどれかを記録する。
-全部の呼び出しが小さくなる**辞書式順序**があれば、止まる。
+呼び合う定理は 1 組にまとめて検査する。組の中の定理を呼ぶ所ごとに、
+呼ぶ先の引数と自分の引数の関係（小さい、同じ、分からない）を表にする。
+
+定理ごとに「大きさの測り方」と順位を選んで、どの呼び出しも
+（1 段目の和、2 段目の和、…、順位）の**辞書式順序**で小さくなれば、止まる。
 
 ```
 proof a[succ[M], zero] by a[M, succ[zero]]          -- 1 番目が小さい
 proof a[zero, succ[N]] by a[zero, N]                -- 1 番目は同じで、2 番目が小さい
+proof swapSum[succ[M], N] by swapSum[N, M]          -- 和 M + N が小さい
+proof top[N] by bot[N]                              -- 大きさは同じで、bot の順位が下
 ```
 
-順番を選ぶ所は信じなくてよい。核は、選ばれた順番で全部が小さくなるかだけを見る（`lexDec`）。
+和が小さいことは、呼ぶ先の引数を、自分の別々の引数に 1 つずつ対応させて確かめる（`matchSum`）。
+測り方を探す `Dep/Measure.lean` は信じなくてよい。核は、選ばれた測り方で全部が小さくなるかだけを見る（`Order.ok`）。
+
+### 中に書いた `cases` と `obtain`
+
+`leS[(cases N with (p => e))]` は、節を木に直す時に `cases N with (p => leS[e])` に直す。核は変わらない。
+
+### 論理としてだけ使う述語
+
+規則の型検査はモードの検査も兼ねるので、`le[M, N]  le[N, K]` から `le[M, K]` のように、
+中間の `N` が決まらない規則は落ちる。`logic le` と書くと、引数の形だけを調べる。
+定理は規則を論理として読むので困らないが、実行はできないので、`?-` では使えない。
 
 ## 4. 仮定のある定理
 
@@ -187,7 +202,7 @@ inductive Proves (P : Program) : Term → Prop where
 
 信じる必要があるのは、この仕様と `Holds`（定理の意味）だけで、検査器は信じなくてよい。
 証明するのは木の検査（`Dep/Check.lean`）だけで、節を木に直す所は定理に出てこない。
-形は、木についての帰納法が 1 本（`checkBody_ok`）。それを、引数の大きさの辞書式順序の帰納法（`thm_holds`）で包む。
+形は、木についての帰納法が 1 本（`checkBody_ok`）。それを、引数の大きさの辞書式順序の帰納法（`block_holds`）で、定理の組ごとに包む。
 値の大きさは項の大きさ、仮定の大きさは導出の高さ `ProvesN`。
 「この場合は起こらない」が正しいことには、単一化の完全性（[DepProofs/Unify.lean](../DepProofs/Unify.lean)）を使う。
 
@@ -196,7 +211,7 @@ inductive Proves (P : Program) : Term → Prop where
 ## 読む順番のおすすめ
 
 1. [examples/nat.mf](../examples/nat.mf)
-2. `Dep/Check.lean` の `Pf`、`Body`、`collect`、`checkBody`、`lexDec`
+2. `Dep/Check.lean` の `Pf`、`Body`、`collect`、`checkBody`、`checkBlock`
 3. [examples/arith.mf](../examples/arith.mf) と `St.splitRule`、`St.splitData`
 4. `DepProofs/Sound.lean` の `Proves`、`Holds`、`errors_sound`
 5. 興味があれば `Dep/Compile.lean`（節を木に直す）

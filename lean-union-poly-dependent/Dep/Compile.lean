@@ -150,6 +150,39 @@ def hintNames (c : Nat) (l : Label) (k : Nat) (rows : List Row) : List String :=
     | _ => none
   found.getD (List.replicate k "_")
 
+/-! ## 中に書いた `cases` と `obtain` を外へ出す -/
+
+/-- 証明の項の引数の中にある `cases` か `obtain` と、その周り。 -/
+partial def findInner : Tree → Option (Tree × (Tree → Tree))
+  | .node a (.sym h) args =>
+    (List.range args.length).findSome? fun i => do
+      let x ← args[i]?
+      let plug (y : Tree) : Tree := .node a (.sym h) (args.set i y)
+      match x with
+      | .node _ (.mix "cases_with_") _ | .node _ (.mix "obtain_from_in_") _ => some (x, plug)
+      | _ =>
+        let (inner, around) ← findInner x
+        some (inner, fun y => plug (around y))
+  | _ => none
+
+/-- `f[cases D with (p => e)]` は `cases D with (p => f[e])` と同じ。 -/
+partial def hoist (label : String) (scope : Scope) (inner : Tree) (around : Tree → Tree) :
+    CompileM Tree := do
+  match inner with
+  | .node a (.mix "cases_with_") [x, alts] =>
+    let rec go : Tree → CompileM Tree
+      | .node b (.mix "_|_") [l, r] => return .node b (.mix "_|_") [← go l, ← go r]
+      | .node b (.mix "_=>_") [p, e] => do
+        for n in (Prolog.toTerm [] p).2 do
+          if (scope.lookup n).isSome then
+            fail label s!"中に書いた cases の名前 '{n}' は、他と違う名前にします"
+        return .node b (.mix "_=>_") [p, around e]
+      | _ => fail label "中に書く cases は、'形 => 証明' と書きます"
+    return .node a (.mix "cases_with_") [x, ← go alts]
+  | .node a (.mix "obtain_from_in_") [d, call, rest] =>
+    return .node a (.mix "obtain_from_in_") [d, call, around rest]
+  | _ => fail label "'cases' と 'obtain' の形が違います"
+
 mutual
 /-- `cols` を `rows` の形で分ける。返すのは、木と、使った行の番号。`holes` は列の表示用の番号。 -/
 partial def compile (ctx : Ctx) (st : St) (scope : Scope) (cols : List Col) (holes : List Nat)
@@ -277,7 +310,9 @@ partial def emit (ctx : Ctx) (st : St) (scope : Scope) (label : String) :
   | .node _ (.mix "cases_with_") _ => fail label "'cases 名前 with (形 => 証明 | ...)' と書きます"
   | .node _ (.mix "obtain_from_in_") _ =>
     fail label "'obtain D[R] from 定理[...] in ...' の形で書きます"
-  | t => do return (.done label (← pfOf ctx label scope t), ())
+  | t => do
+    let some (inner, around) := findInner t | return (.done label (← pfOf ctx label scope t), ())
+    emit ctx st scope label (← hoist label scope inner around)
 end
 
 /-- 定理の節から、証明の木を作る。`clauses` は、引数の形の列と右側。 -/

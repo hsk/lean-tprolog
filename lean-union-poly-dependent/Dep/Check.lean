@@ -267,9 +267,11 @@ def Branches.ctors : Branches → List (Label × Nat)
 
 /-! ## 3. 停止性
 
-自分を呼ぶ所ごとに、引数の位置（値と仮定）それぞれが
-「小さくなる（`some true`）」「同じ（`some false`）」「分からない（`none`）」を記録する。
-位置の順番があって、どの呼び出しも辞書式順序で小さくなればよい。 -/
+呼び合う定理の組の中で呼ぶ所ごとに、呼ぶ先の引数と自分の引数の大きさの関係を記録する。
+関係は「小さくなる（`some true`）」「同じ（`some false`）」「分からない（`none`）」。
+
+定理ごとに大きさの測り方（`Measure`）と順位を選んで、どの呼び出しも
+「（1 段目の和、2 段目の和、…、順位）」の辞書式順序で小さくなればよい。 -/
 
 abbrev Vec := List (Option Bool)
 
@@ -278,24 +280,67 @@ def properSub (a : Term) : Term → Bool
   | .var _ => false
   | .node _ _ as => as.attach.any fun ⟨c, _⟩ => a.same c || properSub a c
 
-def vecOf (t : Thm) (st : St) (args : List Term) (subs : List Pf) : Vec :=
-  (List.range t.types.length).map (fun k =>
-    match args[k]? with
-    | some a =>
-      let p := st.σ.apply (.var k)
-      if a.same p then some false else if properSub a p then some true else none
-    | none => none) ++
-  (List.range t.hyps.length).map (fun j =>
-    match subs[j]? with
+/-- 引数の位置の数（値の引数、続いて仮定）。 -/
+def Thm.width (t : Thm) : Nat := t.types.length + t.hyps.length
+
+/-- 定理 `u` を呼ぶ時の `b` 番目の引数と、自分（`t`）の `a` 番目の引数の関係。 -/
+def rel (t : Thm) (st : St) (u : Thm) (args : List Term) (subs : List Pf) (b a : Nat) :
+    Option Bool :=
+  if b < u.types.length then
+    if a < t.types.length then
+      match args[b]? with
+      | some x =>
+        let p := st.σ.apply (.var a)
+        if x.same p then some false else if properSub x p then some true else none
+      | none => none
+    else none
+  else
+    match subs[b - u.types.length]? with
     | some (.hyp i) =>
       match st.H[i]? with
-      | some (_, some (k, strict)) => if k = t.types.length + j then some strict else none
+      | some (_, some (k, strict)) => if k = a then some strict else none
       | _ => none
-    | _ => none)
+    | _ => none
 
-/-- 自分を呼んでいる所の記録。 -/
-def vecs (t : Thm) (st : St) (cs : List (String × List Term × List Pf)) : List Vec :=
-  (cs.filter (·.1 == t.name)).map fun q => vecOf t st q.2.1 q.2.2
+/-- 組の中の定理を呼ぶ所。`rows[b][a]` は `rel` の表。 -/
+structure Rec where
+  callee : Nat
+  rows : List Vec
+  deriving Inhabited
+
+def records (block : List Thm) (t : Thm) (st : St)
+    (cs : List (String × List Term × List Pf)) : List Rec :=
+  cs.filterMap fun q =>
+    match block.findIdx? (·.name == q.1) with
+    | none => none
+    | some i =>
+      match block[i]? with
+      | none => none
+      | some u => some
+          { callee := i,
+            rows := (List.range u.width).map fun b =>
+              (List.range t.width).map fun a => rel t st u q.2.1 q.2.2 b a }
+
+/-- 大きさの測り方。段ごとに、足し合わせる引数の位置。 -/
+abbrev Measure := List (List Nat)
+
+/-- 呼ぶ先の位置 `bs` の和が、自分の位置 `as` の和以下か（`some true` なら、より小さい）。
+`bs` の引数を、`as` の別々の引数に対応させて確かめる。 -/
+def matchSum (row : Nat → Nat → Option Bool) : List Nat → List Nat → Option Bool
+  | [], _ => some false
+  | b :: bs, as =>
+    let rs := as.filterMap fun a =>
+      match row b a with
+      | none => none
+      | some s => (matchSum row bs (as.erase a)).map (s || ·)
+    if rs.contains true then some true else rs.head?
+
+def Rec.rel (r : Rec) (b a : Nat) : Option Bool := ((r.rows[b]?.getD [])[a]?).getD none
+
+/-- 1 つの呼び出しの、段ごとの関係と、順位の関係。 -/
+def recVec (width : Nat) (mine theirs : Measure) (myRank theirRank : Nat) (r : Rec) : Vec :=
+  (List.range width).map (fun l => matchSum r.rel (theirs[l]?.getD []) (mine[l]?.getD [])) ++
+    [if theirRank < myRank then some true else none]
 
 def lexDec : List Nat → Vec → Bool
   | [], _ => false
@@ -305,15 +350,18 @@ def lexDec : List Nat → Vec → Bool
     | some (some false) => lexDec ks v
     | _ => false
 
-/-- 順番を探す（信用しない。結果は `lexDec` で確かめる）。 -/
-def findOrder (width : Nat) : Nat → List Vec → List Nat
-  | 0, _ => []
-  | fuel + 1, vs =>
-    if vs.isEmpty then [] else
-    match (List.range width).find? fun k =>
-        vs.all (fun v => (v[k]?.getD none).isSome) && vs.any (fun v => v[k]? == some (some true)) with
-    | some k => k :: findOrder width fuel (vs.filter fun v => v[k]? != some (some true))
-    | none => []
+/-- 測り方と順位。 -/
+structure Order where
+  measures : List Measure
+  ranks : List Nat
+
+def Order.width (o : Order) : Nat := o.measures.foldl (fun w m => max w m.length) 0
+
+/-- 定理 `i` の呼び出し `r` で、大きさが小さくなる。 -/
+def Order.ok (o : Order) (i : Nat) (r : Rec) : Bool :=
+  lexDec (List.range (o.width + 1))
+    (recVec o.width (o.measures[i]?.getD []) (o.measures[r.callee]?.getD [])
+      (o.ranks[i]?.getD 0) (o.ranks[r.callee]?.getD 0) r)
 
 /-! ## まとめ -/
 
@@ -366,8 +414,8 @@ def checkLet (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ :
   return (G, u.exs.mapIdx (fun i p => (w + i, Poly.tsub s p.2)), n)
 
 /-- 木の葉: 証明の項が、この場合の判断を示している。「ある」値は単一化で決めて、型を確かめる。 -/
-def checkDone (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (st : St)
-    (label : String) (pf : Pf) : Except CheckError (List Vec) :=
+def checkDone (g : Grammar) (P : Program) (block thms : List Thm) (t : Thm) (st : St)
+    (label : String) (pf : Pf) : Except CheckError (List Rec) :=
   if st.H.all (fun h => noRigid h.1) &&
       t.goal.vars.all (fun j => t.exIdx.contains j || noRigid (st.σ.apply (.var j))) then
     let τ : Nat → Term := fun j =>
@@ -382,7 +430,7 @@ def checkDone (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (st : St)
         if t.exs.all (fun p =>
             match unrigid? (σ.apply (.var (st.n + p.1))) with
             | some u => Poly.has g st.Γ p.2 u
-            | none => false) then .ok (vecs t st (calls pf))
+            | none => false) then .ok (records block t st (calls pf))
         else .error { label, msg := "「ある」値が決まらないか、型が合いません" }
       | _ => .error { label, msg := "証明の項が合いません",
                       terms := some ((firstFail eqs).1, (firstFail eqs).2, st.names) }
@@ -412,19 +460,19 @@ def rulesCovered (P : Program) (st : St) (J : Term) (have_ : List Nat) : Option 
       | none => false
 
 mutual
-/-- 木を検査して、自分を呼んでいる所の記録を返す。 -/
-def checkBody (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) :
-    Body → St → Except CheckError (List Vec)
-  | .done label pf, st => checkDone g P thms t st label pf
+/-- 木を検査して、組の中の定理を呼んでいる所の記録を返す。 -/
+def checkBody (g : Grammar) (P : Program) (block thms : List Thm) (t : Thm) :
+    Body → St → Except CheckError (List Rec)
+  | .done label pf, st => checkDone g P block thms t st label pf
   | .obtain label call names rest, st =>
     match stepObtain g P thms t st call names with
     | .error e => .error { label, msg := e }
     | .ok st' =>
-      match checkBody g P thms t rest st' with
+      match checkBody g P block thms t rest st' with
       | .error e => .error e
       | .ok vs =>
         let call := call.subst st.σ
-        .ok (vecs t st ((call.name, call.args, call.subs) :: callsList call.subs) ++ vs)
+        .ok (records block t st ((call.name, call.args, call.subs) :: callsList call.subs) ++ vs)
   | .split label i bs, st =>
     match st.H[i]? with
     | none => .error { label, msg := "その番号の仮定はありません" }
@@ -433,7 +481,7 @@ def checkBody (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) :
         match rulesCovered P st J bs.rules with
         | some r =>
           .error { label, msg := s!"場合が足りません: 規則 {(P[r]?.map (·.name)).getD "?"}" }
-        | none => checkRules g P thms t i bs st
+        | none => checkRules g P block thms t i bs st
       else .error { label, msg := "この仮定は場合分けできません" }
   | .data label x bs, st =>
     match st.Γ.lookup x with
@@ -444,35 +492,35 @@ def checkBody (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) :
       | some S =>
         if st.bounded t && S.all (fun
             | .node l As => bs.ctors.any fun c => decide (c = (l, As.length))
-            | _ => false) then checkCtors g P thms t x bs st
+            | _ => false) then checkCtors g P block thms t x bs st
         else .error { label, msg := "この型の値は、場合分けできないか、場合が足りません" }
 
-def checkRules (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (i : Nat) :
-    Branches → St → Except CheckError (List Vec)
+def checkRules (g : Grammar) (P : Program) (block thms : List Thm) (t : Thm) (i : Nat) :
+    Branches → St → Except CheckError (List Rec)
   | .nil, _ => .ok []
   | .cons r _ _ names b rest, st =>
     match st.splitRule g P i r names with
     | .error e => .error { label := "", msg := e }
-    | .ok none => checkRules g P thms t i rest st
+    | .ok none => checkRules g P block thms t i rest st
     | .ok (some st') =>
-      match checkBody g P thms t b st' with
+      match checkBody g P block thms t b st' with
       | .error e => .error e
       | .ok vs =>
-        match checkRules g P thms t i rest st with
+        match checkRules g P block thms t i rest st with
         | .error e => .error e
         | .ok ws => .ok (vs ++ ws)
 
-def checkCtors (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (x : Nat) :
-    Branches → St → Except CheckError (List Vec)
+def checkCtors (g : Grammar) (P : Program) (block thms : List Thm) (t : Thm) (x : Nat) :
+    Branches → St → Except CheckError (List Rec)
   | .nil, _ => .ok []
   | .cons _ l k names b rest, st =>
     match st.splitData g x l k names with
     | .error e => .error { label := "", msg := e }
     | .ok st' =>
-      match checkBody g P thms t b st' with
+      match checkBody g P block thms t b st' with
       | .error e => .error e
       | .ok vs =>
-        match checkCtors g P thms t x rest st with
+        match checkCtors g P block thms t x rest st with
         | .error e => .error e
         | .ok ws => .ok (vs ++ ws)
 end
@@ -486,17 +534,33 @@ def checkStmt (g : Grammar) (earlier : List Thm) (t : Thm) : Except String Unit 
       t.hyps.all (fun h => h.vars.all (fun v => !t.exIdx.contains v)) do
     throw "「ある」変数が、値の引数や仮定の変数と重なっています"
 
-/-- 定理 1 つの検査。`earlier` は、前に確かめた定理。 -/
-def checkThm (g : Grammar) (P : Program) (earlier : List Thm) (t : Thm) :
-    Except CheckError Unit :=
-  match checkStmt g earlier t with
-  | .error e => .error { label := "", msg := e }
-  | .ok () =>
-    match checkBody g P (t :: earlier) t t.body (.init t) with
+/-- 組の定理の形と木を、順に検査する。 -/
+def checkBodies (g : Grammar) (P : Program) (block earlier : List Thm) :
+    List Thm → Except (String × CheckError) (List (List Rec))
+  | [] => .ok []
+  | t :: ts =>
+    match checkStmt g earlier t with
+    | .error e => .error (t.name, { label := "", msg := e })
+    | .ok () =>
+      match checkBody g P block (block ++ earlier) t t.body (.init t) with
+      | .error e => .error (t.name, e)
+      | .ok rs =>
+        match checkBodies g P block earlier ts with
+        | .error e => .error e
+        | .ok rss => .ok (rs :: rss)
+
+/-- 呼び合う定理の組 `block` の検査。`earlier` は、前に確かめた定理。
+`find` は測り方を探す（信用しない。結果は `Order.ok` で確かめる）。 -/
+def checkBlock (g : Grammar) (P : Program) (earlier block : List Thm)
+    (find : List (List Rec) → Order) : Except (String × CheckError) Unit :=
+  let names := ", ".intercalate (block.map (·.name))
+  if decide (block.map (·.name)).Nodup then
+    match checkBodies g P block earlier block with
     | .error e => .error e
-    | .ok vs =>
-      let order := findOrder (t.types.length + t.hyps.length) (vs.length + 1) vs
-      if vs.all (lexDec order) then .ok ()
-      else .error { label := "", msg := "停止することを確かめられません（自分を呼ぶ時に、値か仮定の導出が、辞書式順序で小さくなる必要があります）" }
+    | .ok rss =>
+      let o := find rss
+      if (rss.mapIdx fun i rs => rs.all (o.ok i)).all id then .ok ()
+      else .error (names, { label := "", msg := "停止することを確かめられません（組の中の定理を呼ぶ時に、引数の大きさ（和も可）が辞書式順序で小さくなる必要があります）" })
+  else .error (names, { label := "", msg := "同じ名前の定理があります" })
 
 end Dep

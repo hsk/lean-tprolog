@@ -1,0 +1,88 @@
+-- 相互再帰、和の測度、中に書いた cases と obtain、論理としてだけ使う述語
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+-- 呼び合う定理の元になる述語
+even :: nat
+odd :: nat
+
+---------------- evenZ
+even[zero]
+
+odd[N]
+---------------- evenS
+even[succ[N]]
+
+even[N]
+---------------- oddS
+odd[succ[N]]
+
+-- le は推移律を規則に持つので、実行できない。logic と書くと、モードを調べない
+le :: nat, nat
+logic le
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+le[M, N]   le[N, K]
+---------------- leTr
+le[M, K]
+
+-- 呼び合う定理（導出が小さくなる）
+theorem pe[D : even[N]] shows even[succ[succ[N]]]
+proof pe[evenZ] by evenS[oddS[evenZ]]
+proof pe[evenS[E]] by evenS[po[E]]
+
+theorem po[D : odd[N]] shows odd[succ[succ[N]]]
+proof po[oddS[E]] by oddS[pe[E]]
+
+-- 値の相互再帰
+theorem ra[N : nat] shows le[N, N]
+proof ra[zero] by leZ
+proof ra[succ[M]] by leS[rb[M]]
+
+theorem rb[N : nat] shows le[N, N]
+proof rb[zero] by leZ
+proof rb[succ[M]] by leS[ra[M]]
+
+-- 同じ値で呼ぶ片方向（順位で止まる）
+theorem top[N : nat] shows le[N, N]
+proof top[N] by bot[N]
+
+theorem bot[N : nat] shows le[N, N]
+proof bot[zero] by leZ
+proof bot[succ[M]] by leS[top[M]]
+
+-- 和で小さくなる（引数の入れ替え）
+theorem swapSum[M : nat, N : nat] shows plus[zero, zero, zero]
+proof swapSum[zero, N] by plusZ
+proof swapSum[succ[M], N] by swapSum[N, M]
+
+-- 規則の引数の中の cases と obtain
+theorem self[N : nat] shows le[N, N]
+proof self[N] by cases N with (zero => leZ | succ[M] => leS[self[M]])
+
+theorem inner[N : nat] shows le[succ[N], succ[N]]
+proof inner[N] by leS[(cases N with (zero => leZ | succ[M] => leS[self[M]]))]
+
+theorem total[N : nat] shows exists R : nat in plus[N, zero, R]
+proof total[zero] by plusZ
+proof total[succ[M]] by plusS[(obtain D[R] from total[M] in D)]
+
+-- 入力が決まらない規則を使う定理
+theorem chain[D : le[M, N], E : le[N, K]] shows le[M, K]
+proof chain[D, E] by leTr[D, E]

@@ -7,3 +7,4 @@
 #op 5 right obtain_from_in_    -- obtain D[R] from 定理[値] in 証明の項
 #op 6 none cases_with_          -- cases 名前 with (形 => 証明 | 形 => 証明)
 #op 4 none _=>_
+#op 1 none logic_                 -- logic 述語名: 論理としてだけ使う（実行しない）

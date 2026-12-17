@@ -45,14 +45,27 @@ proof leTotal[succ[M], succ[N]] by
   obtain D from leTotal[M, N] in cases D with (left[E] => left[leS[E]] | right[E] => right[leS[E]])
 ```
 
-停止性は、引数（値と仮定）の順番を選んだ辞書式順序で調べる。順番は検査器が自分で見つける。
+定理は呼び合ってよい（相互再帰）。停止性は、引数の大きさ（`M + N` のような和も）の辞書式順序で調べる。
+測り方は検査器が自分で見つけるので、書かなくてよい。
 
-仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
+規則の引数の中にも、括弧に入れれば `cases` と `obtain` を書ける。
+
+```
+proof inner[N] by leS[(cases N with (zero => leZ | succ[M] => leS[self[M]]))]
+```
+
+推移律のように入力が決まらない規則は、述語を `logic` と宣言して書く。定理には使えるが、実行はできない。
+
+```
+le :: nat, nat
+logic le
+```
+
+これらの例は [examples/mutual.mf](examples/mutual.mf)。仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
 
 ## まだないもの
 
-- 定理どうしの相互再帰
-- 自分で大きさ（測度）を指定する停止性。小さくなるのは、項や導出の中身を取り出した時だけ
-- `cases` は右側の一番外（`obtain` の後）だけで、規則の引数の中には書けない
-- 規則の型検査はモードの検査も兼ねるので、`le[M, K] :- le[M, N], le[N, K]` のように入力が決まらない規則は書けない（定理としては書ける）
+- 停止性で「小さい」と分かるのは、項や導出の中身を取り出した時だけ。引き算の結果のような値で再帰することはできない
+- 和の測度は、引数 3 つまでの和（引数が 4 つ以上の定理の、4 つ以上の和は探さない）
+- `logic` の述語の型検査は、引数の形だけ。同じ変数に合わない型が付いても見つけない
 - Isabelle 風の書き方との比較（計画の 4 段目）
