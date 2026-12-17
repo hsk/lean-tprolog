@@ -31,6 +31,29 @@ same[A, A]   same[B, B]
 ---------------- sameN
 same[node[A, B], node[A, B]]
 
+le :: nat, nat
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+"
+
+def pz : String := "theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero] by plusZ
+proof plusZero[succ[M]] by plusS[plusZero[M]]
+"
+
+def ps : String := "theorem plusSucc[D : plus[M, N, R]] shows plus[M, succ[N], succ[R]]
+proof plusSucc[plusZ] by plusZ
+proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
+"
+
+def trans : String := "theorem leTrans[D : le[M, N], E : le[N, K]] shows le[M, K]
+proof leTrans[leZ, E] by leZ
 "
 
 def plusZero : String := "theorem plusZero[N : nat] shows plus[N, zero, N]
@@ -54,6 +77,21 @@ def cases : List (String × String × Option String) := [
   ("同じ変数を 2 回", "theorem f[M : nat, N : nat] shows plus[zero, M, M]\nproof f[X, X] by plusZ", some "2 回"),
   ("形にない変数", plusZero ++ "proof plusZero[succ[M]] by plusS[plusZero[K]]", some "形に出てこない変数"),
   ("判断の変数", "theorem f[N : nat] shows plus[K, N, N]", some "形に出てこない変数"),
+  ("仮定のある定理", ps, none),
+  ("交換法則", pz ++ ps ++ "theorem comm[N : nat, D : plus[M, N, R]] shows plus[N, M, R]\nproof comm[N, plusZ] by plusZero[N]\nproof comm[N, plusS[E]] by plusSucc[comm[N, E]]", none),
+  ("推移律", trans ++ "proof leTrans[leS[D], leS[E]] by leS[leTrans[D, E]]", none),
+  ("起こらない形だけで足りる", "theorem f[D : le[succ[N], zero]] shows le[succ[zero], zero]", none),
+  ("仮定の場合が足りない", trans, some "場合が足りません: leTrans[leS, leS]"),
+  ("分けずに使う", "theorem f[D : le[M, N]] shows le[succ[M], succ[N]]\nproof f[D] by leS[D]", none),
+  ("起こらない場合を書く", "theorem f[D : le[succ[N], K]] shows le[zero, K]\nproof f[leZ] by leZ", some "起こりません"),
+  ("仮定をそのまま返して循環", "theorem f[D : le[M, N]] shows le[N, M]\nproof f[D] by f[D]", some "停止"),
+  ("中身でない仮定で呼ぶ", trans ++ "proof leTrans[leS[D], leS[E]] by leS[leTrans[E, D]]", some "停止"),
+  ("偽の仮定つき定理", "theorem f[D : le[M, N]] shows le[N, M]\nproof f[leZ] by leZ\nproof f[leS[E]] by leS[f[E]]", some "証明の項が合いません"),
+  ("仮定の取り違え", trans ++ "proof leTrans[leS[D], leS[E]] by leS[D]", some "証明の項が合いません"),
+  ("仮定の数", ps ++ "theorem g[D : plus[M, N, R]] shows plus[M, succ[N], succ[R]]\nproof g[D] by plusSucc", some "仮定は 1 個"),
+  ("前提の名前の数", "theorem f[D : le[M, N]] shows le[M, N]\nproof f[leS] by leS", some "前提は 1 個"),
+  ("値の引数は分けない", "theorem f[N : nat, D : le[N, N]] shows le[N, N]\nproof f[zero, D] by D", some "分けずに"),
+  ("仮定は後ろ", "theorem f[D : le[N, N], K : nat] shows le[N, N]", some "仮定より前"),
   ("宣言が横線に混ざる", "even :: nat\n---------------- evenZ\neven[zero]", some "空行で区切ってください")]
 
 def main : IO UInt32 := do

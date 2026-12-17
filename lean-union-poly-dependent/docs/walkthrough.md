@@ -69,11 +69,38 @@ proof plusZero[succ[M]] by plusS[plusZero[M]]
 
 自分を呼ぶ時の引数が、形の中の変数（`succ[M]` の `M`）なら、値は必ず小さくなる。
 
-## 4. 検査器が正しいことの証明
+## 4. 仮定のある定理
+
+交換法則は「`plus[M, N, R]` が導けるなら、`plus[N, M, R]` も導ける」という形。
+値ではなく、**導出を受け取って、導出を返す関数**になる。
+
+```
+theorem plusSucc[D : plus[M, N, R]] shows plus[M, succ[N], succ[R]]
+proof plusSucc[plusZ] by plusZ
+proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
+```
+
+`D` は `plus` のどちらかの規則でできているので、その 2 通りに分ける。
+`plusS[E]` の場合、`E` は前提 `plus[M', N, R']` の導出で、`D` より 1 段小さい。
+
+| 検査 | やること | コード |
+| --- | --- | --- |
+| 項の型 | 仮定と規則の結論を単一化して、値を決める。あとは同じ | `split`、`checkDeriv` |
+| 網羅性 | 仮定の結論が合う規則が、全部書いてあるか | `missingD` |
+| 停止性 | 自分を呼ぶ時は、1 番目の仮定の中身を 1 番目に渡す | `hypDecreases` |
+
+合わない規則の場合は起こらないので、書かなくてよい。
+例えば `leTrans[D : le[M, N], E : le[N, K]]` で `D` が `leS` の時、`N` は `succ[_]` なので、
+`E` が `leZ`（`le[zero, K]`）の場合はない。
+
+値の引数 `N` を書くのは、中で呼ぶ定理が値を受け取る時（`plusComm` が `plusZero[N]` を呼ぶ）。
+
+## 5. 検査器が正しいことの証明
 
 [DepProofs/Sound.lean](../DepProofs/Sound.lean) の `errors_sound`:
 
-> エラーがなければ、どの定理も、引数の型のどんな値についても、**規則だけで**導ける。
+> エラーがなければ、どの定理も、引数の型のどんな値についても、仮定が規則だけで導けるなら、
+> 判断も**規則だけで**導ける。
 
 「規則だけで導ける」は、次の 2 行の仕様 `Proves`。
 
@@ -86,10 +113,15 @@ inductive Proves (P : Program) : Term → Prop where
 （このほかに、ソース上の位置だけが違う判断を同じとする `congr` がある。）
 
 信じる必要があるのは、この仕様と `Holds`（定理の意味）だけで、検査器は信じなくてよい。
-証明は、3 つの検査に 1 つずつ対応する補題（`collect_ok`、`missing_sound`、`thm_holds` の帰納法）でできている。
+証明は、3 つの検査に 1 つずつ対応する補題（`collect_ok`、`missing_sound` と `missingD_sound`、
+`data_holds` と `deriv_holds` の帰納法）でできている。仮定のある定理は、導出の高さ `ProvesN` で帰納する。
+「この場合は起こらない」が正しいことには、単一化の完全性（[DepProofs/Unify.lean](../DepProofs/Unify.lean)）を使う。
+
+`Proves` は規則を論理として読んだもので、カット、否定、組み込みを含む規則は、導出に使えない。
 
 ## 読む順番のおすすめ
 
 1. [examples/nat.mf](../examples/nat.mf)
 2. `Dep/Check.lean` の `Pf`、`collect`、`missing`、`decreases`
-3. `DepProofs/Sound.lean` の `Proves`、`Holds`、`errors_sound`
+3. [examples/arith.mf](../examples/arith.mf) と `split`、`missingD`、`checkDeriv`
+4. `DepProofs/Sound.lean` の `Proves`、`Holds`、`errors_sound`

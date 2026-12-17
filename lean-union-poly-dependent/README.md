@@ -16,13 +16,22 @@ proof plusZero[zero] by plusZ
 proof plusZero[succ[M]] by plusS[plusZero[M]]
 ```
 
+仮定のある定理も書ける。交換法則と推移律は [examples/arith.mf](examples/arith.mf)。
+
+```
+theorem plusComm[N : nat, D : plus[M, N, R]] shows plus[N, M, R]
+proof plusComm[N, plusZ] by plusZero[N]
+proof plusComm[N, plusS[E]] by plusSucc[plusComm[N, E]]
+```
+
 仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
 
 ## まだないもの
 
-- 仮定のある定理（`plus[M, N, R]` ならば `plus[N, M, R]` など）。交換法則や結合法則には、これが要る
+- 仮定のある定理で、値の引数を場合分けすること（値は変数のまま置く）
+- 仮定の形を 2 段以上書くこと（`leS[leS[D]]`）。補題に分ける
 - 存在（「ある `R` があって」）の結論
 - 型変数のある定理
-- 1 つの引数より複雑な停止性（2 つの引数の辞書式順序など）
-- 規則の型検査はモードの検査も兼ねるので、`le[M, K] :- le[M, N], le[N, K]` のように入力が決まらない規則は書けない
+- もっと複雑な停止性（辞書式順序など）。仮定のある定理は、1 番目の仮定の中身を 1 番目に渡す形だけ
+- 規則の型検査はモードの検査も兼ねるので、`le[M, K] :- le[M, N], le[N, K]` のように入力が決まらない規則は書けない（定理としては書ける）
 - Isabelle 風の書き方との比較（計画の 4 段目）

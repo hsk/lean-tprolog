@@ -1,0 +1,43 @@
+-- 仮定のある定理: 足し算の交換法則と、大小の推移律
+#use dep
+
+nat ::= zero | succ[nat]
+
+plus :: nat, nat -> nat
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+theorem plusZero[N : nat] shows plus[N, zero, N]
+proof plusZero[zero] by plusZ
+proof plusZero[succ[M]] by plusS[plusZero[M]]
+
+-- m + n = r なら m + (n+1) = r+1。仮定 D の導出で場合を分ける
+theorem plusSucc[D : plus[M, N, R]] shows plus[M, succ[N], succ[R]]
+proof plusSucc[plusZ] by plusZ
+proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
+
+-- 交換法則。N は値の引数（plusZero に渡す）
+theorem plusComm[N : nat, D : plus[M, N, R]] shows plus[N, M, R]
+proof plusComm[N, plusZ] by plusZero[N]
+proof plusComm[N, plusS[E]] by plusSucc[plusComm[N, E]]
+
+le :: nat, nat
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+-- 推移律は規則には書けないが、定理にはなる
+theorem leTrans[D : le[M, N], E : le[N, K]] shows le[M, K]
+proof leTrans[leZ, E] by leZ
+proof leTrans[leS[D], leS[E]] by leS[leTrans[D, E]]
+
+?- plus[succ[zero], succ[succ[zero]], R]

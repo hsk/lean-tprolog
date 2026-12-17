@@ -17,7 +17,7 @@ def main (args : List String) : IO UInt32 := do
       for e in errs do IO.eprintln s!"{path}:{e}"
       return 1
     for t in src.thms do
-      IO.println s!"証明できた: {t.name}: {showTerm src.poly.ops t.names (t.goal.sub rig)}"
+      IO.println s!"証明できた: {t.name}: {showThm src.poly.ops t}"
     for q in src.poly.queries do
       IO.println s!"?- {show' src.poly.ops q.goal q.names}"
       let r := runQuery src.poly.program q

@@ -15,29 +15,109 @@ private def unchanged (sp : Span) (names : List String) (r : List Term × List S
   if r.2.length = names.length then .ok r.1
   else .error ⟨sp.start, s!"形に出てこない変数があります: {r.2.drop names.length}"⟩
 
-/-- 定理の宣言を読む。 -/
-def thmOf (g : Grammar) (sp : Span) (head stmt : Tree) : Except Error Thm := do
+/-- 型ではなく、判断の形か（型の名前でなく、述語の名前）。 -/
+def isJudgement (src : Poly.Source) (ty : Tree) : Bool :=
+  let u := (Prolog.toTerm [] ty).1
+  match u with
+  | .node _ l as =>
+    (match l with | .sym n => (src.grammar.get n).isNone | _ => true) &&
+    ((Poly.findSig src.sigs l as.length).isSome || src.program.any (Prolog.sameHead u ·.head))
+  | _ => false
+
+/-- 定理の宣言を読む。返すのは、定理と、仮定の名前。 -/
+def thmOf (src : Poly.Source) (sp : Span) (head stmt : Tree) :
+    Except Error (Thm × List String) := do
   let .node _ (.sym name) params := head | throw ⟨sp.start, "定理の名前がありません"⟩
   let ps ← params.mapM fun
     | .node _ (.mix "_:_") [.node _ (.sym x) [], ty] => do
       unless Prolog.isVarName x do throw ⟨sp.start, s!"引数 '{x}' は大文字で始めます"⟩
-      return (x, ← Poly.toType g sp ty.erase)
-    | _ => throw ⟨sp.start, "定理の引数は 'X : 型' と書きます"⟩
-  let names := ps.map (·.1)
+      return (x, ty)
+    | _ => throw ⟨sp.start, "定理の引数は 'X : 型' か 'D : 判断' と書きます"⟩
+  let data := ps.takeWhile fun p => !isJudgement src p.2
+  let hyps := ps.drop data.length
+  unless hyps.all (fun p => isJudgement src p.2) do
+    throw ⟨sp.start, "値の引数は、仮定より前に書きます"⟩
+  let types ← data.mapM fun p => Poly.toType src.grammar sp p.2.erase
+  -- 仮定に出てくる新しい変数は、「任意の値」
+  let (hypTerms, names) := Prolog.toTerms (data.map (·.1)) (hyps.map (·.2))
   let goal ← unchanged sp names (Prolog.toTerms names [stmt])
   let some goal := goal.head? | throw ⟨sp.start, "判断がありません"⟩
-  return { name, types := ps.map (·.2), goal, cases := [], names }
+  return ({ name, types, hyps := hypTerms, goal, cases := [], names }, hyps.map (·.1))
 
-/-- 証明の項を読む。名前は、定理か、規則の名前。 -/
-partial def pfOf (P : Prolog.Program) (thms : List String) (names : List String) :
+/-- 証明の項を読む。名前は、仮定、定理、規則のどれか。 -/
+partial def pfOf (P : Prolog.Program) (thms : List Thm) (hyps names : List String) :
     Tree → Except Error Pf
   | .node sp (.sym h) args => do
-    if thms.contains h then
-      return .thm h (← unchanged sp names (Prolog.toTerms names args))
+    if let some i := hyps.idxOf? h then
+      unless args.isEmpty do throw ⟨sp.start, s!"仮定 '{h}' に引数は渡せません"⟩
+      return .hyp i
+    else if let some t := thms.find? (·.name == h) then
+      let data := args.take t.types.length
+      return .thm h (← unchanged sp names (Prolog.toTerms names data))
+        (← (args.drop t.types.length).mapM (pfOf P thms hyps names))
     else match P.findIdx? (·.name == h) with
-      | some i => return .rule i (← args.mapM (pfOf P thms names))
-      | none => throw ⟨sp.start, s!"'{h}' という名前の規則も定理もありません"⟩
-  | t => throw ⟨t.ann.start, "証明の項は、規則か定理の名前を使います"⟩
+      | some i => return .rule i (← args.mapM (pfOf P thms hyps names))
+      | none => throw ⟨sp.start, s!"'{h}' という名前の仮定も規則も定理もありません"⟩
+  | t => throw ⟨t.ann.start, "証明の項は、仮定か規則か定理の名前を使います"⟩
+
+/-- 仮定の形を読む。返すのは、規則の番号（分けないなら `none`）と、使える仮定の名前。 -/
+def dpatOf (P : Prolog.Program) : Tree → Except Error (Option Nat × List String)
+  | .node sp (.sym h) args => do
+    if let some i := P.findIdx? (·.name == h) then
+      let ns ← args.mapM fun
+        | .node _ (.sym x) [] => do
+          unless Prolog.isVarName x do throw ⟨sp.start, s!"前提の名前 '{x}' は大文字で始めます"⟩
+          return x
+        | _ => throw ⟨sp.start, "仮定の形は '規則[D, E]' のように 1 段だけ書きます"⟩
+      let n := (P[i]?.map (·.body.length)).getD 0
+      unless ns.length = n do
+        throw ⟨sp.start, s!"規則 {h} の前提は {n} 個です（{ns.length} 個書いています）"⟩
+      return (some i, ns)
+    else
+      unless Prolog.isVarName h && args.isEmpty do
+        throw ⟨sp.start, s!"'{h}' という名前の規則はありません"⟩
+      return (none, [h])
+  | t => throw ⟨t.ann.start, "仮定の形は、規則の名前か変数を書きます"⟩
+
+/-- 同じ名前があれば `'` を付けて足す。 -/
+def addNames (names : List String) : List String → List String
+  | [] => names
+  | x :: xs =>
+    let rec fresh (x : String) : Nat → String
+      | 0 => x
+      | k + 1 => if names.contains x then fresh (x ++ "'") k else x
+    addNames (names ++ [fresh x (names.length + 1)]) xs
+
+/-- 証明の節を読む。 -/
+def caseOf (src : Poly.Source) (earlier : List Thm) (t : Thm) (sp : Span)
+    (args : List Tree) (pf : Tree) : Except Error Case := do
+  if t.hyps.isEmpty then
+    let (pats, names) := Prolog.toTerms [] args
+    return { pats, proof := ← pfOf src.program earlier [] names pf, names }
+  else
+    let nd := t.types.length
+    unless args.length = nd + t.hyps.length do
+      throw ⟨sp.start, s!"定理 '{t.name}' の引数は {nd + t.hyps.length} 個です"⟩
+    let (pats, patNames) := Prolog.toTerms [] (args.take nd)
+    let implicit := t.names.drop nd
+    if let some x := implicit.find? patNames.contains then
+      throw ⟨sp.start, s!"'{x}' は、定理の宣言で別の値の名前に使っています"⟩
+    let ds ← (args.drop nd).mapM (dpatOf src.program)
+    let hypNames := ds.flatMap (·.2)
+    unless decide hypNames.Nodup do throw ⟨sp.start, "仮定に同じ名前を 2 回付けています"⟩
+    let dpats := ds.map (·.1)
+    let proof ← pfOf src.program earlier hypNames (patNames ++ implicit) pf
+    -- 表示用: 定理の変数の後に、分けた規則の変数が並ぶ
+    let names := dpats.foldl (init := patNames ++ implicit) fun acc d =>
+      match d with
+      | some r => addNames acc (src.names[r]?.getD [])
+      | none => acc
+    let dshow := ds.map fun
+      | (some r, ns) =>
+        let n := (src.program[r]?.map (·.name)).getD "?"
+        if ns.isEmpty then n else s!"{n}[{", ".intercalate ns}]"
+      | (none, ns) => ns.head?.getD "_"
+    return { pats, dpats, proof, names, dshow }
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (ops, trees) ← parseProgram text [] (fun n => List.lookup n files)
@@ -48,14 +128,14 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
   let mut thms : List Thm := []
   for t in trees do
     if let .node sp (.mix "theorem_shows_") [head, stmt] := t then
-      thms := thms ++ [← thmOf poly.grammar sp head stmt]
-  let thmNames := thms.map (·.name)
+      thms := thms ++ [(← thmOf poly sp head stmt).1]
+  let all := thms
   for t in trees do
-    if let .node sp (.mix "proof_by_") [.node _ (.sym name) pats, pf] := t then
-      let some i := thms.findIdx? (·.name == name)
+    if let .node sp (.mix "proof_by_") [.node _ (.sym name) args, pf] := t then
+      let some i := all.findIdx? (·.name == name)
         | throw ⟨sp.start, s!"定理 '{name}' の宣言がありません"⟩
-      let (ps, names) := Prolog.toTerms [] pats
-      let c : Case := { pats := ps, proof := ← pfOf poly.program thmNames names pf, names }
+      let some th := all[i]? | throw ⟨sp.start, "定理がありません"⟩
+      let c ← caseOf poly all th sp args pf
       thms := thms.modify i fun th => { th with cases := th.cases ++ [c] }
   return { poly, thms }
 
@@ -73,21 +153,33 @@ partial def anyValue : Term → Term
   | .var _ => .node none (.sym "_") []
   | .node sp l as => .node sp l (as.map anyValue)
 
-def showCase (ops : Ops) (name : String) (pats : List Term) (names : List String) : String :=
-  let args := pats.map fun p => Prolog.show' ops p names
+def showCase (ops : Ops) (name : String) (pats : List Term) (names dshow : List String) : String :=
+  let args := pats.map (fun p => Prolog.show' ops p names) ++ dshow
   if args.isEmpty then name else s!"{name}[{", ".intercalate args}]"
 
 def showError (ops : Ops) (t : Thm) : CheckError → String
   | .decl msg => s!"定理 {t.name}: {msg}"
-  | .case c msg => s!"定理 {t.name} の場合 {showCase ops t.name c.pats c.names}: {msg}"
+  | .case c msg => s!"定理 {t.name} の場合 {showCase ops t.name c.pats c.names c.dshow}: {msg}"
   | .mismatch c want got =>
-    s!"定理 {t.name} の場合 {showCase ops t.name c.pats c.names}: 証明の項が合いません\n" ++
+    s!"定理 {t.name} の場合 {showCase ops t.name c.pats c.names c.dshow}: 証明の項が合いません\n" ++
     s!"    示すもの:           {showTerm ops c.names want}\n" ++
     s!"    項が示しているもの: {showTerm ops c.names got}"
   | .missing w =>
-    s!"定理 {t.name}: 場合が足りません: {showCase ops t.name (w.map anyValue) []}"
+    s!"定理 {t.name}: 場合が足りません: {showCase ops t.name (w.map anyValue) [] []}"
+  | .missingD w =>
+    let args := List.replicate t.types.length "_" ++ w
+    s!"定理 {t.name}: 場合が足りません: {t.name}[{", ".intercalate args}]"
   | .termination =>
-    s!"定理 {t.name}: 停止することを確かめられません（自分を呼ぶ時に、同じ引数が小さくなる必要があります）"
+    if t.hyps.isEmpty then
+      s!"定理 {t.name}: 停止することを確かめられません（自分を呼ぶ時に、同じ引数が小さくなる必要があります）"
+    else
+      s!"定理 {t.name}: 停止することを確かめられません（自分を呼ぶ時は、1 番目の仮定の中身を 1 番目の仮定に渡します）"
+
+/-- 定理の言っていること。 -/
+def showThm (ops : Ops) (t : Thm) : String :=
+  let goal := showTerm ops t.names (t.goal.sub rig)
+  if t.hyps.isEmpty then goal
+  else " と ".intercalate (t.hyps.map fun h => showTerm ops t.names (h.sub rig)) ++ " ならば " ++ goal
 
 /-- すべての誤り。空なら、規則に型が付き、定理がすべて証明できた。 -/
 def errors (src : Source) : List String :=

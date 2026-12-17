@@ -21,11 +21,12 @@
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
 - `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。
-  - 定理は「`X : 型` について判断 `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
+  - 定理は「`X : 型` について判断 `G`」か「仮定の判断が導けるなら `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
+  - 仮定のある定理は、導出の形で場合分けする。交換法則と推移律は `examples/arith.mf`。
   - 検査は、項の型（単一化）、網羅性、停止性の 3 つ。`errors_sound` で健全性を証明した。
-  - 次の一歩の候補は、仮定のある定理（導出を引数に取って場合分けする）。交換法則に要る。
+  - 次の一歩の候補: Isabelle 風の書き方との比較、「ある `R` があって」の結論、型変数のある定理。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
-- git で管理している（リモートはなし）。
+- git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
 - 証明したもの: スキーマの検査器の健全性、変換の型の保存（`transform_preserves`）。
