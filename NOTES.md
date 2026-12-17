@@ -6,6 +6,7 @@
 
 - `lean-mixfix/`: 宣言できる演算子と推論規則を持つ木の言語。仕様は `docs/rfc-0001-surface-syntax.md`、論文草稿は `docs/paper-draft.md`。
 - `lean-mixfix-schema/`: 読んだ `::=` を木のスキーマにして別の木を検査する。子を組み替えるだけの変換器と、実行前の型の検査もある。
+- `lean-mixfix-schema-fast/`: 高速な読み込みの研究テーマのメモ（コードはまだない）。
 - git で管理している（リモートはなし）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
