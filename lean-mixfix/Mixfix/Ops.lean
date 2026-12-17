@@ -81,6 +81,8 @@ def add (ops : Ops) (o : Op) : Except String Ops := do
     if o.prec == 0 || o.prec > 1024 then throw "優先順位は 1 から 1024 です"
   if o.lead == "," && o.prec ≥ argLevel then
     throw "'_,_' の優先順位は 10 以下にします（引数の区切りと区別するため）"
+  if o.leftOpen && o.lead == "|" && o.prec ≥ argLevel then
+    throw "'|' で始まる中置や後置の演算子は、優先順位を 10 以下にします（リストの区切りと区別するため）"
   if ops.any (fun p => p.kind != .name && p.leftOpen == o.leftOpen && p.lead == o.lead) then
     throw s!"'{o.lead}' で始まる同じ種類の演算子があります"
   if o.leftOpen && ops.any (fun p => p.kind == .op && p.names.tail.contains o.lead) then

@@ -27,11 +27,12 @@ def State.expect (s : State) (text : String) (ctx : String) : Except Error (Span
   | [] => s.fail s!"{ctx}: '{text}' が必要です"
 
 private def isName (t : String) : Bool :=
-  !t.isEmpty && !["(", ")", "[", "]", "{", "}", ",", ".", "_", "#", ";;", "---"].contains t
+  !t.isEmpty && !["(", ")", "[", "]", "{", "}", ",", "|", ".", "_", "#", ";;", "---"].contains t
 
 /-- 並置の右側を、`t` から読み始められるか。
 どれかの演算子の途中や終わりに出る語（`|_|` の閉じる `|` など）からは始めない。 -/
 def startsArg (ops : Ops) (app : Op) (t : String) : Bool :=
+  t != "|" &&      -- リストの `[h | t]` の区切り
   match ops.prefixOf t with
   | some o => o.level ≥ app.rightMin && !ops.any (fun p => p.kind == .op && p.names.tail.contains t)
   | none => t == "(" || t == "_" || (isName t && !ops.reserved t)

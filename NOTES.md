@@ -31,6 +31,7 @@
   - 検査は、項の型（単一化）、網羅性、停止性（大きさの和の辞書式順序）の 3 つ。`errors_sound` で健全性を証明した。
   - 右側は `apply a, apply b` でも書ける。項の形との比較は `docs/isabelle-style.md`（詰まった回数は、人が書いて測る必要がある）。
   - 計画の 4 段階で残るのは、1 段目の `print` そのものの往復の証明（`Proofs/Roundtrip.lean` の `sorry`）。確かめてから返す `printChecked` は証明した。難しいので Opus に頼む候補。
+  - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

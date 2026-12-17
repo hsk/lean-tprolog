@@ -7,7 +7,7 @@ private def parens (b : Bool) (s : String) : String := if b then s!"({s})" else 
 
 /-- 名前として表示できるか（読み直して同じ 1 語になるか）。 -/
 private def printableName (ops : Ops) (n : String) : Bool :=
-  !ops.reserved n && !["(", ")", "[", "]", "{", "}", ",", ".", "_", "#", ";;", "---"].contains n &&
+  !ops.reserved n && !["(", ")", "[", "]", "{", "}", ",", "|", ".", "_", "#", ";;", "---"].contains n &&
   match lex n with
   | .ok [t] => t.text == n
   | _ => false
@@ -22,7 +22,13 @@ partial def printAt (ops : Ops) (minPrec : Nat) (follow : Option Nat) : Hedge α
       | .node _ (.sym "[]") [] => ([], none)
       | t => ([], some t)
     let (es, tail) := elements t
-    let parts ← (h :: es).mapM (printAt ops argLevel none)
+    -- 後ろに区切りが来る要素は、右端の穴が区切りを演算子として取り込まないようにする
+    let comma := (ops.infixOf ",").map (·.prec)
+    let bar := (ops.infixOf "|").map (·.prec)
+    let all := h :: es
+    let parts ← all.zipIdx.mapM fun (e, i) =>
+      printAt ops argLevel
+        (if i + 1 < all.length then comma else if tail.isSome then bar else none) e
     let rest ← match tail with
       | some t => pure s!" | {← printAt ops argLevel none t}"
       | none => pure ""
@@ -32,7 +38,9 @@ partial def printAt (ops : Ops) (minPrec : Nat) (follow : Option Nat) : Hedge α
   | .node _ (.sym n) cs => do
     if !printableName ops n then throw s!"名前として書けません: {n}"
     if cs.isEmpty then return n
-    let args ← cs.mapM (printAt ops argLevel none)
+    let comma := (ops.infixOf ",").map (·.prec)
+    let args ← cs.zipIdx.mapM fun (c, i) =>
+      printAt ops argLevel (if i + 1 < cs.length then comma else none) c
     return s!"{n}[{", ".intercalate args}]"
   | .node _ (.rule _) _ => throw "規則は項の中に書けません"
   | .node _ (.mix p) cs => do

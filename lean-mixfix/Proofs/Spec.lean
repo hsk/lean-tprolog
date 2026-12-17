@@ -15,12 +15,13 @@ abbrev Words := List String
 
 /-- 名前になれる語。区切りの文字と、演算子の一部は名前にならない。 -/
 def IsName (ops : Ops) (t : String) : Prop :=
-  t ∉ ["(", ")", "[", "]", "{", "}", ",", ".", "_", "#", ";;", "---"] ∧
+  t ∉ ["(", ")", "[", "]", "{", "}", ",", "|", ".", "_", "#", ";;", "---"] ∧
   ops.reserved t = false
 
 /-- 適用の引数は、語 `t` から始められる。名前、`(`、下限を満たす前置の演算子。
 ただし、どれかの演算子の途中や終わりに出る語（`|_|` の閉じる `|` など）は除く。 -/
 def StartsArg (ops : Ops) (app : Op) (t : String) : Prop :=
+  t ≠ "|" ∧
   match ops.prefixOf t with
   | some o => app.rightMin ≤ o.level ∧ ∀ p ∈ ops, p.kind = .op → t ∉ p.names.tail
   | none => t = "(" ∨ t = "_" ∨ IsName ops t

@@ -14,7 +14,7 @@ def pick (xs : List α) [Inhabited α] (seed : Nat) : α × Nat :=
   (xs[(s / 65536) % xs.length]!, s)
 
 /-- 衝突が起きやすいように、語は少なくする。 -/
-def words : List String := ["+", "-", "*", "|", "!", "<<", ">>", "if", "then", "{", "}"]
+def words : List String := ["+", "-", "*", "|", ",", "!", "<<", ">>", "if", "then", "{", "}"]
 def shapes : List String := ["_ _", "_ _", "_", "_", "#", "# #", "_ # _", "# _ #", "__"]
 def precs : List Nat := [1, 10, 11, 50, 65, 70, 1023, 1024]
 
@@ -73,7 +73,16 @@ def gen (ops : Ops) : Nat → List (Hedge Unit)
         sub.zipIdx.map fun (c, i) =>
           Hedge.node () (.mix o.pattern)
             ((List.range (holes o)).map fun m => if m == j then c else at_ (i + m))
-    sub ++ nodes ++ [.node () (.sym "f") (sub.drop (sub.length / 2) |>.take 2)]
+    let nil : Hedge Unit := .node () (.sym "[]") []
+    let lists := sub.zipIdx.flatMap fun (c, i) =>
+      [.node () (.mix "[_|_]") [c, nil], .node () (.mix "[_|_]") [c, at_ (i + 1)],
+       .node () (.mix "[_|_]") [at_ (i + 1), c]]
+    sub ++ nodes ++ lists ++ [nil, .node () (.sym "_") [],
+      .node () (.sym "f") (sub.drop (sub.length / 2) |>.take 2)] ++
+      -- 引数とリストの要素が、後ろに区切りのある場合
+      (nodes.take 40).flatMap fun c =>
+        [.node () (.sym "f") [c, at_ 0],
+         .node () (.mix "[_|_]") [c, .node () (.mix "[_|_]") [at_ 0, nil]]]
 
 /-- 往復できない木があれば、1 つ返す。表示できないのも失敗。 -/
 def broken (ops : Ops) (depth : Nat) : Option String :=

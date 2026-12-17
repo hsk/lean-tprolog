@@ -13,9 +13,10 @@ namespace Check
 abbrev R := Hedge Unit × Nat × List String   -- 木、優先順位、残り
 
 def isName (ops : Ops) (t : String) : Bool :=
-  !["(", ")", "[", "]", "{", "}", ",", ".", "_", "#", ";;", "---"].contains t && !ops.reserved t
+  !["(", ")", "[", "]", "{", "}", ",", "|", ".", "_", "#", ";;", "---"].contains t && !ops.reserved t
 
 def startsArg (ops : Ops) (app : Op) (t : String) : Bool :=
+  t != "|" &&
   match ops.prefixOf t with
   | some o => app.rightMin ≤ o.level && !ops.any (fun p => p.kind == .op && p.names.tail.contains t)
   | none => t == "(" || t == "_" || isName ops t

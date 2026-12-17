@@ -54,7 +54,7 @@ theorem printChecked_roundtrip (ops : Ops) (h : Hedge Unit) (s : String)
 /-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。
 
 今は証明できない。`printAt` が `partial` なので、Lean は中身を見られない。
-反例が出るかもしれず、その場合は前提を足すか、実装を直す。 -/
+反例が出れば、前提を足すか、実装を直す（下の 2 つは直した）。 -/
 theorem roundtrip (ops : Ops) (hops : Declared ops) (h : Hedge Unit) (s : String)
     (hrule : ∀ name cs, h ≠ .node () (.rule name) cs)
     (hprint : print ops h = .ok s) :
@@ -81,5 +81,32 @@ private def roundtrips (src : String) : Bool :=
 
 #guard roundtrips "a + b * c"
 #guard roundtrips "(a + b) * f[c, d + e]"
+
+/-! ## 2026-12-17 に見つけた反例
+
+この定理は、ここにある 2 つを直すまで偽だった。fuzz がリストを作らなかったので、見つからなかった。
+
+1. `|` がリストの区切りと、ふつうの名前や演算子を兼ねていた。
+   `|` は名前にせず、`|` で始まる中置・後置の演算子の優先順位は 10 以下にした。
+2. 引数やリストの要素を、後ろの `,` や `|` を考えずに表示していた。右端に穴がある演算子が、区切りを取り込む。 -/
+
+private def separators : Ops :=
+  match parseProgram "#op 3 right _,_\n#op 2 right _|_\n#op 1 none then_" with
+  | .ok (ops, _) => ops
+  | .error _ => []
+
+private def survives (h : Hedge Unit) : Bool :=
+  match print separators h with
+  | .error _ => false
+  | .ok s => (parse separators s).toOption.any fun t => t.erase == h
+
+private def a : Hedge Unit := .node () (.sym "a") []
+private def thenA : Hedge Unit := .node () (.mix "then_") [a]
+private def nil : Hedge Unit := .node () (.sym "[]") []
+
+#guard survives (.node () (.sym "f") [thenA, a])
+#guard survives (.node () (.mix "[_|_]") [thenA, .node () (.mix "[_|_]") [a, nil]])
+#guard survives (.node () (.mix "[_|_]") [thenA, a])
+#guard (parseProgram "#op 11 none _|_").toOption.isNone
 
 end Mixfix
