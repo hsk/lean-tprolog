@@ -1,0 +1,25 @@
+name = "mixfix-schema"
+defaultTargets = ["MixfixSchema", "MixfixTransform", "mixfix-check"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[lean_lib]]
+name = "MixfixSchema"
+
+[[lean_lib]]
+name = "MixfixTransform"
+
+# 証明。`lake build SchemaProofs` で確かめる
+[[lean_lib]]
+name = "SchemaProofs"
+
+[[lean_exe]]
+name = "mixfix-check"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

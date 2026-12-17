@@ -1,0 +1,9 @@
+#use std
+#use schema
+
+ir ::= lit[int] | var[ident] | add[ir, ir] | mul[ir, ir]
+
+e : ir ::= x:int => lit[x]
+         | x:ident => var[x]
+         | a:e + b:e => add[a, b]
+         | a:e * b:e => mul[a, b]

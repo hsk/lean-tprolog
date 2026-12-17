@@ -1,0 +1,45 @@
+# lean-mixfix-schema
+
+[lean-mixfix](../lean-mixfix) で読んだ文法で、木を検査する。
+
+```sh
+lake build
+lake test
+lake build SchemaProofs
+lake exe mixfix-check examples/arith.mf m examples/arith-data.mf
+```
+
+```
+#use std
+#use schema
+
+m ::= int | m + m | m * m
+```
+
+- 左辺の名前は選択肢のどれか。`int` は数字、`ident` は名前、`many[p]` は子の列の最後で 0 個以上
+- 定義していない名前は、そのままの名前として扱う（書き間違いも定数になる）
+- `::=` は文字列ではなく**木の集合**を定める
+
+## 変換
+
+```sh
+lake exe mixfix-check run examples/lower.mf e examples/lower-data.mf
+```
+
+```
+ir ::= lit[int] | var[ident] | add[ir, ir]
+
+e : ir ::= x:int => lit[x] | x:ident => var[x] | a:e + b:e => add[a, b]
+```
+
+- `e : ir` は、変換 `e` の出力がスキーマの `ir` に当てはまるという宣言。実行の前に調べる
+- `a:e` は、その場所の子を `e` で変換して `a` と呼ぶ。`x:int` と `x:ident` はそのまま
+- 規則は上から試す。条件や計算は書けない。実行は燃料で打ち切るので止まる
+- `many[p]` は変換のパターンにはまだ使えない
+
+## 中身
+
+- `MixfixSchema.lean`: 仕様（`Matches`）と検査器（`check`）
+- `SchemaProofs/Sound.lean`: 健全性（`true` なら仕様でも当てはまる）。逆向きは未証明
+- `MixfixTransform.lean`: 変換の仕様（`Run`）、実行（`run`）、実行前の型の検査（`wellTyped`）
+- `SchemaProofs/Preserve.lean`: 型の検査を通った変換を実行して出力が得られれば、宣言した型に当てはまる（`transform_preserves`）。出力が必ず得られること（燃料が足りること）は未証明
