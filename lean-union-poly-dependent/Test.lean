@@ -92,6 +92,12 @@ def cases : List (String × String × Option String) := [
   ("前提の名前の数", "theorem f[D : le[M, N]] shows le[M, N]\nproof f[leS] by leS", some "前提は 1 個"),
   ("値の引数は分けない", "theorem f[N : nat, D : le[N, N]] shows le[N, N]\nproof f[zero, D] by D", some "分けずに"),
   ("仮定は後ろ", "theorem f[D : le[N, N], K : nat] shows le[N, N]", some "仮定より前"),
+  ("存在", "theorem tot[M : nat, N : nat] shows exists R in plus[M, N, R]\nproof tot[zero, N] by plusZ\nproof tot[succ[M], N] by plusS[tot[M, N]]", none),
+  ("存在の補題を使う", "theorem tot[M : nat, N : nat] shows exists R in plus[M, N, R]\nproof tot[zero, N] by plusZ\nproof tot[succ[M], N] by plusS[tot[M, N]]\ntheorem s[M : nat] shows exists R in plus[succ[M], zero, R]\nproof s[M] by plusS[tot[M, zero]]", none),
+  ("存在の値は選べない", "theorem tot[M : nat] shows exists R in plus[M, zero, R]\nproof tot[zero] by plusZ\nproof tot[succ[M]] by plusS[tot[M]]\ntheorem f[M : nat] shows plus[M, zero, zero]\nproof f[M] by tot[M]", some "証明の項が合いません"),
+  ("偽の存在", "theorem f[N : nat] shows exists R in le[succ[R], zero]\nproof f[N] by leZ", some "証明の項が合いません"),
+  ("仮定と存在", "theorem f[D : le[M, N]] shows exists R in le[M, R]\nproof f[D] by D", some "まだ「ある」を付けられません"),
+  ("存在の名前の重なり", "theorem f[N : nat] shows exists N in le[N, N]", some "違う名前"),
   ("宣言が横線に混ざる", "even :: nat\n---------------- evenZ\neven[zero]", some "空行で区切ってください")]
 
 def main : IO UInt32 := do

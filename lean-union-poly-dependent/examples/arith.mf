@@ -41,3 +41,29 @@ proof leTrans[leZ, E] by leZ
 proof leTrans[leS[D], leS[E]] by leS[leTrans[D, E]]
 
 ?- plus[succ[zero], succ[succ[zero]], R]
+
+-- 「ある R があって」: どんな M, N にも和がある
+theorem plusTotal[M : nat, N : nat] shows exists R in plus[M, N, R]
+proof plusTotal[zero, N] by plusZ
+proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
+
+-- どんな M, N も、どちらかが小さいか等しい
+either :: nat, nat
+
+le[M, N]
+---------------- left
+either[M, N]
+
+le[N, M]
+---------------- right
+either[M, N]
+
+-- 帰納法の仮定の結果を場合分けしたい時は、仮定のある補題にする
+theorem eitherS[D : either[M, N]] shows either[succ[M], succ[N]]
+proof eitherS[left[E]] by left[leS[E]]
+proof eitherS[right[E]] by right[leS[E]]
+
+theorem leTotal[M : nat, N : nat] shows either[M, N]
+proof leTotal[zero, N] by left[leZ]
+proof leTotal[succ[M], zero] by right[leZ]
+proof leTotal[succ[M], succ[N]] by eitherS[leTotal[M, N]]

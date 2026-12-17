@@ -95,12 +95,37 @@ proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
 
 値の引数 `N` を書くのは、中で呼ぶ定理が値を受け取る時（`plusComm` が `plusZero[N]` を呼ぶ）。
 
-## 5. 検査器が正しいことの証明
+## 5. 「ある」の結論
+
+```
+theorem plusTotal[M : nat, N : nat] shows exists R in plus[M, N, R]
+proof plusTotal[zero, N] by plusZ
+proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
+```
+
+値の引数と「ある」変数は、単一化での扱いが逆になる。
+
+| | 定理を証明する時 | 定理を使う時 |
+| --- | --- | --- |
+| 値の引数 `M` | 固定（任意の値） | 渡した値 |
+| 「ある」変数 `R` | 単一化で決めてよい（自分で選ぶ） | 固定（何かは分からない） |
+
+`plusTotal[M, N]` を使う側は、「ある値 `W` があって `plus[M, N, W]`」だけを知る。
+`W` を `zero` などと決めつけると、項が合わないというエラーになる。
+
+`W` は引数 `M`, `N` から決まる値（関数の結果）として扱う。
+仮定のある定理にも「ある」を許すと、2 つの補題の結果が互いの入力になる循環が作れて、
+正しくない判断が証明できてしまうので、今は仮定のない定理に限っている。
+
+帰納法の仮定の結果で場合を分けたい時は、仮定のある補題にする
+（[arith.mf](../examples/arith.mf) の `eitherS` と `leTotal`）。
+
+## 6. 検査器が正しいことの証明
 
 [DepProofs/Sound.lean](../DepProofs/Sound.lean) の `errors_sound`:
 
 > エラーがなければ、どの定理も、引数の型のどんな値についても、仮定が規則だけで導けるなら、
-> 判断も**規則だけで**導ける。
+> 判断も**規則だけで**導ける。「ある」変数の値は、そうなる値が取れる。
 
 「規則だけで導ける」は、次の 2 行の仕様 `Proves`。
 

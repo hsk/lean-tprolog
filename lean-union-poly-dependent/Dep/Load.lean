@@ -24,6 +24,14 @@ def isJudgement (src : Poly.Source) (ty : Tree) : Bool :=
     ((Poly.findSig src.sigs l as.length).isSome || src.program.any (Prolog.sameHead u ·.head))
   | _ => false
 
+/-- `exists R in exists S in J` を、名前と判断に分ける。 -/
+partial def stripExists (sp : Span) : Tree → Except Error (List String × Tree)
+  | .node _ (.mix "exists_in_") [.node _ (.sym x) [], body] => do
+    unless Prolog.isVarName x do throw ⟨sp.start, s!"exists の変数 '{x}' は大文字で始めます"⟩
+    let (xs, j) ← stripExists sp body
+    return (x :: xs, j)
+  | t => return ([], t)
+
 /-- 定理の宣言を読む。返すのは、定理と、仮定の名前。 -/
 def thmOf (src : Poly.Source) (sp : Span) (head stmt : Tree) :
     Except Error (Thm × List String) := do
@@ -40,9 +48,14 @@ def thmOf (src : Poly.Source) (sp : Span) (head stmt : Tree) :
   let types ← data.mapM fun p => Poly.toType src.grammar sp p.2.erase
   -- 仮定に出てくる新しい変数は、「任意の値」
   let (hypTerms, names) := Prolog.toTerms (data.map (·.1)) (hyps.map (·.2))
-  let goal ← unchanged sp names (Prolog.toTerms names [stmt])
+  let (exNames, body) ← stripExists sp stmt
+  unless decide (names ++ exNames).Nodup do
+    throw ⟨sp.start, "exists の変数は、他と違う名前にします"⟩
+  let exs := (List.range exNames.length).map (names.length + ·)
+  let names := names ++ exNames
+  let goal ← unchanged sp names (Prolog.toTerms names [body])
   let some goal := goal.head? | throw ⟨sp.start, "判断がありません"⟩
-  return ({ name, types, hyps := hypTerms, goal, cases := [], names }, hyps.map (·.1))
+  return ({ name, types, hyps := hypTerms, goal, cases := [], names, exs }, hyps.map (·.1))
 
 /-- 証明の項を読む。名前は、仮定、定理、規則のどれか。 -/
 partial def pfOf (P : Prolog.Program) (thms : List Thm) (hyps names : List String) :
@@ -143,6 +156,7 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
 partial def unrigid (names : List String) : Term → Term
   | .var n => .node none (.sym s!"X{n + 1}") []
   | .node _ (.rule s) [] => .node none (.sym (names[s.length]?.getD "?")) []
+  | .node _ (.rule name) (_ :: args) => .node none (.sym s!"{name}の値") (args.map (unrigid names))
   | .node sp l as => .node sp l (as.map (unrigid names))
 
 def showTerm (ops : Ops) (names : List String) (t : Term) : String :=
@@ -178,6 +192,8 @@ def showError (ops : Ops) (t : Thm) : CheckError → String
 /-- 定理の言っていること。 -/
 def showThm (ops : Ops) (t : Thm) : String :=
   let goal := showTerm ops t.names (t.goal.sub rig)
+  let goal := if t.exs.isEmpty then goal
+    else s!"ある {", ".intercalate (t.exs.filterMap (t.names[·]?))} があって {goal}"
   if t.hyps.isEmpty then goal
   else " と ".intercalate (t.hyps.map fun h => showTerm ops t.names (h.sub rig)) ++ " ならば " ++ goal
 

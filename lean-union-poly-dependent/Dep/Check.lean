@@ -63,6 +63,8 @@ structure Thm where
   goal : Term
   cases : List Case
   names : List String := []
+  /-- 「あって」の変数（存在）。値の引数より後の番号。仮定のある定理には付けられない。 -/
+  exs : List Nat := []
 
 /-! ## 固定した変数
 
@@ -72,6 +74,11 @@ structure Thm where
 def rig (n : Nat) : Term := .node none (.rule (String.ofList (List.replicate n 'i'))) []
 
 def rigid (t : Term) : Term := t.sub rig
+
+/-- 定理 `name` を値 `args` に使った時の、`j` 番目の変数の値。
+「ある」と言われるだけで何かは分からないので、固定した定数にする。引数が同じなら同じ値。 -/
+def witness (name : String) (j : Nat) (args : List Term) : Term :=
+  .node none (.rule name) (rig j :: args)
 
 def noRigid : Term → Bool
   | .var _ => true
@@ -117,8 +124,10 @@ def collect (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : 
       throw s!"定理 {name} の仮定は {t.hyps.length} 個です（{subs.length} 個渡しています）"
     unless args.all noRigid && (t.types.zip args).all (fun p => Poly.has g Γ p.1 p.2) do
       throw s!"定理 {name} の引数の型が合いません"
-    -- 値の引数は渡したもの、仮定にだけ出てくる値は単一化で決める
-    let τ : Nat → Term := fun j => (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
+    -- 値の引数は渡したもの、仮定にだけ出てくる値は単一化で決める。「ある」値は固定する
+    let τ : Nat → Term := fun j =>
+      if t.exs.contains j then witness name j (args.map rigid)
+      else (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
     let (eqs, m) ← collectList g P thms H Γ subs (t.hyps.map (Term.sub τ))
       (n + (t.nvars - t.types.length))
     return ((goal, t.goal.sub τ) :: eqs, m)
@@ -334,7 +343,11 @@ def checkCase (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (c : Case)
   let Γ ← match Poly.bindAll g [] (t.types.zip c.pats) with
     | .ok Γ => pure Γ
     | .error e => throw (.case c e.msg)
-  checkProof g P thms [] Γ c c.proof (rigid (instGoal t c.pats)) 0
+  -- 「ある」変数は、証明の項が決める
+  let N := bound c.pats
+  let τ : Nat → Term := fun j =>
+    if t.exs.contains j then .var (N + j) else rigid ((c.pats[j]?).getD (.var j))
+  checkProof g P thms [] Γ c c.proof (t.goal.sub τ) (N + t.nvars)
 
 def isVarAt (i : Nat) : Term → Bool
   | .var x => x == i
@@ -367,8 +380,11 @@ def checkThm (g : Grammar) (P : Program) (earlier : List Thm) (t : Thm) :
   unless noRigid t.goal && t.hyps.all noRigid do throw (.decl "判断に使えないラベルがあります")
   unless t.types.all Poly.noTvar do throw (.decl "定理の引数の型に、型変数はまだ使えません")
   if earlier.any (·.name == t.name) then throw (.decl "同じ名前の定理があります")
+  unless t.exs.all (t.types.length ≤ ·) do throw (.decl "「ある」変数が、値の引数と重なっています")
+  unless t.exs.isEmpty || t.hyps.isEmpty do
+    throw (.decl "仮定のある定理には、まだ「ある」を付けられません")
   if t.hyps.isEmpty then
-    unless t.goal.vars.all (· < t.types.length) do
+    unless t.goal.vars.all (fun x => x < t.types.length || t.exs.contains x) do
       throw (.decl "判断の変数は、引数に書いたものだけです")
     t.cases.forM (checkCase g P (t :: earlier) t)
     match missing g 100 t.types (t.cases.map (·.pats)) with

@@ -98,12 +98,35 @@ theorem ProvesN.inv {P n t} (h : ProvesN P n t) :
 def Typed (g : Grammar) (t : Thm) (θ : Nat → Term) : Prop :=
   All g (fun _ _ => False) (t.types.zip ((List.range t.types.length).map θ))
 
-/-- 定理の中身: 値の型が合い、仮定が導けるなら、判断が導ける。 -/
+/-- 定理の中身: 値の型が合い、仮定が導けるなら、判断が導ける。
+「ある」の変数（`t.exs`）の値は、`θ` のものと違ってよい（`θ'` として選ぶ）。 -/
 def Holds (g : Grammar) (P : Program) (t : Thm) : Prop :=
-  ∀ θ : Nat → Term, Typed g t θ → (∀ J ∈ t.hyps, Proves P (J.sub θ)) → Proves P (t.goal.sub θ)
+  ∀ θ : Nat → Term, Typed g t θ → (∀ J ∈ t.hyps, Proves P (J.sub θ)) →
+    ∃ θ' : Nat → Term, (∀ v, v ∉ t.exs → θ' v = θ v) ∧ Proves P (t.goal.sub θ')
 
-/-- 定理の判断の形の条件。 -/
-def Wf (t : Thm) : Prop := noRigid t.goal = true ∧ ∀ J ∈ t.hyps, noRigid J = true
+/-- 定理の形の条件。 -/
+structure Wf (t : Thm) : Prop where
+  goal : noRigid t.goal = true
+  hyps : ∀ J ∈ t.hyps, noRigid J = true
+  exs_ge : ∀ v ∈ t.exs, t.types.length ≤ v
+  /-- 「ある」を付けた定理は、仮定がなく、判断の変数は値の引数か「ある」変数。 -/
+  exs_ok : t.exs ≠ [] → t.hyps = [] ∧ ∀ v ∈ t.goal.vars, v < t.types.length ∨ v ∈ t.exs
+
+/-! ### 「ある」値の選び方
+
+検査器が固定した定数にした値は、定理の中身から実際に 1 つ選んで入れる。 -/
+
+/-- 「ある」値の選び方。定理の名前、変数の番号、引数の値（位置は捨てる）で決まる。 -/
+abbrev Wit := String → Nat → List Term → Term
+
+/-- 引数が `vals` の時に、判断が導ける値の割り当て。 -/
+def Spec (P : Program) (t : Thm) (vals : List Term) (θ : Nat → Term) : Prop :=
+  (∀ (i : Nat) (v : Term), vals[i]? = some v → (θ i).strip = v) ∧ Proves P (t.goal.sub θ)
+
+noncomputable def choose (P : Program) (thms : List Thm) : Wit := fun name j vals =>
+  match thms.find? (·.name == name) with
+  | some t => Classical.epsilon (Spec P t vals) j
+  | none => .var 0
 
 /-! ## 置き換えの道具 -/
 
@@ -129,60 +152,112 @@ theorem noRigid_node {sp l as} (h : noRigid (.node sp l as) = true) :
     rw [List.all_eq_true] at h
     exact h ⟨a, ha⟩ (List.mem_attach _ _)
 
-/-- 固定した変数を、値に戻す。 -/
-def unrig (θ : Nat → Term) : Term → Term
-  | .var n => .var n
-  | .node _ (.rule s) [] => θ s.length
-  | .node sp l as => .node sp l (as.map (unrig θ))
+/-- 固定した番号の定数なら、その番号。 -/
+def rigIndex : Term → Option Nat
+  | .node _ (.rule s) [] => some s.length
+  | _ => none
 
-theorem unrig_node {θ sp l as} (h : ∀ s, l = .rule s → as ≠ []) :
-    unrig θ (.node sp l as) = .node sp l (as.map (unrig θ)) := by
+theorem rigIndex_strip (a : Term) : rigIndex a.strip = rigIndex a := by
+  cases a with
+  | var => simp [strip]
+  | node sp l as =>
+    cases l <;> cases as <;> simp [strip, rigIndex]
+
+/-- 固定した定数を、値に戻す。 -/
+def unrig (W : Wit) (θ : Nat → Term) : Term → Term
+  | .var n => .var n
+  | .node sp l as =>
+    match l, as, as.map (unrig W θ) with
+    | .rule s, [], _ => θ s.length
+    | .rule name, a :: _, r :: rest =>
+      match rigIndex a with
+      | some j => W name j (rest.map strip)
+      | none => .node sp l (r :: rest)
+    | _, _, rs => .node sp l rs
+
+theorem unrig_node {W θ sp l as} (h : ∀ s, l ≠ .rule s) :
+    unrig W θ (.node sp l as) = .node sp l (as.map (unrig W θ)) := by
   cases l with
-  | rule s =>
-    cases as with
-    | nil => exact absurd rfl (h s rfl)
-    | cons => simp [unrig]
+  | rule s => exact absurd rfl (h s)
   | sym => simp [unrig]
   | mix => simp [unrig]
 
-theorem unrig_rig (θ n) : unrig θ (rig n) = θ n := by simp [rig, unrig]
+theorem unrig_rig (W θ n) : unrig W θ (rig n) = θ n := by simp [rig, unrig]
 
-theorem unrig_strip (θ : Nat → Term) (a : Term) :
-    (unrig θ a).strip = (unrig (fun n => (θ n).strip) a.strip).strip := by
+theorem unrig_strip (W : Wit) (θ : Nat → Term) (a : Term) :
+    (unrig W θ a).strip = (unrig W (fun n => (θ n).strip) a.strip).strip := by
   induction a using Prolog.Term.induct' with
   | var n => simp [unrig, strip]
   | node sp l as ih =>
-    by_cases h : (∃ s, l = .rule s) ∧ as = []
-    · obtain ⟨⟨s, rfl⟩, rfl⟩ := h
-      simp [unrig, strip, Poly.strip_strip]
-    · have h' : ∀ s, l = .rule s → as ≠ [] := fun s e c => h ⟨⟨s, e⟩, c⟩
-      have h'' : ∀ s, l = .rule s → as.map strip ≠ [] :=
-        fun s e c => h' s e (List.map_eq_nil_iff.mp c)
-      rw [unrig_node h']
-      simp only [strip]
-      rw [unrig_node h'']
-      simp only [strip, List.map_map, Term.node.injEq, true_and]
+    have args : (as.map (unrig W θ)).map strip
+        = ((as.map strip).map (unrig W fun n => (θ n).strip)).map strip := by
+      simp only [List.map_map]
       exact List.map_congr_left fun a ha => ih a ha
+    cases l with
+    | sym s => simp only [strip, unrig_node (l := .sym s) (by simp), args]
+    | mix s => simp only [strip, unrig_node (l := .mix s) (by simp), args]
+    | rule s =>
+      cases as with
+      | nil => simp [unrig, strip, Poly.strip_strip]
+      | cons b rest =>
+        have tail : (rest.map (unrig W θ)).map strip
+            = ((rest.map strip).map (unrig W fun n => (θ n).strip)).map strip := by
+          simp only [List.map_cons, List.cons.injEq] at args
+          exact args.2
+        simp only [strip, List.map_cons]
+        unfold unrig
+        simp only [List.map_cons, rigIndex_strip]
+        cases rigIndex b with
+        | some j =>
+          simp only
+          rw [tail]
+        | none =>
+          simp only [strip, List.map_cons, Term.node.injEq, true_and]
+          simpa only [List.map_cons] using args
 
-theorem unrig_congr (θ : Nat → Term) {a b : Term} (h : a.strip = b.strip) :
-    (unrig θ a).strip = (unrig θ b).strip := by
-  rw [unrig_strip θ a, unrig_strip θ b, h]
+theorem unrig_congr (W : Wit) (θ : Nat → Term) {a b : Term} (h : a.strip = b.strip) :
+    (unrig W θ a).strip = (unrig W θ b).strip := by
+  rw [unrig_strip W θ a, unrig_strip W θ b, h]
 
-theorem unrig_sub (θ ρ : Nat → Term) (t : Term) (h : noRigid t = true) :
-    unrig θ (t.sub ρ) = t.sub (fun n => unrig θ (ρ n)) := by
+theorem unrig_sub (W : Wit) (θ ρ : Nat → Term) (t : Term) (h : noRigid t = true) :
+    unrig W θ (t.sub ρ) = t.sub (fun n => unrig W θ (ρ n)) := by
   induction t using Prolog.Term.induct' with
   | var n => simp [sub]
   | node sp l as ih =>
     obtain ⟨hl, ha⟩ := noRigid_node h
     simp only [sub]
-    rw [unrig_node (fun s e => absurd e (hl s))]
+    rw [unrig_node hl]
     simp only [List.map_map, Term.node.injEq, true_and]
     exact List.map_congr_left fun a m => ih a m (ha a m)
 
-theorem unrig_rigid (θ : Nat → Term) (t : Term) (h : noRigid t = true) :
-    unrig θ (rigid t) = t.sub θ := by
-  rw [rigid, unrig_sub θ rig t h]
+theorem unrig_rigid (W : Wit) (θ : Nat → Term) (t : Term) (h : noRigid t = true) :
+    unrig W θ (rigid t) = t.sub θ := by
+  rw [rigid, unrig_sub W θ rig t h]
   simp only [unrig_rig]
+
+theorem unrig_witness (W : Wit) (θ : Nat → Term) (name : String) (j : Nat) (args : List Term)
+    (h : ∀ a ∈ args, noRigid a = true) :
+    unrig W θ (witness name j (args.map rigid)) = W name j ((args.map (sub θ)).map strip) := by
+  have e : (args.map rigid).map (unrig W θ) = args.map (sub θ) := by
+    rw [List.map_map]
+    exact List.map_congr_left fun a ha => unrig_rigid W θ a (h a ha)
+  have e1 : rigIndex (rig j) = some j := by simp [rig, rigIndex]
+  simp only [witness]
+  unfold unrig
+  simp only [List.map_cons, e1, e]
+
+theorem sub_witness (ρ : Nat → Term) (name : String) (j : Nat) (args : List Term) :
+    (witness name j (args.map rigid)).sub ρ = witness name j (args.map rigid) := by
+  have e : (args.map rigid).map (sub ρ) = args.map rigid := by
+    rw [List.map_map]
+    refine List.map_congr_left fun a _ => ?_
+    show (a.sub rig).sub ρ = a.sub rig
+    rw [Prolog.sub_sub]
+    congr 1
+    funext n
+    simp [rig, sub]
+  have ej : (rig j).sub ρ = rig j := by simp [rig, sub]
+  simp only [witness, sub, List.map_cons, e, ej]
 
 theorem apply_rigid (σ : Prolog.Subst) (t : Term) : σ.apply (rigid t) = rigid t := by
   rw [Prolog.apply_eq_sub, rigid, Prolog.sub_sub]
@@ -220,19 +295,20 @@ theorem vars_strip (u : Term) : u.strip.vars = u.vars := by
 /-! ## 1. 証明の項 -/
 
 /-- 項の中の定理の呼び出しが正しいという仮定。`θl` は呼ぶ定理の変数の値。 -/
-def CallsOk (g : Grammar) (P : Program) (thms : List Thm) (θ : Nat → Term) (H : List Term)
+def CallsOk (W : Wit) (g : Grammar) (P : Program) (thms : List Thm) (θ : Nat → Term) (H : List Term)
     (cs : List (String × List Term × List Pf)) : Prop :=
   ∀ q ∈ cs, ∀ t, thms.find? (·.name == q.1) = some t → ∀ θl : Nat → Term,
     q.2.1.length = t.types.length →
     (∀ (j : Nat) (a : Term), q.2.1[j]? = some a → θl j = a.sub θ) →
+    (∀ j ∈ t.exs, θl j = W q.1 j ((q.2.1.map (sub θ)).map strip)) →
     Typed g t θl → (∀ J ∈ t.hyps, Proves P (J.sub θl)) →
     (∀ i J rest, q.2.2.head? = some (.hyp i) → t.hyps = J :: rest →
-      ∃ h, H[i]? = some h ∧ (J.sub θl).strip = (unrig θ h).strip) →
+      ∃ h, H[i]? = some h ∧ (J.sub θl).strip = (unrig W θ h).strip) →
     Proves P (t.goal.sub θl)
 
 /-- 使える仮定は、固定した項で、導ける。 -/
-def HypsOk (P : Program) (θ : Nat → Term) (H : List Term) : Prop :=
-  ∀ h ∈ H, (∀ σ : Prolog.Subst, σ.apply h = h) ∧ Proves P (unrig θ h)
+def HypsOk (W : Wit) (P : Program) (θ : Nat → Term) (H : List Term) : Prop :=
+  ∀ h ∈ H, (∀ σ : Prolog.Subst, σ.apply h = h) ∧ Proves P (unrig W θ h)
 
 def Solves (σ : Prolog.Subst) (eqs : Eqs) : Prop :=
   ∀ e ∈ eqs, (σ.apply e.1).strip = (σ.apply e.2).strip
@@ -254,11 +330,11 @@ theorem collectList_head {g P thms H Γ i pfs goal goals n eqs m}
     exact ⟨x, rfl, by simp⟩
 
 mutual
-theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
-    (hΓ : EnvOk g (fun _ _ => False) θ Γ) (hH : HypsOk P θ H) :
+theorem collect_ok {W g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
+    (hΓ : EnvOk g (fun _ _ => False) θ Γ) (hH : HypsOk W P θ H) :
     ∀ (pf : Pf) (goal : Term) (n : Nat) (eqs : Eqs) (m : Nat),
       collect g P thms H Γ pf goal n = .ok (eqs, m) → Solves σ eqs →
-      CallsOk g P thms θ H (calls pf) → Proves P (unrig θ (σ.apply goal))
+      CallsOk W g P thms θ H (calls pf) → Proves P (unrig W θ (σ.apply goal))
   | .rule i subs, goal, n, eqs, m => by
     intro h hs hc
     simp only [collect] at h
@@ -277,23 +353,23 @@ theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
     cases h
     rw [Bool.and_eq_true, List.all_eq_true] at hnr
     have hsubs : Solves σ es := fun e he => hs e (List.mem_cons_of_mem _ he)
-    have ih := collectList_ok hw hΓ hH subs _ _ es _ hcl (by simpa using hlen) hsubs
+    have ih := collectList_ok (W := W) hw hΓ hH subs _ _ es _ hcl (by simpa using hlen) hsubs
       (by simpa only [calls] using hc)
     -- 規則の変数の値
-    let ρc : Nat → Term := fun k => unrig θ (σ.apply (.var (n + k)))
+    let ρc : Nat → Term := fun k => unrig W θ (σ.apply (.var (n + k)))
     have inst : ∀ u : Term, noRigid u = true →
-        (unrig θ (σ.apply (Prolog.rename n none u))).strip = (u.sub ρc).strip := by
+        (unrig W θ (σ.apply (Prolog.rename n none u))).strip = (u.sub ρc).strip := by
       intro u hu
-      have e1 := unrig_congr θ (Prolog.strip_apply σ (s := Prolog.rename n none u)
+      have e1 := unrig_congr W θ (Prolog.strip_apply σ (s := Prolog.rename n none u)
         (t := u.sub fun k => .var (n + k)) (Prolog.strip_rename n none u))
-      rw [e1, Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub θ _ u hu]
+      rw [e1, Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub W θ _ u hu]
       simp only [sub]
       rfl
     have head : Proves P (c.head.sub ρc) :=
       .clause ρc (List.mem_of_getElem? hi) fun b hb =>
         .congr (inst b (hnr.2 b hb)) (ih _ (List.mem_map_of_mem hb))
     have eg := hs (goal, Prolog.rename n none c.head) (by simp)
-    exact .congr ((unrig_congr θ eg).trans (inst c.head hnr.1)).symm head
+    exact .congr ((unrig_congr W θ eg).trans (inst c.head hnr.1)).symm head
   | .hyp i, goal, n, eqs, m => by
     intro h hs _
     simp only [collect] at h
@@ -305,7 +381,7 @@ theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
       obtain ⟨fx, px⟩ := hH x (List.mem_of_getElem? hi)
       have eg := hs (goal, x) (by simp)
       rw [fx σ] at eg
-      exact .congr (unrig_congr θ eg).symm px
+      exact .congr (unrig_congr W θ eg).symm px
   | .thm name args subs, goal, n, eqs, m => by
     intro h hs hc
     simp only [collect] at h
@@ -327,21 +403,37 @@ theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
     cases h
     rw [Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at hok
     have hw' := hw t (List.mem_of_find?_eq_some hf)
-    let τ : Nat → Term := fun j => (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
-    let θl : Nat → Term := fun j => unrig θ (σ.apply (τ j))
+    let τ : Nat → Term := fun j =>
+      if t.exs.contains j then witness name j (args.map rigid)
+      else (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
+    let θl : Nat → Term := fun j => unrig W θ (σ.apply (τ j))
     have inst : ∀ u : Term, noRigid u = true →
-        unrig θ (σ.apply (u.sub τ)) = u.sub θl := by
+        unrig W θ (σ.apply (u.sub τ)) = u.sub θl := by
       intro u hu
-      rw [Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub θ _ u hu]
+      rw [Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub W θ _ u hu]
       congr 1
       funext j
       simp only [θl]
       rw [← Prolog.apply_eq_sub]
     have data : ∀ (j : Nat) (a : Term), args[j]? = some a → θl j = a.sub θ := by
       intro j a ha
-      have : τ j = rigid a := by simp [τ, ha]
+      have hj : j < args.length := (List.getElem?_eq_some_iff.mp ha).1
+      have ne : t.exs.contains j = false := by
+        cases h : t.exs.contains j with
+        | false => rfl
+        | true =>
+          have := hw'.exs_ge j (List.contains_iff_mem.mp h)
+          omega
+      have ne' : j ∉ t.exs := by simpa using ne
+      have : τ j = rigid a := by simp [τ, ne', ha]
       simp only [θl, this, apply_rigid]
-      exact unrig_rigid θ a (hok.1 _ (List.mem_of_getElem? ha))
+      exact unrig_rigid W θ a (hok.1 _ (List.mem_of_getElem? ha))
+    have wit : ∀ j ∈ t.exs, θl j = W name j ((args.map (sub θ)).map strip) := by
+      intro j hj
+      have : τ j = witness name j (args.map rigid) := by simp [τ, hj]
+      simp only [θl, this]
+      rw [Prolog.apply_eq_sub, sub_witness]
+      exact unrig_witness W θ name j args hok.1
     have typed : Typed g t θl := by
       intro q hq
       obtain ⟨i, hi, e⟩ := List.mem_iff_getElem.mp hq
@@ -353,15 +445,15 @@ theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
       exact Poly.has_sound Γ θ hΓ _ _ (hok.2 (t.types[i], args[i])
         (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩))
     have hsubs : Solves σ es := fun e he => hs e (List.mem_cons_of_mem _ he)
-    have hcsubs : CallsOk g P thms θ H (callsList subs) :=
+    have hcsubs : CallsOk W g P thms θ H (callsList subs) :=
       fun q hq => hc q (by simp only [calls]; exact List.mem_cons_of_mem _ hq)
-    have ih := collectList_ok hw hΓ hH subs _ _ es _ hcl (by simpa using hslen) hsubs hcsubs
+    have ih := collectList_ok (W := W) hw hΓ hH subs _ _ es _ hcl (by simpa using hslen) hsubs hcsubs
     have hyps : ∀ J ∈ t.hyps, Proves P (J.sub θl) := by
       intro J hJ
-      rw [← inst J (hw'.2 J hJ)]
+      rw [← inst J (hw'.hyps J hJ)]
       exact ih _ (List.mem_map_of_mem hJ)
     have link : ∀ i J rest, subs.head? = some (.hyp i) → t.hyps = J :: rest →
-        ∃ x, H[i]? = some x ∧ (J.sub θl).strip = (unrig θ x).strip := by
+        ∃ x, H[i]? = some x ∧ (J.sub θl).strip = (unrig W θ x).strip := by
       intro i J rest hhd hJ
       cases subs with
       | nil => cases hhd
@@ -371,20 +463,20 @@ theorem collect_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
         rw [hJ, List.map_cons] at hcl
         obtain ⟨x, hx, mem⟩ := collectList_head hcl
         refine ⟨x, hx, ?_⟩
-        have eg := unrig_congr θ (hsubs _ mem)
-        rw [(hH x (List.mem_of_getElem? hx)).1 σ, inst J (hw'.2 J (by simp [hJ]))] at eg
+        have eg := unrig_congr W θ (hsubs _ mem)
+        rw [(hH x (List.mem_of_getElem? hx)).1 σ, inst J (hw'.hyps J (by simp [hJ]))] at eg
         exact eg
-    have pr := hc (name, args, subs) (by simp [calls]) t hf θl hlen data typed hyps link
-    have eg := unrig_congr θ (hs (goal, t.goal.sub τ) List.mem_cons_self)
-    rw [inst t.goal hw'.1] at eg
+    have pr := hc (name, args, subs) (by simp [calls]) t hf θl hlen data wit typed hyps link
+    have eg := unrig_congr W θ (hs (goal, t.goal.sub τ) List.mem_cons_self)
+    rw [inst t.goal hw'.goal] at eg
     exact .congr eg.symm pr
 
-theorem collectList_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
-    (hΓ : EnvOk g (fun _ _ => False) θ Γ) (hH : HypsOk P θ H) :
+theorem collectList_ok {W g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
+    (hΓ : EnvOk g (fun _ _ => False) θ Γ) (hH : HypsOk W P θ H) :
     ∀ (pfs : List Pf) (goals : List Term) (n : Nat) (eqs : Eqs) (m : Nat),
       collectList g P thms H Γ pfs goals n = .ok (eqs, m) → pfs.length = goals.length →
-      Solves σ eqs → CallsOk g P thms θ H (callsList pfs) →
-      ∀ goal ∈ goals, Proves P (unrig θ (σ.apply goal))
+      Solves σ eqs → CallsOk W g P thms θ H (callsList pfs) →
+      ∀ goal ∈ goals, Proves P (unrig W θ (σ.apply goal))
   | [], [], _, _, _ => by simp
   | [], _ :: _, _, _, _ => by simp
   | _ :: _, [], _, _, _ => by simp
@@ -396,13 +488,13 @@ theorem collectList_ok {g P thms H Γ σ θ} (hw : ∀ t ∈ thms, Wf t)
     cases h3
     have hs1 : Solves σ a := fun e he => hs e (List.mem_append_left _ he)
     have hs2 : Solves σ b := fun e he => hs e (List.mem_append_right _ he)
-    have hc1 : CallsOk g P thms θ H (calls pf) :=
+    have hc1 : CallsOk W g P thms θ H (calls pf) :=
       fun q hq => hc q (by simp only [callsList]; exact List.mem_append_left _ hq)
-    have hc2 : CallsOk g P thms θ H (callsList pfs) :=
+    have hc2 : CallsOk W g P thms θ H (callsList pfs) :=
       fun q hq => hc q (by simp only [callsList]; exact List.mem_append_right _ hq)
     rcases List.mem_cons.mp hg' with rfl | hg'
-    · exact collect_ok hw hΓ hH pf _ n a n1 h1 hs1 hc1
-    · exact collectList_ok hw hΓ hH pfs goals n1 b n2 h4 (by simpa using hl) hs2 hc2 g' hg'
+    · exact collect_ok (W := W) hw hΓ hH pf _ n a n1 h1 hs1 hc1
+    · exact collectList_ok (W := W) hw hΓ hH pfs goals n1 b n2 h4 (by simpa using hl) hs2 hc2 g' hg'
 end
 
 /-! ## 2. 網羅性 -/
@@ -973,7 +1065,9 @@ theorem checkProof_ok {g P thms H Γ c pf goal n}
 theorem checkCase_ok {g P thms t c} (h : checkCase g P thms t c = .ok ()) :
     c.pats.length = t.types.length ∧ (c.pats.flatMap Term.vars).Nodup ∧
     (∀ p ∈ c.pats, noRigid p = true) ∧ ∃ Γ, Poly.bindAll g [] (t.types.zip c.pats) = .ok Γ ∧
-      checkProof g P thms [] Γ c c.proof (rigid (instGoal t c.pats)) 0 = .ok () := by
+      checkProof g P thms [] Γ c c.proof (t.goal.sub fun j =>
+          if t.exs.contains j then .var (bound c.pats + j) else rigid ((c.pats[j]?).getD (.var j)))
+        (bound c.pats + t.nvars) = .ok () := by
   unfold checkCase at h
   by_cases hlen : c.pats.length = t.types.length
   case neg => simp [hlen, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
@@ -1042,9 +1136,44 @@ theorem checkDeriv_ok {g P thms t c} (h : checkDeriv g P thms t c = .ok ()) :
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
   exact hnr.1 x hx
 
+/-- 定理を使う: 定理の中身から、固定した定数に入れた値についての判断が出る。 -/
+theorem use_thm {P thms u name θ θl} {args : List Term} (wf : Wf u)
+    (find : thms.find? (·.name == name) = some u) (hlen : args.length = u.types.length)
+    (data : ∀ (j : Nat) (a : Term), args[j]? = some a → θl j = a.sub θ)
+    (wit : ∀ j ∈ u.exs, θl j = choose P thms name j ((args.map (sub θ)).map strip))
+    (h : ∃ θ' : Nat → Term, (∀ v, v ∉ u.exs → θ' v = θl v) ∧ Proves P (u.goal.sub θ')) :
+    Proves P (u.goal.sub θl) := by
+  by_cases he : u.exs = []
+  · obtain ⟨θ', ag, pr⟩ := h
+    have : θ' = θl := funext fun v => ag v (by simp [he])
+    rwa [this] at pr
+  obtain ⟨_, gv⟩ := wf.exs_ok he
+  have ex : ∃ θ'', Spec P u ((args.map (sub θ)).map strip) θ'' := by
+    obtain ⟨θ', ag, pr⟩ := h
+    refine ⟨θ', fun i v hv => ?_, pr⟩
+    rw [List.getElem?_map, List.getElem?_map, Option.map_eq_some_iff] at hv
+    obtain ⟨b, hb, rfl⟩ := hv
+    obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hb
+    have hi : i < args.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [ag i fun m => by have := wf.exs_ge i m; omega, data i a ha]
+  have spec := Classical.epsilon_spec ex
+  refine .congr ?_ spec.2
+  simp only [Prolog.strip_sub]
+  refine sub_congr _ fun v hv => ?_
+  rw [vars_strip] at hv
+  by_cases hm : v ∈ u.exs
+  · rw [wit v hm]
+    simp [choose, find]
+  · have hv' : v < args.length := by
+      rcases gv v hv with h | h
+      · omega
+      · exact absurd h hm
+    rw [spec.1 v ((args[v].sub θ).strip) (by simp [hv']), data v _ (List.getElem?_eq_getElem hv')]
+
 /-- 仮定のない定理。値の大きさの帰納法。 -/
 theorem data_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t)
-    (hvars : ∀ x ∈ t.goal.vars, x < t.types.length)
+    (hhyps : t.hyps = [])
+    (hvars : ∀ x ∈ t.goal.vars, x < t.types.length ∨ x ∈ t.exs)
     (hcases : ∀ c ∈ t.cases, checkCase g P (t :: earlier) t c = .ok ())
     (hm : missing g 100 t.types (t.cases.map (·.pats)) = none)
     (hdec : decreases t = true) : Holds g P t := by
@@ -1062,29 +1191,25 @@ theorem data_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e
     · obtain ⟨k, _, hk⟩ := List.any_eq_true.mp hd
       exact ⟨k, hk⟩
   obtain ⟨k, hk⟩ := hk
-  -- 値だけで決まる
-  have goal_eq : ∀ (vals : List Term) (θ : Nat → Term),
-      (∀ x < t.types.length, vals[x]? = some (θ x)) → instGoal t vals = t.goal.sub θ := by
-    intro vals θ h
-    exact sub_congr _ fun x hx => by simp [h x (hvars x hx)]
-  have main : ∀ N vals, (vals[k]?.map tsize).getD 0 = N → vals.length = t.types.length →
-      All g (fun _ _ => False) (t.types.zip vals) → Proves P (instGoal t vals) := by
+  have main : ∀ N (θ : Nat → Term), tsize (θ k) = N → Typed g t θ →
+      ∃ θ' : Nat → Term, (∀ v, v ∉ t.exs → θ' v = θ v) ∧ Proves P (t.goal.sub θ') := by
     intro N
     induction N using Nat.strongRecOn with
     | ind N ih =>
-    intro vals hN hl ht
+    intro θ hN typed
     -- 値に合う場合を選ぶ
-    obtain ⟨r, hr, mr⟩ := missing_sound _ _ _ hm vals hl ht
+    let vals := (List.range t.types.length).map θ
+    obtain ⟨r, hr, mr⟩ := missing_sound _ _ _ hm vals (by simp [vals]) typed
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hr
     obtain ⟨hlen, hnd, hpn, Γ, hb, hcp⟩ := checkCase_ok (hcases c hc)
     obtain ⟨eqs, m, σ, hcol, hu⟩ := checkProof_ok hcp
-    obtain ⟨θ, hθ⟩ := match_list c.pats (fun p _ => match_subst p) vals mr hnd
-    have at_ : ∀ i (h1 : i < c.pats.length) (h2 : i < vals.length),
-        ((c.pats[i]).sub θ).strip = (vals[i]).strip := by
-      intro i h1 h2
+    obtain ⟨θm, hθ⟩ := match_list c.pats (fun p _ => match_subst p) vals mr hnd
+    have at_ : ∀ i (h1 : i < c.pats.length), ((c.pats[i]).sub θm).strip = (θ i).strip := by
+      intro i h1
+      have h2 : i < t.types.length := by omega
       have := congrArg (·[i]?) hθ
-      simpa [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] using this
-    have hΓ : EnvOk g (fun _ _ => False) θ Γ := by
+      simpa [vals, h1, h2] using this
+    have hΓ : EnvOk g (fun _ _ => False) θm Γ := by
       refine Poly.bindAll_sound hb ?_ (by intro p hp; cases hp)
       intro q hq
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
@@ -1092,19 +1217,20 @@ theorem data_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e
       simp only [List.length_zip, Nat.lt_min] at hi
       rw [List.getElem_zip] at e
       subst e
-      have h2 : i < vals.length := by omega
-      have typed : HasType g (fun _ _ => False) t.types[i] vals[i] :=
-        ht (t.types[i], vals[i]) (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩)
+      have ty : HasType g (fun _ _ => False) t.types[i] (θ i) :=
+        typed (t.types[i], θ i) (List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩)
       refine (Poly.hasType_strip _ _).mp ?_
-      show HasType g _ t.types[i] ((c.pats[i]).sub θ).strip
-      rw [at_ i hi.2 h2]
-      exact typed.strip
+      show HasType g _ t.types[i] ((c.pats[i]).sub θm).strip
+      rw [at_ i hi.2]
+      exact ty.strip
     have thms : ∀ e ∈ t :: earlier, Wf e := fun e hm => by
       rcases List.mem_cons.mp hm with rfl | hm
       · exact wf
       · exact (he e hm).1
-    have callsOk : CallsOk g P (t :: earlier) θ [] (calls c.proof) := by
-      intro q hq u hf θl hlq hdata htq hhyps _
+    have callsOk : CallsOk (choose P (t :: earlier)) g P (t :: earlier) θm [] (calls c.proof) := by
+      intro q hq u hf θl hlq hdata hwit htq hhypsq _
+      have wfu := thms u (List.mem_of_find?_eq_some hf)
+      refine use_thm wfu hf hlq hdata hwit ?_
       rw [List.find?_cons] at hf
       split at hf
       · -- 自分自身: 帰納法の仮定
@@ -1113,75 +1239,60 @@ theorem data_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e
         have hname' : q.1 = t.name := by
           have := (beq_iff_eq).mp hname
           exact this.symm
-        have val : ∀ x < t.types.length, (q.2.1.map (sub θ))[x]? = some (θl x) := by
-          intro x hx
-          have h1 : x < q.2.1.length := by omega
-          rw [List.getElem?_map, List.getElem?_eq_getElem h1,
-            hdata x _ (List.getElem?_eq_getElem h1)]
-          rfl
-        rw [← goal_eq _ _ val]
-        refine ih _ ?_ _ rfl (by simpa using hlq) ?_
-        · have dec : (calls c.proof).all (fun q => q.1 != t.name ||
-              match c.pats[k]?, q.2.1[k]? with
-              | some p, some a => smaller p a
-              | _, _ => false) = true := by
-            simp only [decreasesAt] at hk
-            exact List.all_eq_true.mp hk c hc
-          have := List.all_eq_true.mp dec q hq
-          simp only [hname', bne_self_eq_false, Bool.false_or] at this
-          split at this
-          case h_2 => cases this
-          rename_i p a hp ha
-          have h1 : k < c.pats.length := (List.getElem?_eq_some_iff.mp hp).1
-          have h2 : k < vals.length := by omega
-          have ep : c.pats[k] = p := (List.getElem?_eq_some_iff.mp hp).2
-          have small := tsize_smaller θ this
-          have sz : tsize (p.sub θ) = tsize vals[k] := by
-            rw [← ep, ← tsize_strip, at_ k h1 h2, tsize_strip]
-          rw [← hN, List.getElem?_map, ha, List.getElem?_eq_getElem h2]
-          simp only [Option.map_some, Option.getD_some]
-          omega
-        · have e : q.2.1.map (sub θ) = (List.range t.types.length).map θl := by
-            refine List.ext_getElem (by simpa using hlq) fun x h1 h2 => ?_
-            have hx : x < t.types.length := by simpa using h2
-            have := val x hx
-            rw [List.getElem?_eq_getElem h1, Option.some.injEq] at this
-            simpa using this
-          rw [e]
-          exact htq
+        refine ih _ ?_ θl rfl htq
+        have dec : (calls c.proof).all (fun q => q.1 != t.name ||
+            match c.pats[k]?, q.2.1[k]? with
+            | some p, some a => smaller p a
+            | _, _ => false) = true := by
+          simp only [decreasesAt] at hk
+          exact List.all_eq_true.mp hk c hc
+        have := List.all_eq_true.mp dec q hq
+        simp only [hname', bne_self_eq_false, Bool.false_or] at this
+        split at this
+        case h_2 => cases this
+        rename_i p a hp ha
+        have h1 : k < c.pats.length := (List.getElem?_eq_some_iff.mp hp).1
+        have ep : c.pats[k] = p := (List.getElem?_eq_some_iff.mp hp).2
+        have small := tsize_smaller θm this
+        have sz : tsize (p.sub θm) = tsize (θ k) := by
+          rw [← ep, ← tsize_strip, at_ k h1, tsize_strip]
+        rw [← hN, hdata k a ha]
+        omega
       · -- 前の定理
         have mem := List.mem_of_find?_eq_some hf
-        exact (he u mem).2 θl htq hhyps
-    have pr := collect_ok thms hΓ (by intro h hm; cases hm) c.proof _ 0 eqs m hcol (σ := σ)
+        exact (he u mem).2 θl htq hhypsq
+    have pr := collect_ok thms hΓ (by intro h hm; cases hm) c.proof _ _ eqs m hcol (σ := σ)
       (fun e hm => Prolog.unify_sound _ _ _ hu e hm) callsOk
-    have nr : noRigid (instGoal t c.pats) = true := by
-      refine noRigid_sub _ wf.1 fun x hx => ?_
-      have : x < c.pats.length := by have := hvars x hx; omega
-      rw [List.getElem?_eq_getElem this]
-      exact hpn _ (List.getElem_mem this)
-    rw [apply_rigid, unrig_rigid θ _ nr] at pr
-    have e : (instGoal t c.pats).sub θ = instGoal t (c.pats.map (sub θ)) := by
-      simp only [instGoal, Prolog.sub_sub]
-      refine sub_congr _ fun x hx => ?_
-      have : x < c.pats.length := by have := hvars x hx; omega
-      simp [List.getElem?_eq_getElem this]
-    rw [e] at pr
-    have h1 : (c.pats.map (sub θ)).length = t.types.length := by simpa using hlen
-    have h2 : vals.length = t.types.length := hl
+    -- 「ある」値は、解いた置き換えから読む
+    let τ : Nat → Term := fun j =>
+      if t.exs.contains j then .var (bound c.pats + j) else rigid ((c.pats[j]?).getD (.var j))
+    let θc : Nat → Term := fun j => unrig (choose P (t :: earlier)) θm (σ.apply (τ j))
+    have inst : unrig (choose P (t :: earlier)) θm (σ.apply (t.goal.sub τ)) = t.goal.sub θc := by
+      rw [Prolog.apply_eq_sub, Prolog.sub_sub, unrig_sub _ θm _ _ wf.goal]
+      congr 1
+      funext j
+      simp only [θc]
+      rw [← Prolog.apply_eq_sub]
+    change Proves P (unrig (choose P (t :: earlier)) θm (σ.apply (t.goal.sub τ))) at pr
+    rw [inst] at pr
+    refine ⟨fun j => if j ∈ t.exs then θc j else θ j, fun v hv => by simp [hv], ?_⟩
     refine .congr ?_ pr
-    simp only [instGoal, Prolog.strip_sub]
+    simp only [Prolog.strip_sub]
     refine sub_congr _ fun x hx => ?_
-    have hx' : x < t.types.length := hvars x (by rwa [vars_strip] at hx)
-    have i1 : x < c.pats.length := by omega
-    have i2 : x < vals.length := by omega
-    simp [List.getElem?_eq_getElem i1, List.getElem?_eq_getElem i2, at_ x i1 i2]
+    rw [vars_strip] at hx
+    by_cases hmx : x ∈ t.exs
+    · simp [hmx]
+    · have hx' : x < t.types.length := (hvars x hx).resolve_right hmx
+      have i1 : x < c.pats.length := by omega
+      have e : τ x = rigid c.pats[x] := by simp [τ, hmx, i1]
+      simp only [θc, hmx, ↓reduceIte, e, apply_rigid]
+      rw [unrig_rigid _ θm _ (hpn _ (List.getElem_mem i1)), at_ x i1]
   intro θ typed _
-  rw [← goal_eq ((List.range t.types.length).map θ) θ (fun x hx => by simp [hx])]
-  exact main _ _ rfl (by simp) typed
+  exact main _ θ rfl typed
 
 /-- 仮定のある定理。1 番目の仮定の導出の高さの帰納法。 -/
 theorem deriv_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e) (wf : Wf t)
-    (hne : t.hyps ≠ [])
+    (hne : t.hyps ≠ []) (hexs : t.exs = [])
     (hcases : ∀ c ∈ t.cases, checkDeriv g P (t :: earlier) t c = .ok ())
     (hm : missingD P 100 t.hyps (t.cases.map (·.dpats)) = none) : Holds g P t := by
   have nd_le : t.types.length ≤ t.nvars := by unfold Thm.nvars; omega
@@ -1190,6 +1301,7 @@ theorem deriv_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P 
     have := lt_bound hu hv
     unfold Thm.nvars
     omega
+  let W := choose P (t :: earlier)
   have main : ∀ N (θ : Nat → Term), Typed g t θ → ∀ J0 rest, t.hyps = J0 :: rest →
       ProvesN P N (J0.sub θ) → (∀ J ∈ rest, Proves P (J.sub θ)) → Proves P (t.goal.sub θ) := by
     intro N
@@ -1235,19 +1347,21 @@ theorem deriv_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P 
       show HasType g _ t.types[i] ((σ.apply (.var i)).sub Θ).strip
       rw [← mg i, old i (by omega)]
       exact typed_i.strip
-    have hH : HypsOk P Θ (H.map fun h => rigid (σ.apply h)) := by
+    have hH : HypsOk W P Θ (H.map fun h => rigid (σ.apply h)) := by
       intro x hx
       obtain ⟨h0', hm0, rfl⟩ := List.mem_map.mp hx
       refine ⟨fun σ' => apply_rigid σ' _, ?_⟩
-      rw [unrig_rigid Θ _ (hnrH _ (List.mem_map_of_mem hm0))]
+      rw [unrig_rigid W Θ _ (hnrH _ (List.mem_map_of_mem hm0))]
       exact .congr (absorb mg h0').symm (prH h0' hm0)
     have thms : ∀ e ∈ t :: earlier, Wf e := fun e hm => by
       rcases List.mem_cons.mp hm with rfl | hm
       · exact wf
       · exact (he e hm).1
-    have callsOk : CallsOk g P (t :: earlier) Θ (H.map fun h => rigid (σ.apply h))
+    have callsOk : CallsOk W g P (t :: earlier) Θ (H.map fun h => rigid (σ.apply h))
         (calls (c.proof.subst σ)) := by
-      intro q hq u hf θl hlq _ htq hhq link
+      intro q hq u hf θl hlq hdata hwit htq hhq link
+      have wfu := thms u (List.mem_of_find?_eq_some hf)
+      refine use_thm (P := P) wfu hf hlq hdata hwit ?_
       rw [List.find?_cons] at hf
       split at hf
       · -- 自分自身: 帰納法の仮定
@@ -1267,9 +1381,10 @@ theorem deriv_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P 
         obtain ⟨h0', hget, rfl⟩ := hx
         have hmem : h0' ∈ H.take (firstCount P c.dpats) :=
           List.mem_iff_getElem?.mpr ⟨i, by rw [List.getElem?_take, if_pos hi]; exact hget⟩
-        rw [unrig_rigid Θ _ (hnrH _ (List.mem_map_of_mem (List.mem_of_getElem? hget)))] at ex
+        rw [unrig_rigid W Θ _ (hnrH _ (List.mem_map_of_mem (List.mem_of_getElem? hget)))] at ex
         have small : ProvesN P m (J0.sub θl) :=
           .congr (ex.trans (absorb mg h0')).symm (smallH h0' hmem)
+        refine ⟨θl, fun _ _ => rfl, ?_⟩
         exact ih m (by omega) θl htq J0 rest hhyps small
           (fun J hJ => hhq J (by rw [hhyps]; exact List.mem_cons_of_mem _ hJ))
       · -- 前の定理
@@ -1277,12 +1392,13 @@ theorem deriv_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P 
         exact (he u mem).2 θl htq hhq
     have pr := collect_ok thms hΓ hH _ _ n eqs2 m2 hcol (σ := σ2)
       (fun e hm => Prolog.unify_sound _ _ _ hu2 e hm) callsOk
-    rw [apply_rigid, unrig_rigid Θ _ hnrG] at pr
+    rw [apply_rigid, unrig_rigid W Θ _ hnrG] at pr
     have eg : t.goal.sub Θ = t.goal.sub θ :=
       sub_congr _ fun v hv => old v (vars_lt t.goal (by simp) v hv)
     rw [← eg]
     exact .congr (absorb mg t.goal) pr
   intro θ typed hyps
+  refine ⟨θ, fun _ _ => rfl, ?_⟩
   cases hh : t.hyps with
   | nil => exact absurd hh hne
   | cons J0 rest =>
@@ -1303,13 +1419,21 @@ theorem thm_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e)
   case pos => simp [hdup, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
   simp only [hdup, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
   rw [Bool.and_eq_true, List.all_eq_true] at hnr
-  have wf : Wf t := hnr
-  refine ⟨wf, ?_⟩
+  by_cases hge : (t.exs.all fun x => decide (t.types.length ≤ x)) = true
+  case neg => simp [hge, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
+  simp only [hge, ↓reduceIte] at h
+  rw [List.all_eq_true] at hge
+  have hge' : ∀ v ∈ t.exs, t.types.length ≤ v := fun v hv => by simpa using hge v hv
+  by_cases hexh : (t.exs.isEmpty || t.hyps.isEmpty) = true
+  case neg => simp [hexh, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
+  simp only [hexh, ↓reduceIte] at h
   by_cases hemp : t.hyps.isEmpty = true
   · simp only [hemp, ↓reduceIte] at h
-    by_cases hvars : (t.goal.vars.all fun x => decide (x < t.types.length)) = true
+    by_cases hvars : ∀ x ∈ t.goal.vars, x < t.types.length ∨ x ∈ t.exs
     case neg => simp [hvars, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
-    simp only [hvars, ↓reduceIte] at h
+    have hvb : (t.goal.vars.all fun x => decide (x < t.types.length) || t.exs.contains x) = true := by
+      simpa using hvars
+    simp only [hvb, ↓reduceIte] at h
     cases hcases : t.cases.forM (checkCase g P (t :: earlier) t) with
     | error => rw [hcases] at h; cases h
     | ok =>
@@ -1322,8 +1446,9 @@ theorem thm_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e)
     simp only at h
     by_cases hdec : decreases t = true
     case neg => simp [hdec, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure] at h
-    rw [List.all_eq_true] at hvars
-    exact data_holds he wf (fun x hx => by simpa using hvars x hx) (forM_ok hcases) hm hdec
+    have hh : t.hyps = [] := by simpa using hemp
+    have wf : Wf t := ⟨hnr.1, hnr.2, hge', fun _ => ⟨hh, hvars⟩⟩
+    exact ⟨wf, data_holds he wf hh hvars (forM_ok hcases) hm hdec⟩
   · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at h
     cases hcases : t.cases.forM (checkDeriv g P (t :: earlier) t) with
     | error => rw [hcases] at h; cases h
@@ -1332,7 +1457,12 @@ theorem thm_holds {g P earlier t} (he : ∀ e ∈ earlier, Wf e ∧ Holds g P e)
     simp only at h
     cases hm : missingD P 100 t.hyps (t.cases.map (·.dpats)) with
     | some w => rw [hm] at h; cases h
-    | none => exact deriv_holds he wf (fun e => hemp (by simp [e])) (forM_ok hcases) hm
+    | none =>
+      have hexs : t.exs = [] := by
+        rw [Bool.or_eq_true] at hexh
+        exact hexh.elim (by simp) (fun e => absurd e hemp)
+      have wf : Wf t := ⟨hnr.1, hnr.2, hge', fun e => absurd hexs e⟩
+      exact ⟨wf, deriv_holds he wf (fun e => hemp (by simp [e])) hexs (forM_ok hcases) hm⟩
 
 theorem checkAll_sound {g P} : ∀ (rest earlier : List Thm),
     (∀ e ∈ earlier, Wf e ∧ Holds g P e) → checkAll g P earlier rest = .ok () →

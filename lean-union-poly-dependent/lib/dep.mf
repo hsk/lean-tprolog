@@ -2,4 +2,5 @@
 #use union
 #op 90 none _:_                -- 定理の引数の型   N : nat
 #op 1 none theorem_shows_      -- theorem 名前[X : 型] shows 判断
-#op 1 none proof_by_           -- proof 名前[形] by 証明の項
+#op 1 none proof_by_
+#op 5 right exists_in_          -- shows exists R in 判断           -- proof 名前[形] by 証明の項
