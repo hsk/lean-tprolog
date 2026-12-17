@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>1 段目: 演算子はどう読まれるか</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>演算子は、どう読まれるか</h1>
+<p class="sub">lean-tprolog の 1 段目　lean-mixfix</p>
+</section>
+
+<section>
+<h2>1 段目がすること</h2>
+<ul>
+<li>演算子を<b>自分で宣言</b>する</li>
+<li>その表に従って、文字列を<b>木</b>にする</li>
+</ul>
+<pre>a + b * c    <i>=></i>    (_+_ a (_*_ b c))</pre>
+<p>木は <code>(演算子 子1 子2)</code> の形で書きます。</p>
+</section>
+
+<section>
+<h2>演算子の宣言</h2>
+<pre>#op 50 none _=_
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 75 right _^_
+#op 1024 left __              <i>-- 並べて書くのは適用</i>
+#op 10 none if_then_else_</pre>
+<ul>
+<li><code>_</code> は<b>穴</b></li>
+<li>数は<b>強さ</b>。大きいほど強く結び付く</li>
+</ul>
+</section>
+
+<section>
+<h2>強さと向き</h2>
+<pre>a + b * c     <i>=></i>  (_+_ a (_*_ b c))
+a * b + c     <i>=></i>  (_+_ (_*_ a b) c)
+a - b - c     <i>=></i>  (_-_ (_-_ a b) c)     <i>-- left</i>
+a ^ b ^ c     <i>=></i>  (_^_ a (_^_ b c))     <i>-- right</i>
+(a + b) * c   <i>=></i>  (_*_ (_+_ a b) c)
+a = b = c     <i>=></i>  <b>エラー</b>                  <i>-- none</i></pre>
+</section>
+
+<section>
+<h2>読み方は「下限」を持って進む</h2>
+<p><b>下限</b> = 今いる場所で受け付ける、いちばん弱い強さ</p>
+<ol style="margin-top:48px">
+<li>名前などを 1 つ読む</li>
+<li>次の演算子の強さが下限以上なら、取り込んで右側を読む（右側では下限が上がる）</li>
+<li>下限より弱ければ、そこで止まって呼び出し元に返す</li>
+</ol>
+</section>
+
+<section>
+<h2>a + b * c を追う</h2>
+<pre><b>下限 0</b>  : a を読む。次は +（65 ≥ 0）なので取り込む
+  <b>下限 66</b> : b を読む。次は *（70 ≥ 66）なので取り込む
+    <b>下限 71</b> : c を読む。終わり
+  → b * c
+→ a + (b * c)</pre>
+</section>
+
+<section>
+<h2>a - b - c を追う</h2>
+<pre><b>下限 0</b>  : a を読む。- を取り込む
+  <b>下限 66</b> : b を読む。次の -（65 &lt; 66）は弱いので止まる
+→ (a - b)。下限 0 なので、次の - を取り込む
+→ (a - b) - c</pre>
+<p>右側の下限: <code>left</code> と <code>none</code> は<b>強さ + 1</b>、<code>right</code> は<b>強さ</b></p>
+<p><code>right</code> は同じ強さをもう一度取り込めるので、右からまとまります。</p>
+</section>
+
+<section>
+<h2>左の式にも下限がある</h2>
+<p><code>left</code> なら<b>強さ</b>、ほかは<b>強さ + 1</b></p>
+<pre>a = b = c
+
+左の a = b の強さは 50
+2 つ目の = が左に求める強さは 51
+→ 取り込めないので<b>エラー</b></pre>
+</section>
+
+<section>
+<h2>前置の演算子</h2>
+<pre>if a = b then c + d else e
+  <i>=></i>  (if_then_else_ (_=_ a b) (_+_ c d) e)
+
+x + if a then b else c      <i>=></i>  <b>括弧が必要</b>
+x + (if a then b else c)    <i>=></i>  (_+_ x (if_then_else_ a b c))</pre>
+<ul>
+<li><code>then</code> の前のような内側の穴は、下限 0</li>
+<li><code>+</code> の右側は下限 66。強さ 10 の <code>if</code> は入れない</li>
+</ul>
+</section>
+
+<section>
+<h2>適用と、組み込みの形</h2>
+<pre>f x y + g z   <i>=></i>  (_+_ (__ (__ f x) y) (__ g z))
+
+f[a + b, c]   <i>=></i>  (f (_+_ a b) c)
+[a, b | t]    <i>=></i>  ([_|_] a ([_|_] b t))</pre>
+<ul>
+<li>適用は、名前のないとても強い中置演算子</li>
+<li><code>[ ]</code> の中は下限 11。弱い <code>,</code> と <code>|</code> は区切りになる</li>
+</ul>
+</section>
+
+<section>
+<h2>困る宣言は、先に断る</h2>
+<pre>#op 65 left _+_
+#op 65 right _-_     <i>=></i>  <b>宣言エラー</b></pre>
+<p>同じ強さで向きが違うと、<code>a + b - c</code> の読み方が決まりません。</p>
+<p>入力を読む前に、表の時点で断ります。</p>
+</section>
+
+<section>
+<h2>まとめ</h2>
+<ul>
+<li>下限を持って読み、弱い演算子が来たら戻る</li>
+<li>強さと向きは、右と左の下限に変わる</li>
+</ul>
+<p style="margin-top:48px">Lean で証明したこと</p>
+<ul>
+<li>式の読み方は、仕様どおりで漏れがない（読み方は 1 つ）</li>
+<li>表示できた木は、読み直すと同じ木になる</li>
+</ul>
+<p style="margin-top:48px">コード: <code>Mixfix/Parser.lean</code> の <code>expr</code> と <code>loop</code></p>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>
