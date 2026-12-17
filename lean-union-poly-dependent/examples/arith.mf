@@ -43,9 +43,9 @@ proof leTrans[leS[D], leS[E]] by leS[leTrans[D, E]]
 ?- plus[succ[zero], succ[succ[zero]], R]
 
 -- 「ある R があって」: どんな M, N にも和がある
-theorem plusTotal[M : nat, N : nat] shows exists R in plus[M, N, R]
+theorem plusTotal[M : nat, N : nat] shows exists R : nat in plus[M, N, R]
 proof plusTotal[zero, N] by plusZ
-proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
+proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in plusS[D]
 
 -- どんな M, N も、どちらかが小さいか等しい
 either :: nat, nat
@@ -67,3 +67,18 @@ theorem leTotal[M : nat, N : nat] shows either[M, N]
 proof leTotal[zero, N] by left[leZ]
 proof leTotal[succ[M], zero] by right[leZ]
 proof leTotal[succ[M], succ[N]] by eitherS[leTotal[M, N]]
+
+-- 掛け算の全域性。受け取った R を、次の定理の値の引数に渡す
+times :: nat, nat -> nat
+
+---------------- timesZ
+times[zero, N, zero]
+
+times[M, N, R]   plus[N, R, S]
+---------------- timesS
+times[succ[M], N, S]
+
+theorem timesTotal[M : nat, N : nat] shows exists R : nat in times[M, N, R]
+proof timesTotal[zero, N] by timesZ
+proof timesTotal[succ[M], N] by
+  obtain D[R] from timesTotal[M, N] in obtain E[S] from plusTotal[N, R] in timesS[D, E]

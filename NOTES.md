@@ -23,9 +23,10 @@
 - `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。
   - 定理は「`X : 型` について判断 `G`」か「仮定の判断が導けるなら `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
   - 仮定のある定理は、導出の形で場合分けする。交換法則と推移律は `examples/arith.mf`。
-  - 「ある」の結論は `shows exists R in J`。仮定のない定理だけ（仮定ありにも許すと循環が作れる）。
+  - 「ある」の結論は `shows exists R : T in J`。使う側は `obtain D[R] from 定理[..] in` で順に受け取る（順に受け取るので循環が作れない）。
+  - 型変数のある定理も書ける。リストの結合法則は `examples/list.mf`。
   - 検査は、項の型（単一化）、網羅性、停止性の 3 つ。`errors_sound` で健全性を証明した。
-  - 次の一歩の候補: 型変数のある定理、仮定のある定理の「ある」、Isabelle 風の書き方との比較。
+  - 次の一歩の候補: Isabelle 風の書き方との比較、仮定のある定理での値の場合分け、3 段目の網羅性。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

@@ -98,34 +98,51 @@ proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
 ## 5. 「ある」の結論
 
 ```
-theorem plusTotal[M : nat, N : nat] shows exists R in plus[M, N, R]
+theorem plusTotal[M : nat, N : nat] shows exists R : nat in plus[M, N, R]
 proof plusTotal[zero, N] by plusZ
-proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
+proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in plusS[D]
 ```
 
-値の引数と「ある」変数は、単一化での扱いが逆になる。
+値の引数と「ある」変数は、扱いが逆になる。
 
 | | 定理を証明する時 | 定理を使う時 |
 | --- | --- | --- |
 | 値の引数 `M` | 固定（任意の値） | 渡した値 |
-| 「ある」変数 `R` | 単一化で決めてよい（自分で選ぶ） | 固定（何かは分からない） |
+| 「ある」変数 `R` | 単一化で決めてよい（自分で選ぶ）。型が合うかを確かめる | 固定（何かは分からない） |
 
-`plusTotal[M, N]` を使う側は、「ある値 `W` があって `plus[M, N, W]`」だけを知る。
-`W` を `zero` などと決めつけると、項が合わないというエラーになる。
+使う側は `obtain D[R] from 定理[...] in` で受け取る。`R` は値、`D` は「`R` についての判断」の導出。
+上の行で受け取ったものだけが下の行で使えるので、「2 つの定理の結果が互いの入力になる」
+ような循環は書けない。
 
-`W` は引数 `M`, `N` から決まる値（関数の結果）として扱う。
-仮定のある定理にも「ある」を許すと、2 つの補題の結果が互いの入力になる循環が作れて、
-正しくない判断が証明できてしまうので、今は仮定のない定理に限っている。
+受け取った `R` は型が分かっているので、次の定理の値の引数に渡せる（掛け算の全域性）。
+
+```
+proof timesTotal[succ[M], N] by
+  obtain D[R] from timesTotal[M, N] in obtain E[S] from plusTotal[N, R] in timesS[D, E]
+```
 
 帰納法の仮定の結果で場合を分けたい時は、仮定のある補題にする
 （[arith.mf](../examples/arith.mf) の `eitherS` と `leTotal`）。
+
+## 型変数のある定理
+
+```
+theorem appendNil[X : list[a]] shows append[X, [], X]
+proof appendNil[[]] by nil
+proof appendNil[[H | T]] by cons[appendNil[T]]
+```
+
+`a` がどんな型でも成り立つ、という定理。`a` の値は形で分けられない。
+使う時は、渡す値の型（`list[nat]` など）から `a` を決める。
+
+リストの結合法則は [list.mf](../examples/list.mf)。
 
 ## 6. 検査器が正しいことの証明
 
 [DepProofs/Sound.lean](../DepProofs/Sound.lean) の `errors_sound`:
 
-> エラーがなければ、どの定理も、引数の型のどんな値についても、仮定が規則だけで導けるなら、
-> 判断も**規則だけで**導ける。「ある」変数の値は、そうなる値が取れる。
+> エラーがなければ、どの定理も、型変数がどんな型でも、引数の型のどんな値についても、
+> 仮定が規則だけで導けるなら、判断も**規則だけで**導ける。「ある」変数の値は、型の合う値が取れる。
 
 「規則だけで導ける」は、次の 2 行の仕様 `Proves`。
 

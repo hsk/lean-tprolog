@@ -1,0 +1,38 @@
+-- 型変数のある定理: リストの結合
+#use dep
+
+list[a] ::= [] | [a | list[a]]
+
+append :: list[a], list[a] -> list[a]
+
+---------------- nil
+append[[], Y, Y]
+
+append[X, Y, Z]
+---------------- cons
+append[[H | X], Y, [H | Z]]
+
+theorem appendNil[X : list[a]] shows append[X, [], X]
+proof appendNil[[]] by nil
+proof appendNil[[H | T]] by cons[appendNil[T]]
+
+-- 結合の結果は必ずある
+theorem appendTotal[X : list[a], Y : list[a]] shows exists Z : list[a] in append[X, Y, Z]
+proof appendTotal[[], Y] by nil
+proof appendTotal[[H | T], Y] by obtain D[Z] from appendTotal[T, Y] in cons[D]
+
+-- 結合法則: (X ++ Y) ++ Z = R なら、ある B = Y ++ Z があって X ++ B = R
+assoc :: list[a], list[a], list[a] -> list[a]
+
+append[Y, Z, B]   append[X, B, R]
+---------------- assocI
+assoc[X, Y, Z, R]
+
+theorem assocStep[D : append[[H | X], Y, [H | A]], F : assoc[X, Y, Z, R]] shows assoc[[H | X], Y, Z, [H | R]]
+proof assocStep[cons[D], assocI[P, Q]] by assocI[P, cons[Q]]
+
+theorem appendAssoc[D : append[X, Y, A], E : append[A, Z, R]] shows assoc[X, Y, Z, R]
+proof appendAssoc[nil, E] by assocI[E, nil]
+proof appendAssoc[cons[D], cons[E]] by assocStep[cons[D], appendAssoc[D, E]]
+
+?- append[[a, b], [c], R]

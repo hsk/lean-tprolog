@@ -22,6 +22,14 @@ proof plusSucc[plusZ] by plusZ
 proof plusSucc[plusS[E]] by plusS[plusSucc[E]]
 ```
 
+結論が「ある `R` があって」の定理は、使う側が `obtain` で順に受け取る。
+
+```
+theorem plusTotal[M : nat, N : nat] shows exists R : nat in plus[M, N, R]
+proof plusTotal[zero, N] by plusZ
+proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in plusS[D]
+```
+
 検査することは 3 つ。
 
 1. **項の型**: 各場合の証明の項が、その場合の判断を本当に示している（`collect` と単一化）
@@ -42,11 +50,19 @@ inductive Pf where
   /-- `i` 番目の仮定。 -/
   | hyp (i : Nat)
 
+/-- `obtain D[R] from 定理[値] in ...` の、定理を使う所。 -/
+structure Call where
+  name : String
+  args : List Term
+  subs : List Pf
+
 structure Case where
   /-- 値の引数ごとの形。 -/
   pats : List Term
   /-- 仮定ごとの形。`some r` は規則 `r` でできた場合、`none` は分けない。 -/
   dpats : List (Option Nat) := []
+  /-- 先に使って、結果を受け取る定理。順に並ぶ。 -/
+  lets : List Call := []
   proof : Pf
   /-- 表示用の変数の名前。 -/
   names : List String := []
@@ -63,8 +79,8 @@ structure Thm where
   goal : Term
   cases : List Case
   names : List String := []
-  /-- 「あって」の変数（存在）。値の引数より後の番号。仮定のある定理には付けられない。 -/
-  exs : List Nat := []
+  /-- 「ある」変数の番号（値の引数より後）と、型。 -/
+  exs : List (Nat × Pat) := []
 
 /-! ## 固定した変数
 
@@ -75,10 +91,24 @@ def rig (n : Nat) : Term := .node none (.rule (String.ofList (List.replicate n '
 
 def rigid (t : Term) : Term := t.sub rig
 
-/-- 定理 `name` を値 `args` に使った時の、`j` 番目の変数の値。
-「ある」と言われるだけで何かは分からないので、固定した定数にする。引数が同じなら同じ値。 -/
-def witness (name : String) (j : Nat) (args : List Term) : Term :=
-  .node none (.rule name) (rig j :: args)
+/-- 固定した定数の番号が、すべて `n` より小さい。 -/
+def rigBelow (n : Nat) : Term → Bool
+  | .var _ => true
+  | .node _ (.rule s) [] => decide (s.length < n)
+  | .node _ _ as => as.attach.all fun ⟨a, _⟩ => rigBelow n a
+
+/-- 固定した定数を変数に戻す。変数が残っていれば `none`。 -/
+def unrigid? : Term → Option Term
+  | .var _ => none
+  | .node _ (.rule s) [] => some (.var s.length)
+  | .node sp l as =>
+    let r : Option (List Term) := as.attach.mapM fun a => unrigid? a.1
+    r.map fun bs => .node sp l bs
+termination_by t => sizeOf t
+decreasing_by
+  have := List.sizeOf_lt_of_mem a.2
+  simp +arith
+  omega
 
 def noRigid : Term → Bool
   | .var _ => true
@@ -96,12 +126,23 @@ def bound (L : List Term) : Nat :=
 /-- 定理の変数の数。 -/
 def Thm.nvars (t : Thm) : Nat := max t.types.length (bound (t.goal :: t.hyps))
 
+def Thm.exIdx (t : Thm) : List Nat := t.exs.map (·.1)
+
 /-! ## 1. 証明の項が示すもの
 
 項をたどって、成り立たないといけない等式を集める。
 規則の変数は新しい番号にして、単一化で決める。 -/
 
 abbrev Eqs := List (Term × Term)
+
+/-- 定理の型変数を、渡す値の型から推測する（信用しない）。 -/
+def instOf (g : Grammar) (Γ : Poly.Env) (types : List Pat) (args : List Term) : Poly.Inst :=
+  (types.zip args).foldl (fun σ p => Poly.infer g Γ σ p.1 p.2) []
+
+/-- 渡す値が、型変数を置き換えた引数の型に合う。 -/
+def argsOk (g : Grammar) (Γ : Poly.Env) (types : List Pat) (args : List Term) : Bool :=
+  args.all noRigid &&
+    (types.zip args).all fun p => Poly.has g Γ (Poly.tsub (instOf g Γ types args).fn p.1) p.2
 
 mutual
 /-- `pf` が `goal` の証明であるための等式。`H` は使える仮定、`n` は次に使う変数の番号。 -/
@@ -122,12 +163,12 @@ def collect (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : 
     unless args.length = t.types.length do throw s!"定理 {name} の値の引数は {t.types.length} 個です"
     unless subs.length = t.hyps.length do
       throw s!"定理 {name} の仮定は {t.hyps.length} 個です（{subs.length} 個渡しています）"
-    unless args.all noRigid && (t.types.zip args).all (fun p => Poly.has g Γ p.1 p.2) do
-      throw s!"定理 {name} の引数の型が合いません"
-    -- 値の引数は渡したもの、仮定にだけ出てくる値は単一化で決める。「ある」値は固定する
+    unless t.exs.isEmpty do
+      throw s!"定理 {name} には「ある」があるので、'obtain ... from {name}[...] in' で受け取ります"
+    unless argsOk g Γ t.types args do throw s!"定理 {name} の引数の型が合いません"
+    -- 値の引数は渡したもの、仮定にだけ出てくる値は単一化で決める
     let τ : Nat → Term := fun j =>
-      if t.exs.contains j then witness name j (args.map rigid)
-      else (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
+      (args.map rigid)[j]?.getD (.var (n + (j - t.types.length)))
     let (eqs, m) ← collectList g P thms H Γ subs (t.hyps.map (Term.sub τ))
       (n + (t.nvars - t.types.length))
     return ((goal, t.goal.sub τ) :: eqs, m)
@@ -151,6 +192,9 @@ def Pf.substList (σ : Prolog.Subst) : List Pf → List Pf
   | [] => []
   | p :: ps => p.subst σ :: Pf.substList σ ps
 end
+
+def Call.subst (σ : Prolog.Subst) (l : Call) : Call :=
+  { l with args := l.args.map σ.apply, subs := Pf.substList σ l.subs }
 
 /-! ## 2. 網羅性
 
@@ -280,8 +324,12 @@ def smaller (p a : Term) : Bool :=
   | .var x => !isVarPat p && p.vars.contains x
   | _ => false
 
+/-- 場合の中で呼んでいる定理すべて。 -/
+def bodyCalls (lets : List Call) (pf : Pf) : List (String × List Term × List Pf) :=
+  lets.flatMap (fun l => (l.name, l.args, l.subs) :: callsList l.subs) ++ calls pf
+
 def decreasesAt (t : Thm) (k : Nat) : Bool :=
-  t.cases.all fun c => (calls c.proof).all fun q =>
+  t.cases.all fun c => (bodyCalls c.lets c.proof).all fun q =>
     q.1 != t.name ||
       match c.pats[k]?, q.2.1[k]? with
       | some p, some a => smaller p a
@@ -289,11 +337,11 @@ def decreasesAt (t : Thm) (k : Nat) : Bool :=
 
 def decreases (t : Thm) : Bool :=
   (calls_ t).all (fun q => q.1 != t.name) || (List.range t.types.length).any (decreasesAt t)
-where calls_ (t : Thm) := t.cases.flatMap fun c => calls c.proof
+where calls_ (t : Thm) := t.cases.flatMap fun c => bodyCalls c.lets c.proof
 
 /-- 仮定のある定理の停止性: 自分を呼ぶ時は、1 番目の仮定に、その中身の導出を渡す。 -/
-def hypDecreases (name : String) (count : Nat) (pf : Pf) : Bool :=
-  (calls pf).all fun q =>
+def hypDecreases (name : String) (count : Nat) (lets : List Call) (pf : Pf) : Bool :=
+  (bodyCalls lets pf).all fun q =>
     q.1 != name ||
       match q.2.2 with
       | .hyp i :: _ => decide (i < count)
@@ -324,15 +372,67 @@ def firstFail (eqs : Eqs) : Term × Term :=
     | .ok σ => (σ.apply a, σ.apply b)
     | _ => (a, b)
 
-/-- 証明の項が、仮定 `H` のもとで `goal` の証明になっている。 -/
-def checkProof (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : Poly.Env)
-    (c : Case) (pf : Pf) (goal : Term) (n : Nat) : Except CheckError Unit :=
-  match collect g P thms H Γ pf goal n with
+/-- `obtain` 1 つ。`w` は、受け取る値の最初の番号。
+返すのは、増える仮定と、受け取った値の型と、次の番号。 -/
+def checkLet (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : Poly.Env)
+    (l : Call) (w : Nat) : Except String (Term × Poly.Env × Nat) := do
+  let some u := thms.find? (·.name == l.name) | throw s!"定理 {l.name} は、まだ使えません"
+  unless l.args.length = u.types.length do
+    throw s!"定理 {l.name} の値の引数は {u.types.length} 個です"
+  unless l.subs.length = u.hyps.length do
+    throw s!"定理 {l.name} の仮定は {u.hyps.length} 個です（{l.subs.length} 個渡しています）"
+  unless argsOk g Γ u.types l.args do throw s!"定理 {l.name} の引数の型が合いません"
+  let n := w + u.exs.length
+  -- 「ある」値は、新しい固定した定数になる
+  let τ : Nat → Term := fun j =>
+    match u.exs.findIdx? (·.1 == j) with
+    | some i => rig (w + i)
+    | none => (l.args.map rigid)[j]?.getD (.var (n + j))
+  let (eqs, _) ← collectList g P thms H Γ l.subs (u.hyps.map (Term.sub τ)) (n + u.nvars)
+  let σ ← match Prolog.unifyList 100000 eqs with
+    | .ok σ => pure σ
+    | _ => throw s!"定理 {l.name} の仮定に、渡した証明が合いません"
+  let G := σ.apply (u.goal.sub τ)
+  unless G.vars.isEmpty && rigBelow n G &&
+      u.goal.vars.all (fun j => u.exIdx.contains j || rigBelow w (σ.apply (τ j))) do
+    throw s!"定理 {l.name} の結論の値が決まりません"
+  let s := (instOf g Γ u.types l.args).fn
+  return (G, u.exs.mapIdx (fun i p => (w + i, Poly.tsub s p.2)), n)
+
+def checkLets (g : Grammar) (P : Program) (thms : List Thm) :
+    List Call → List Term → Poly.Env → Nat → Except String (List Term × Poly.Env × Nat)
+  | [], H, Γ, w => return (H, Γ, w)
+  | l :: ls, H, Γ, w => do
+    let (G, Γ', w') ← checkLet g P thms H Γ l w
+    checkLets g P thms ls (H ++ [G]) (Γ ++ Γ') w'
+
+/-- 最後の項が、判断の証明になっている。値の引数（と仮定の値）`j` は `V j` に固定し、
+「ある」値は単一化で決めて、型を確かめる。 -/
+def checkFinal (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : Poly.Env)
+    (t : Thm) (c : Case) (pf : Pf) (V : Nat → Term) (m : Nat) : Except CheckError Unit :=
+  let τ : Nat → Term := fun j => if t.exIdx.contains j then .var (m + j) else rigid (V j)
+  match collect g P thms H Γ pf (t.goal.sub τ) (m + t.nvars) with
   | .error e => .error (.case c e)
   | .ok (eqs, _) =>
     match Prolog.unifyList 100000 eqs with
-    | .ok _ => .ok ()
+    | .ok σ =>
+      if t.exs.all (fun p =>
+          match unrigid? (σ.apply (.var (m + p.1))) with
+          | some u => Poly.has g Γ p.2 u
+          | none => false) then .ok ()
+      else .error (.case c "「ある」値が決まらないか、型が合いません")
     | _ => .error (.mismatch c (firstFail eqs).1 (firstFail eqs).2)
+
+/-- 場合の右側。`base` は、この場合で使っている変数より後の番号。 -/
+def checkBody (g : Grammar) (P : Program) (thms : List Thm) (H : List Term) (Γ : Poly.Env)
+    (t : Thm) (c : Case) (lets : List Call) (pf : Pf) (V : Nat → Term) (base : Nat) :
+    Except CheckError Unit := do
+  unless H.all (rigBelow base) && Γ.all (fun p => decide (p.1 < base)) &&
+      t.goal.vars.all (fun j => t.exIdx.contains j || (noRigid (V j) && rigBelow base (rigid (V j)))) do
+    throw (.case c "使えないラベルがあります")
+  match checkLets g P thms lets H Γ base with
+  | .error e => throw (.case c e)
+  | .ok (H', Γ', m) => checkFinal g P thms H' Γ' t c pf V m
 
 /-- 仮定のない定理の場合: 値の形で分ける。 -/
 def checkCase (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (c : Case) :
@@ -343,11 +443,7 @@ def checkCase (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (c : Case)
   let Γ ← match Poly.bindAll g [] (t.types.zip c.pats) with
     | .ok Γ => pure Γ
     | .error e => throw (.case c e.msg)
-  -- 「ある」変数は、証明の項が決める
-  let N := bound c.pats
-  let τ : Nat → Term := fun j =>
-    if t.exs.contains j then .var (N + j) else rigid ((c.pats[j]?).getD (.var j))
-  checkProof g P thms [] Γ c c.proof (t.goal.sub τ) (N + t.nvars)
+  checkBody g P thms [] Γ t c c.lets c.proof (fun j => (c.pats[j]?).getD (.var j)) (bound c.pats)
 
 def isVarAt (i : Nat) : Term → Bool
   | .var x => x == i
@@ -368,24 +464,24 @@ def checkDeriv (g : Grammar) (P : Program) (thms : List Thm) (t : Thm) (c : Case
       (t.types.zip ((List.range t.types.length).map fun j => σ.apply (.var j))) with
     | .ok Γ => pure Γ
     | .error e => throw (.case c e.msg)
-  unless (H.map σ.apply).all noRigid && noRigid (σ.apply t.goal) do
-    throw (.case c "使えないラベルがあります")
+  unless (H.map σ.apply).all noRigid do throw (.case c "使えないラベルがあります")
   let pf := c.proof.subst σ
-  unless hypDecreases t.name (firstCount P c.dpats) pf do throw .termination
-  checkProof g P thms (H.map fun h => rigid (σ.apply h)) Γ c pf (rigid (σ.apply t.goal)) n
+  let lets := c.lets.map (Call.subst σ)
+  unless hypDecreases t.name (firstCount P c.dpats) lets pf do throw .termination
+  checkBody g P thms (H.map fun h => rigid (σ.apply h)) Γ t c lets pf (fun j => σ.apply (.var j)) n
 
 /-- 定理 1 つの検査。`earlier` は、前に確かめた定理。 -/
 def checkThm (g : Grammar) (P : Program) (earlier : List Thm) (t : Thm) :
     Except CheckError Unit := do
   unless noRigid t.goal && t.hyps.all noRigid do throw (.decl "判断に使えないラベルがあります")
-  unless t.types.all Poly.noTvar do throw (.decl "定理の引数の型に、型変数はまだ使えません")
+  unless g.all (fun d => d.alts.all Poly.noTvar) do throw (.decl "型の定義に型変数があります")
   if earlier.any (·.name == t.name) then throw (.decl "同じ名前の定理があります")
-  unless t.exs.all (t.types.length ≤ ·) do throw (.decl "「ある」変数が、値の引数と重なっています")
-  unless t.exs.isEmpty || t.hyps.isEmpty do
-    throw (.decl "仮定のある定理には、まだ「ある」を付けられません")
+  unless decide t.exIdx.Nodup && t.exIdx.all (t.types.length ≤ ·) &&
+      t.hyps.all (fun h => h.vars.all (fun v => !t.exIdx.contains v)) do
+    throw (.decl "「ある」変数が、値の引数や仮定の変数と重なっています")
   if t.hyps.isEmpty then
-    unless t.goal.vars.all (fun x => x < t.types.length || t.exs.contains x) do
-      throw (.decl "判断の変数は、引数に書いたものだけです")
+    unless t.goal.vars.all (fun x => decide (x < t.types.length) || t.exIdx.contains x) do
+      throw (.decl "判断の変数は、引数に書いたものと「ある」変数だけです")
     t.cases.forM (checkCase g P (t :: earlier) t)
     match missing g 100 t.types (t.cases.map (·.pats)) with
     | some w => throw (.missing w)

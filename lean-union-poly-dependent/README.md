@@ -24,12 +24,18 @@ proof plusComm[N, plusZ] by plusZero[N]
 proof plusComm[N, plusS[E]] by plusSucc[plusComm[N, E]]
 ```
 
-「ある `R` があって」という結論は `exists R in` で書く。
+「ある `R` があって」という結論は `exists R : 型 in` で書き、使う側は `obtain` で順に受け取る。
 
 ```
-theorem plusTotal[M : nat, N : nat] shows exists R in plus[M, N, R]
+theorem plusTotal[M : nat, N : nat] shows exists R : nat in plus[M, N, R]
 proof plusTotal[zero, N] by plusZ
-proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
+proof plusTotal[succ[M], N] by obtain D[R] from plusTotal[M, N] in plusS[D]
+```
+
+型変数のある定理も書ける。リストの結合法則は [examples/list.mf](examples/list.mf)。
+
+```
+theorem appendNil[X : list[a]] shows append[X, [], X]
 ```
 
 仕組みの説明は [docs/walkthrough.md](docs/walkthrough.md)。
@@ -38,9 +44,7 @@ proof plusTotal[succ[M], N] by plusS[plusTotal[M, N]]
 
 - 仮定のある定理で、値の引数を場合分けすること（値は変数のまま置く）
 - 仮定の形を 2 段以上書くこと（`leS[leS[D]]`）。補題に分ける
-- 仮定のある定理に `exists` を付けること（進行性のような定理にはまだ足りない）
-- `exists` の値に名前を付けて、別の定理の値の引数に渡すこと
-- 型変数のある定理
+- 受け取った導出を、その場で場合分けすること（仮定のある補題に分ける）
 - もっと複雑な停止性（辞書式順序など）。仮定のある定理は、1 番目の仮定の中身を 1 番目に渡す形だけ
 - 規則の型検査はモードの検査も兼ねるので、`le[M, K] :- le[M, N], le[N, K]` のように入力が決まらない規則は書けない（定理としては書ける）
 - Isabelle 風の書き方との比較（計画の 4 段目）
