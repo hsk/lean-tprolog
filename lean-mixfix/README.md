@@ -57,7 +57,7 @@ a ;; b                           -- 1 行に複数書くときは ;;
 
 ## まだないもの
 
-- `#rule`、`#name` の書き方の仕様。仕様（`Proofs/Spec.lean`）があるのは、式、横線の規則、項目の区切り。
+- `File.items'` が、仕様の項目を順に処理することの証明。仕様（`Proofs/Spec.lean`）があるのは、式、横線の規則、`#rule` と `#name`、項目の区切り。
 - 位置の範囲（終わりの位置）のテスト。
 - 数と名前の区別。`1` も名前として読む。文字列もまだない。
 
@@ -68,5 +68,6 @@ a ;; b                           -- 1 行に複数書くときは ;;
 - 往復: 表示できたら、必ず読み直せて同じ木になる。式は `roundtrip`、横線の規則は `roundtrip_rule`（`Proofs/Roundtrip.lean`）。
 - 式の構文解析は、仕様に対して健全（`Proofs/Sound.lean`）で完全（`Proofs/Complete.lean`）。読み方は 1 つに決まる（`reads_unique`）。
 - 横線の規則も、仕様（`RuleItem`）に対して健全で完全（`rule_sound`、`rule_complete`、`Proofs/RuleRead.lean`）。読み方は 1 つに決まる（`rule_unique`）。
+- `#rule` の `C where P1; P2` と `#name` の名前を含めた項目 1 つも、仕様（`TermItem`）に対して健全で完全（`term_sound`、`term_complete`、`Proofs/TermRead.lean`）。読み方は 1 つに決まる（`term_unique`）。
 - 項目の区切りは、仕様（`Items`）と同じ結果になる（`file_items_iff`、`Proofs/LexOrder.lean`）。`lex` の語が前から順に並ぶことも示した（`lex_ordered`）。
 - 演算子の表を連想配列で引く版（`Ops.index`）は、先頭から探す版（`Ops.lookup`）と同じ関数（`index_eq`、`Proofs/Index.lean`）。だから高速化しても意味は変わらない: `parse` は `List` で探す `parseWith ops.lookup` と、`parseProgram` は `File.file Ops.lookup` と同じ結果を返す（`parse_eq`、`parseProgram_eq`）。ほかの証明は `Ops.lookup` について書いてある。

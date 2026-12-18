@@ -9,5 +9,6 @@ import Proofs.Spec
 import Proofs.Sound
 import Proofs.Complete
 import Proofs.RuleRead
+import Proofs.TermRead
 import Proofs.ItemRead
 import Proofs.LexOrder

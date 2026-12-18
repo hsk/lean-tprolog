@@ -6,7 +6,8 @@ import Mixfix
 「この語の並びは、この木と読める」を、規則の集まりとして書く。
 実装（`Mixfix/Parser.lean`）とは独立で、燃料も読む順序もない。
 
-範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）、項目の区切り（`Items`）。`#rule`、`#name` の書き方はまだ入れていない。
+範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）、`#rule` と `#name` の書き方（`TermItem`）、項目の区切り（`Items`）。
+証明は `Proofs/Sound.lean`、`Complete.lean`、`RuleRead.lean`、`TermRead.lean`、`ItemRead.lean`、`LexOrder.lean`。
 -/
 namespace Mixfix.Spec
 
@@ -144,8 +145,7 @@ def Reads (ops : Ops) (ws : Words) (t : Hedge Unit) : Prop :=
 /-! ## 横線の規則
 
 項目の中の、括弧の外にあって行の先頭にある最初の `---` が横線。
-上は前提の並び、横線と同じ行の残りは規則の名前、その後ろは結論 1 つ。
-（`#rule`、`#name` の書き方はまだ入れていない。） -/
+上は前提の並び、横線と同じ行の残りは規則の名前、その後ろは結論 1 つ。 -/
 
 /-- 語の列を左から読んだときの括弧の深さ。 -/
 def Depth (d : Nat) (ws : Words) : Nat := ws.foldl (fun d t => File.depthAfter d t.text) d
@@ -184,6 +184,86 @@ inductive RuleItem (ops : Ops) : Words → Hedge Unit → Prop where
       (C.head?.all fun t => t.span.start.line != bar.span.start.line) = true →
       RuleName N name → Reads ops C c →
       RuleItem ops (before ++ bar :: N ++ C) (.node () (.rule name) (ps ++ [c]))
+
+/-! ## `#rule` と `#name`
+
+`#rule _where_ _;_` を宣言すると、`C where P1; P2` は前提 `P1`、`P2` と結論 `C` の規則。
+`#name (E-_)` を宣言すると、項目の先頭か末尾の `(E-…)` は規則の名前。両方には書けない。 -/
+
+/-- 語の列 `N` はすき間なく並び、つなぐと `name`。 -/
+def Glued (N : Words) (name : String) : Prop :=
+  (N.tail.all (·.glued)) = true ∧ name = String.join (N.map (·.text))
+
+/-- 項目の先頭の `(名前)`。後ろに何か残ること。 -/
+def LeadName (ops : Ops) (item : Words) (name : String) (rest : Words) : Prop :=
+  ∃ o inner c, item = o :: inner ++ c :: rest ∧ rest ≠ [] ∧ o.text = "(" ∧ c.text = ")" ∧
+    (∀ t ∈ inner, t.text ≠ ")") ∧ Glued inner name ∧ ops.isRuleName name = true
+
+/-- 項目の末尾の `(名前)`。前に何か残ること。 -/
+def TrailName (ops : Ops) (item : Words) (name : String) (rest : Words) : Prop :=
+  ∃ o inner c, item = rest ++ o :: inner ++ [c] ∧ rest ≠ [] ∧ o.text = "(" ∧ c.text = ")" ∧
+    (∀ t ∈ inner, t.text ≠ "(") ∧ Glued inner name ∧ ops.isRuleName name = true
+
+/-- 末尾の名前を外す。なければ名前は空で、項目はそのまま。 -/
+def DropTrail (ops : Ops) (item : Words) (name : String) (rest : Words) : Prop :=
+  TrailName ops item name rest ∨ (name = "" ∧ rest = item ∧ ∀ n r, ¬ TrailName ops item n r)
+
+/-- 括弧の外に、語 `w` が出てこない（読み始めの深さは `d`）。 -/
+def NoTop (w : String) (d : Nat) (ws : Words) : Prop :=
+  ∀ X t Y, ws = X ++ t :: Y → Depth d X = 0 → t.text ≠ w
+
+/-- 項目で最初の、`#rule` で宣言した語の宣言が `decl`。 -/
+def FirstRule (ops : Ops) (item : Words) (decl : Op) : Prop :=
+  ∃ X t Y, item = X ++ t :: Y ∧ (∀ u ∈ X, ops.ruleOf u.text = none) ∧ ops.ruleOf t.text = some decl
+
+/-- `sep` で区切った前提の並び。どの前提も空でない（`Reads` は空の列を読まない）。 -/
+inductive SepList (ops : Ops) (sep : String) : Words → List (Hedge Unit) → Prop where
+  | last {ws p} : NoTop sep 0 ws → Reads ops ws p → SepList ops sep ws [p]
+  | cons {ws s rest p ps} : NoTop sep 0 ws → Depth 0 ws = 0 → s.text = sep → Reads ops ws p →
+      SepList ops sep rest ps → SepList ops sep (ws ++ s :: rest) (p :: ps)
+
+/-- `C where P1; P2` の形。最初の規則の語の宣言 `decl` について、その語 `w` が括弧の外に
+ちょうど 1 つある。前は結論、後ろは区切りで分けた前提。 -/
+inductive WhereItem (ops : Ops) : Words → List (Hedge Unit) → Hedge Unit → Prop where
+  | mk {concl w body decl ps c} :
+      FirstRule ops (concl ++ w :: body) decl → w.text = decl.lead →
+      NoTop decl.lead 0 concl → Depth 0 concl = 0 → NoTop decl.lead 0 body →
+      Reads ops concl c → SepList ops (decl.names.tail.headD "") body ps →
+      WhereItem ops (concl ++ w :: body) ps c
+
+/-- `C where …` の形ではない: 規則の語がないか、最初の規則の語の宣言の語が、括弧の外にない。 -/
+def NoWhere (ops : Ops) (item : Words) : Prop :=
+  (∀ t ∈ item, ops.ruleOf t.text = none) ∨ ∃ decl, FirstRule ops item decl ∧ NoTop decl.lead 0 item
+
+/-- 名前があれば、前提のない規則にする。 -/
+def wrapName (name : String) (c : Hedge Unit) : Hedge Unit :=
+  if name = "" then c else .node () (.rule name) [c]
+
+/-- 横線のない項目。 -/
+inductive PlainItem (ops : Ops) : Words → Hedge Unit → Prop where
+  | single {item name rest c} : DropTrail ops item name rest → NoWhere ops rest → Reads ops rest c →
+      PlainItem ops item (wrapName name c)
+  | where_ {item name rest ps c} : DropTrail ops item name rest → WhereItem ops rest ps c →
+      PlainItem ops item (.node () (.rule name) (ps ++ [c]))
+
+/-- 先頭の名前を除いた項目。 -/
+inductive BodyItem (ops : Ops) : Words → Hedge Unit → Prop where
+  | rule {item t} : RuleItem ops item t → BodyItem ops item t
+  | plain {item t} : (∀ X bar Y, item = X ++ bar :: Y → ¬ IsBar 0 [] X bar) → PlainItem ops item t →
+      BodyItem ops item t
+
+/-- 先頭の名前 `name` を、項目の木に付ける。 -/
+inductive Named : String → Hedge Unit → Hedge Unit → Prop where
+  | none {t} : Named "" t t
+  | rule {name cs} : name ≠ "" → Named name (.node () (.rule "") cs) (.node () (.rule name) cs)
+  | other {name l cs} : name ≠ "" → (∀ n, l ≠ .rule n) →
+      Named name (.node () l cs) (.node () (.rule name) [.node () l cs])
+
+/-- 指示でない項目 1 つ。 -/
+inductive TermItem (ops : Ops) : Words → Hedge Unit → Prop where
+  | lead {item name rest t₀ t} : LeadName ops item name rest → BodyItem ops rest t₀ → Named name t₀ t →
+      TermItem ops item t
+  | nolead {item t} : (∀ n r, ¬ LeadName ops item n r) → BodyItem ops item t → TermItem ops item t
 
 /-! ## 項目の区切り
 
