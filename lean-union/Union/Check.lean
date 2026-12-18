@@ -63,6 +63,14 @@ def requireHas (g : Grammar) (Γ : Env) (T : Pat) (e : Term) (msg : String) : Ex
   else throw { msg, term := e, expected := some T,
                actual := match e with | .var x => Γ.lookup x | _ => none }
 
+/-- 二つの分かれ道の後で成り立つ型。両方で分かる変数だけが残り、型は合わせたものになる。 -/
+def join (g : Grammar) (x y : Env) : Env :=
+  x.filterMap fun p => y.findSome? fun q =>
+    if q.1 = p.1 then
+      if subtype g p.2 q.2 then some (p.1, q.2)
+      else if subtype g q.2 p.2 then some p else some (p.1, orType p.2 q.2)
+    else none
+
 /-- 型 `T` の値を、形 `pat` で受ける。変数の型が分かる。 -/
 def bind (g : Grammar) (Γ : Env) (T : Pat) : Term → Except Err Env
   | .var x => pure (if has g Γ T (.var x) then Γ else (x, T) :: Γ)
@@ -71,12 +79,15 @@ def bind (g : Grammar) (Γ : Env) (T : Pat) : Term → Except Err Env
       if has g Γ T (.node sp l []) then pure Γ
       else throw { msg := "この型の値には、ならない形です", term := .node sp l as, expected := some T }
     else
+      let one (Ts : List Pat) : Except Err Env :=
+        (Ts.zip as.attach).foldlM (fun Γ p => bind g Γ p.1 p.2.1) Γ
       match (shapesOf g T).filterMap (fun
           | .node l' Ts => if l' = l ∧ Ts.length = as.length then some Ts else none
           | _ => none) with
-      | [Ts] => (Ts.zip as.attach).foldlM (fun Γ p => bind g Γ p.1 p.2.1) Γ
       | [] => throw { msg := "この型の値には、ならない形です", term := .node sp l as, expected := some T }
-      | _ => throw { msg := "型のどの形か、決められません", term := .node sp l as, expected := some T }
+      | Ts :: rest => do
+        -- 同じ形が複数あれば、どれでも成り立つ型にする
+        rest.foldlM (fun acc Us => return join g acc (← one Us)) (← one Ts)
 termination_by t => sizeOf t
 decreasing_by
   have := List.sizeOf_lt_of_mem p.2.2
@@ -103,14 +114,6 @@ decreasing_by
   have := List.sizeOf_lt_of_mem a.2
   simp +arith
   omega
-
-/-- 二つの分かれ道の後で成り立つ型。両方で分かる変数だけが残り、型は合わせたものになる。 -/
-def join (g : Grammar) (x y : Env) : Env :=
-  x.filterMap fun p => y.findSome? fun q =>
-    if q.1 = p.1 then
-      if subtype g p.2 q.2 then some (p.1, q.2)
-      else if subtype g q.2 p.2 then some p else some (p.1, orType p.2 q.2)
-    else none
 
 def bound (Γ : Env) (t : Term) : Except Err Unit :=
   if t.vars.all fun x => Γ.any (·.1 == x) then pure ()

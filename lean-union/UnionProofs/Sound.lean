@@ -250,6 +250,43 @@ theorem foldlM_inv {α β ε} {P : β → Prop} {f : β → α → Except ε β}
       exact ih c b' (fun y hy => hf y (List.mem_cons_of_mem _ hy)) h
         (hf x List.mem_cons_self b c e hb)
 
+theorem bind_ok {ε α β} {x : Except ε α} {f : α → Except ε β} {c : β} (h : x >>= f = .ok c) :
+    ∃ b, x = .ok b ∧ f b = .ok c := by
+  cases x with
+  | error => cases h
+  | ok b => exact ⟨b, rfl, h⟩
+
+theorem join_sound {g θ x y} (h : EnvOk g θ x ∨ EnvOk g θ y) : EnvOk g θ (join g x y) := by
+  intro r hr
+  simp only [join, List.mem_filterMap] at hr
+  obtain ⟨p, hp, hf⟩ := hr
+  obtain ⟨q, hq, e⟩ := List.exists_of_findSome?_eq_some hf
+  split at e
+  · rename_i hv
+    split at e
+    · rename_i hs
+      simp only [Option.some.injEq] at e
+      subst e
+      rcases h with h | h
+      · exact subtype_sound hs (h p hp)
+      · show HasType g q.2 (θ p.1)
+        rw [← hv]; exact h q hq
+    · split at e
+      · rename_i hs
+        simp only [Option.some.injEq] at e
+        subst e
+        rcases h with h | h
+        · exact h p hp
+        · exact subtype_sound hs (by rw [← hv]; exact h q hq)
+      · simp only [Option.some.injEq] at e
+        subst e
+        rcases h with h | h
+        · exact HasType.mono (fun s hs => by rw [shapesOf_union]; exact List.mem_append_left _ hs)
+            (h p hp)
+        · exact HasType.mono (fun s hs => by rw [shapesOf_union]; exact List.mem_append_right _ hs)
+            (show HasType g q.2 (θ p.1) by rw [← hv]; exact h q hq)
+  · simp at e
+
 theorem bind_sound (g : Grammar) (θ : Nat → Term) (pat : Term) : ∀ Γ T Γ',
     Union.bind g Γ T pat = .ok Γ' → HasType g T (pat.sub θ) → EnvOk g θ Γ → EnvOk g θ Γ' := by
   induction pat using Prolog.Term.induct' with
@@ -269,33 +306,62 @@ theorem bind_sound (g : Grammar) (θ : Nat → Term) (pat : Term) : ∀ Γ T Γ'
       · cases h
     · rename_i hne
       have hne' : as ≠ [] := by simpa using hne
+      simp only at h
       split at h
-      · rename_i Ts hf
-        simp only [sub] at ht
-        have key : ∃ Us, Shape.node l Us ∈ shapesOf g T ∧ Us.length = as.length ∧
-            ∀ p ∈ Us.zip (as.map (sub θ)), HasType g p.1 p.2 := by
-          generalize hm : as.map (sub θ) = m at ht
-          have mne : m ≠ [] := by rw [← hm]; simpa using hne'
-          cases ht with
-          | int => exact absurd rfl mne
-          | num => exact absurd rfl mne
-          | atom => exact absurd rfl mne
-          | node a b c => exact ⟨_, a, by rw [b, ← hm]; simp, c⟩
-        obtain ⟨Us, hs, hl, hc⟩ := key
-        have mem : Us ∈ [Ts] := by
+      · cases h
+      rename_i Ts rest hf
+      simp only [sub] at ht
+      have key : ∃ Us, Us ∈ Ts :: rest ∧ Us.length = as.length ∧
+          ∀ p ∈ Us.zip (as.map (sub θ)), HasType g p.1 p.2 := by
+        generalize hm : as.map (sub θ) = m at ht
+        have mne : m ≠ [] := by rw [← hm]; simpa using hne'
+        cases ht with
+        | int => exact absurd rfl mne
+        | num => exact absurd rfl mne
+        | atom => exact absurd rfl mne
+        | node a b c =>
+          refine ⟨_, ?_, by rw [b, ← hm]; simp, c⟩
           rw [← hf]
-          exact List.mem_filterMap.mpr ⟨_, hs, by simp [hl]⟩
-        have : Us = Ts := by simpa using mem
-        subst this
-        refine foldlM_inv (P := EnvOk g θ) _ _ _ (fun q hq a a' hb ha => ?_) h hΓ
-        refine ih q.2.1 q.2.2 a q.1 a' hb (hc (q.1, q.2.1.sub θ) ?_) ha
+          exact List.mem_filterMap.mpr ⟨_, a, by simp [b, ← hm]⟩
+      obtain ⟨Us, mem, hl, hp⟩ := key
+      have good : ∀ Γ1, (Us.zip as.attach).foldlM (fun (Γ : Env) (p : Pat × {x // x ∈ as}) => Union.bind g Γ p.1 p.2.1) Γ = .ok Γ1 →
+          EnvOk g θ Γ1 := by
+        intro Γ1 h1
+        refine foldlM_inv (P := EnvOk g θ) _ _ _ (fun q hq a a' hb ha => ?_) h1 hΓ
+        refine ih q.2.1 q.2.2 a q.1 a' hb (hp (q.1, q.2.1.sub θ) ?_) ha
         rw [List.zip_map_right, List.mem_map]
         refine ⟨(q.1, q.2.1), ?_, rfl⟩
         have := List.mem_map_of_mem (f := Prod.map id Subtype.val) hq
         rw [← List.zip_map, List.map_id, List.attach_map_subtype_val] at this
         exact this
-      · cases h
-      · cases h
+      obtain ⟨Γ0, h0, h⟩ := bind_ok h
+      have fold : ∀ (L : List (List Pat)) (acc res : Env),
+          L.foldlM (fun acc Vs => do
+            return join g acc (← (Vs.zip as.attach).foldlM (fun (Γ : Env) (p : Pat × {x // x ∈ as}) => Union.bind g Γ p.1 p.2.1) Γ))
+            acc = .ok res →
+          EnvOk g θ acc ∨ Us ∈ L → EnvOk g θ res := by
+        intro L
+        induction L with
+        | nil =>
+          intro acc res h ok
+          cases h
+          exact ok.resolve_right (by simp)
+        | cons V L ihL =>
+          intro acc res h ok
+          rw [List.foldlM_cons] at h
+          obtain ⟨next, h1, h2⟩ := bind_ok h
+          obtain ⟨v, hv, h3⟩ := bind_ok h1
+          cases h3
+          refine ihL _ _ h2 ?_
+          rcases ok with ok | ok
+          · exact .inl (join_sound (.inl ok))
+          · rcases List.mem_cons.mp ok with rfl | ok
+            · exact .inl (join_sound (.inr (good _ hv)))
+            · exact .inr ok
+      refine fold rest Γ0 Γ' h ?_
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact .inl (good _ h0)
+      · exact .inr mem
 
 theorem bindAll_sound {g θ Γ Γ' Ts} {es : List Term} (h : bindAll g Γ Ts es = .ok Γ')
     (ht : Typed g Ts (es.map (sub θ))) (hΓ : EnvOk g θ Γ) : EnvOk g θ Γ' := by
@@ -393,36 +459,6 @@ theorem synth_sound (g : Grammar) (Γ : Env) (θ : Nat → Term) (hΓ : EnvOk g 
         obtain ⟨hm', hz⟩ := zip_attach_mem ha
         exact ih a hm' _ (hp _ hz)
 
-theorem join_sound {g θ x y} (h : EnvOk g θ x ∨ EnvOk g θ y) : EnvOk g θ (join g x y) := by
-  intro r hr
-  simp only [join, List.mem_filterMap] at hr
-  obtain ⟨p, hp, hf⟩ := hr
-  obtain ⟨q, hq, e⟩ := List.exists_of_findSome?_eq_some hf
-  split at e
-  · rename_i hv
-    split at e
-    · rename_i hs
-      simp only [Option.some.injEq] at e
-      subst e
-      rcases h with h | h
-      · exact subtype_sound hs (h p hp)
-      · show HasType g q.2 (θ p.1)
-        rw [← hv]; exact h q hq
-    · split at e
-      · rename_i hs
-        simp only [Option.some.injEq] at e
-        subst e
-        rcases h with h | h
-        · exact h p hp
-        · exact subtype_sound hs (by rw [← hv]; exact h q hq)
-      · simp only [Option.some.injEq] at e
-        subst e
-        rcases h with h | h
-        · exact HasType.mono (fun s hs => by rw [shapesOf_union]; exact List.mem_append_left _ hs)
-            (h p hp)
-        · exact HasType.mono (fun s hs => by rw [shapesOf_union]; exact List.mem_append_right _ hs)
-            (show HasType g q.2 (θ p.1) by rw [← hv]; exact h q hq)
-  · simp at e
 
 /-! ## ゴールの意味 -/
 
@@ -467,12 +503,6 @@ theorem findSig_builtin {g sigs l n s} (hd : declOk g sigs = true)
   simpa using this
 
 /-! ## ゴール -/
-
-theorem bind_ok {ε α β} {x : Except ε α} {f : α → Except ε β} {c : β} (h : x >>= f = .ok c) :
-    ∃ b, x = .ok b ∧ f b = .ok c := by
-  cases x with
-  | error => cases h
-  | ok b => exact ⟨b, rfl, h⟩
 
 theorem forM_ok {α ε} {f : α → Except ε Unit} : ∀ {L : List α}, L.forM f = .ok () →
     ∀ x ∈ L, f x = .ok () := by

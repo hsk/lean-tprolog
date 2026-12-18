@@ -26,6 +26,8 @@ def cases : List (String × String × Option String) := [
   ("再帰型の逆向き", "f :: evenlist\nf[_]\ng :: natlist\ng[L] :- f[L]", some "入力の型が合いません"),
   ("頭の出力", "f :: nat -> even\nf[N, N]", some "頭の出力の型が合いません"),
   ("出力が決まらない", "f :: nat -> nat\nf[N, M]", some "頭の出力の型が合いません"),
+  ("同じ形の選択肢が 2 つ", "pr ::= pair[nat, even] | pair[even, nat]\nh :: pr -> nat\nh[pair[A, B], A]", none),
+  ("同じ形の選択肢は合わせた型になる", "pr ::= pair[nat, even] | pair[even, nat]\nh :: pr -> even\nh[pair[A, B], A]", some "頭の出力の型が合いません"),
   ("形がない", "f :: nat\nf[red]", some "ならない形"),
   ("宣言がない", "f[zero]", some "述語の型の宣言がありません"),
   ("呼ぶ先の宣言がない", "f :: nat\nf[X] :- g[X]", some "型の宣言がない述語"),

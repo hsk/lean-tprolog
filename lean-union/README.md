@@ -67,10 +67,8 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 
 ## まだないもの
 
-- 網羅性の検査
-- 型の引数（`list[a]`）と多相の述語。そのため `append` などの最初からある述語は使えない
+- 網羅性の検査、型の引数（`list[a]`）と多相の述語は [lean-union-poly](../lean-union-poly/) で作った
 - `findall` `call` `forall` `assertz` などの型検査
-- 同じ形の選択肢が 2 つある型を、形で受けること
 
 ## 論文の草稿
 
