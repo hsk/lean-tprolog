@@ -300,6 +300,8 @@ Mycroft と O'Keefe は、Prolog に ML 風の多相の型を入れた [1]。Lak
 
 これらの体系の型は、構成子で区別する型で、部分型はない。本稿は、タグのない木の集合の型に多相を足した。
 
+Lakshman と Reddy は、型の意味の与え方を 2 つに分けている [2]。記述的（descriptive）な見方では、型のない意味が先にあり、型はその性質を述べる。規範的（prescriptive）な見方では、型が言語の意味そのものを決める。Mycroft と O'Keefe が示したのは、型のない意味について型の検査器が誤りのないことを保証する「意味的な健全性」（semantic soundness）だけで、彼らはこれを、型の体系の定義の根拠としては足りないと批判し、規範的な意味と型の再構成を与えた。本稿の `call_sound` は、型のない `Derives` についての主張なので、Mycroft と O'Keefe の側の「意味的な健全性」に当たる。ただし本稿では、その主張を検査器そのものについて Lean で示し、型の意味は仕様 `HasType`（§2.2）として検査器とは別に書いた。
+
 型の定義の右辺に型変数を書かない（定義の引数だけを書く）という本稿の条件（§6.1）は、Mercury の「透明性」の条件（定義の右辺の型変数は左辺にも現れること）と同じ趣旨である（前稿 [4]）。Mercury はこれを、実行時の型の検査が要らないようにするための条件として置いている。本稿では、型変数の置き換えと解釈の置き換えが一致すること（§6.2）の証明に要る。
 
 ### 9.2 多相と部分型
@@ -345,7 +347,7 @@ ML と Haskell のパターン照合の網羅性と、不要な節の検査に�
 印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
 
 1. ◎ A. Mycroft, R. A. O'Keefe. A Polymorphic Type System for Prolog. *Artificial Intelligence* 23(3):295–307, 1984.
-2. △ T. K. Lakshman, U. S. Reddy. Typed Prolog: A Semantic Reconstruction of the Mycroft-O'Keefe Type System. *ISLP 1991*, MIT Press, 202–217.
+2. ○ T. K. Lakshman, U. S. Reddy. Typed Prolog: A Semantic Reconstruction of the Mycroft-O'Keefe Type System. *ISLP 1991*, MIT Press, 202–217.
 3. ○ M. Hanus. Horn Clause Programs with Polymorphic Types: Semantics and Resolution. *Theoretical Computer Science* 89(1):63–106, 1991. doi:10.1016/0304-3975(90)90107-S（読んだのは前版 TAPSOFT'89, LNCS 352, 225–240）
 4. ○ F. Fages, E. Coquery. Typing Constraint Logic Programs. *Theory and Practice of Logic Programming* 1(6):751–777, 2001. arXiv:cs/0405100
 5. ○ G. Castagna, K. Nguyen, Z. Xu, H. Im, S. Lenglet, L. Padovani. Polymorphic Functions with Set-Theoretic Types. Part 1: Syntax, Semantics, and Evaluation. *POPL 2014*.

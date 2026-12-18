@@ -296,7 +296,7 @@ Lean 4（v4.36.0）で書いた。
 
 ### 9.1 木の集合と、その検査
 
-木の集合を定める文法は、正則木文法と木オートマトンの理論にまとまっている [1]。子の数が決まっていない木（生垣）については、子の列の上の正規表現を遷移に使う生垣オートマトンがある [2]。Murata らは、正則木文法の制限として局所木文法（DTD に当たる）と単一型木文法（W3C XML Schema に当たる）を定め、RELAX NG は制限のない正則木文法に当たると整理した [3]。JSON については、JSON Schema の構文と意味の形式的な定義がある [4]。
+木の集合を定める文法は、正則木文法と木オートマトンの理論にまとまっている [1]。子の数が決まっていない木（生垣）については、子の列の上の正規表現を遷移に使う生垣オートマトンがある [2]。Murata らは、正則木文法の制限として局所木文法（DTD に当たる）と単一型木文法（W3C XML Schema に当たる）を定め、RELAX NG は制限のない正則木文法に当たると整理した [3]。同論文は、局所と単一型の間に、制限された競合（restrained-competition）の木文法も挙げている。JSON については、JSON Schema の構文と意味の形式的な定義がある [4]。
 
 本稿の文法は、この枠組みでは次のように位置づく。
 
@@ -314,7 +314,7 @@ XDuce は、正則木言語を正規表現型として型に使い、型の包�
 
 ### 9.3 木の変換の型の検査
 
-木の変換の型の検査は、「どの入力に対しても、出力が出力の型に入る」ことを判定する問題として研究されてきた。Milo、Suciu、Vianu は、XML の変換を k-pebble トランスデューサーでモデル化し、型を正則木言語として、この問題が決定可能であることを示した [11]。出力の型から入力の集合を逆に求める（逆型推論）方針による。Martens と Neven は、トップダウンで兄弟の順を区別しない（uniform な）トランスデューサーに制限して、計算量が PTIME から EXPTIME までになることを示した [12]。Maneth らは、マクロ木トランスデューサーの合成で XML の変換を表し、逆型推論で正確な型の検査を行った [13]。
+木の変換の型の検査は、「どの入力に対しても、出力が出力の型に入る」ことを判定する問題として研究されてきた。Milo、Suciu、Vianu は、XML の変換を k-pebble トランスデューサーでモデル化し、型を正則木言語として、この問題が決定可能であることを示した [11]。出力の型から入力の集合を逆に求める（逆型推論）方針による。Martens と Neven は、トップダウンで兄弟の順を区別しない（uniform な）トランスデューサーに制限して、計算量が PTIME から EXPTIME までになることを示した [12]。Maneth らは、マクロ木トランスデューサーの合成で XML の変換を表し、逆型推論（正しくない出力の逆像を求める）で正確な型の検査を行った [13]。彼らは、k-pebble トランスデューサーの検査の時間が高さ k + 2 の指数の塔になることを、実用上の障害として挙げている。
 
 本稿の変換は、規則のパターンで子を照合し、変換した子を型紙に組み込むだけである。条件と計算はない。この変換が、上のトランスデューサーのどのクラスにちょうど当たるかは確かめていない。パターンは深さ 1 より深く見ることができ、先に書いた規則を選ぶ。
 
@@ -371,9 +371,9 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 
 1. △ H. Comon, M. Dauchet, R. Gilleron, F. Jacquemard, D. Lugiez, C. Löding, S. Tison, M. Tommasi. *Tree Automata Techniques and Applications*. オンラインの本, 2007/2008. http://tata.gforge.inria.fr
 2. △ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
-3. ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.（読んだのは前版 Extreme Markup Languages 2000 の要旨。前版の分類は local、single-type、restrained competition、regular の 4 つ）
+3. ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.（前版は Extreme Markup Languages 2001）
 4. ○ F. Pezoa, J. L. Reutter, F. Suárez, M. Ugarte, D. Vrgoč. Foundations of JSON Schema. *WWW 2016*, 263–273. doi:10.1145/2872427.2883029
-5. △ H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
+5. ○ H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
 6. ○ H. Hosoya, J. Vouillon, B. C. Pierce. Regular Expression Types for XML. *ICFP 2000*.（TOPLAS 27(1), 2005 に拡張版）
 7. ○ H. Hosoya, B. C. Pierce. Regular Expression Pattern Matching for XML. *POPL 2001*.（JFP 13(6), 2003 に拡張版）
 8. ○ V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
@@ -381,7 +381,7 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 10. △ H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.（papers にあるのは第 1 章の抜粋だけ）
 11. ○ T. Milo, D. Suciu, V. Vianu. Typechecking for XML Transformers. *PODS 2000*.（JCSS 66(1), 2003 に雑誌版）
 12. ○ W. Martens, F. Neven. Typechecking Top-Down Uniform Unranked Tree Transducers. *ICDT 2003*.（雑誌版は W. Martens, F. Neven, M. Gyssens, *Information and Computation* 206(7):806–827, 2008）
-13. △ S. Maneth, A. Berlea, T. Perst, H. Seidl. XML Type Checking with Macro Tree Transducers. *PODS 2005*, 283–294.
+13. ○ S. Maneth, A. Berlea, T. Perst, H. Seidl. XML Type Checking with Macro Tree Transducers. *PODS 2005*, 283–294.
 14. ○ D. C. Wang, A. W. Appel, J. L. Korn, C. S. Serra. The Zephyr Abstract Syntax Description Language. *USENIX DSL 1997*.
 15. △ Spoofax の文書: Stratego のシグネチャと SDF3 からの生成. https://spoofax.readthedocs.io/
 16. ○ D. Sarkar, O. Waddell, R. K. Dybvig. Educational Pearl: A Nanopass Framework for Compiler Education. *JFP* 15(5), 2005.
