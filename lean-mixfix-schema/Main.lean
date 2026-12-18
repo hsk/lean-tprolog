@@ -1,4 +1,5 @@
 import MixfixSchema
+import MixfixSchema.Up
 import MixfixTransform
 
 open Mixfix
@@ -66,7 +67,7 @@ def main (args : List String) : IO UInt32 := do
     let mut bad := 0
     for t in trees do
       if let .node _ (.mix "_::=_") _ := t then continue
-      if !Schema.accepts g start t.erase then
+      if !Schema.acceptsUp g start t.erase then
         bad := bad + 1
         IO.println s!"{data}:{t.ann.start}: '{start}' に当てはまりません: {t.dump}"
     if bad == 0 then IO.println "全部当てはまります"

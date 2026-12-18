@@ -40,6 +40,7 @@
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
 - 証明したもの: スキーマの検査器の健全性と完全性（`accepts_iff`）、変換の型の保存（`transform_preserves`）。
+- スキーマの検査器は、木の下から当てはまる形の集合を計算する版（`acceptsUp`、`MixfixSchema/Up.lean`）もある。指数時間の例（深さ 20 で 272 ms）が 0.013 ms になった。ふつうの例では後戻りの版の約 2 倍遅い。翻訳は証明せず、結果を検証する（`acceptsUp_iff`）。
 - 未証明: `run` の燃料が足りること。
 - 完全性のために仕様を 2 か所直した。`same` は定義した名前と `int`、`ident` に使えない。子の列の最後の `many[q]` は `many[..]` という木として読まない。後者は型の検査器（`typedList`）にもあり、`seq[many[lit[x]]]` のような、検査器が断る出力を通していた。今は `checkList` と同じ扱い。
 - 次の候補:

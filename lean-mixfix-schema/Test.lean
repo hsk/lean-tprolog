@@ -1,4 +1,5 @@
 import MixfixSchema
+import MixfixSchema.Up
 import MixfixTransform
 
 open Mixfix
@@ -23,6 +24,11 @@ def main : IO UInt32 := do
     | .ok t =>
       if Schema.accepts g start t.erase != want then
         failures := failures + 1; IO.println s!"NG {start} {src}（期待 {want}）"
+      -- 下から計算する検査器も同じ答え。翻訳は検証を通る
+      if !Schema.valid g start (Schema.compile g start) then
+        failures := failures + 1; IO.println s!"NG 翻訳が検証を通らない: {start}"
+      if Schema.acceptsUp g start t.erase != want then
+        failures := failures + 1; IO.println s!"NG 下から {start} {src}（期待 {want}）"
     | .error e => failures := failures + 1; IO.println s!"NG {src}: {e}"
   -- 変換
   let header := "#use std\n#use schema\nir ::= lit[int] | add[ir, ir] | mul[ir, ir]\n"

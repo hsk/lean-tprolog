@@ -23,3 +23,8 @@ root = "Main"
 [[lean_exe]]
 name = "test"
 root = "Test"
+
+# 検査の速度: `lake exe bench`
+[[lean_exe]]
+name = "bench"
+root = "Bench"
