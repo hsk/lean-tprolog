@@ -355,6 +355,7 @@ LF は、依存型のある型付きラムダ計算で論理を定義する枠�
 - 束縛（高階抽象構文）がない。そのため、STLC の型の保存のような、代入を含む定理はまだ書けない。
 - 網羅性は、型の形（前稿）と、規則の結論との単一化で決める。
 - 核の健全性を Lean で証明した。Twelf のメタ定理の検査器そのものを機械で検証した研究は、今回探した範囲では見つけていない。近いのは Wang と Nadathur [11] で、Twelf の全域性の検査の各段階を論理 M2 の明示的な証明に直す。ただし文脈や補題のない部分集合に限り、正しさは紙の上である（要旨を読んだ）。
+- 依存型と union 型の組み合わせ自体は新しくない。Honsell、Liquori、Stolze、Scagnetto の LF∆ [12] は、LF に強い交差型、関連含意（部分型を表せる）、強い union を足した依存型理論で、Pfenning の精密化型を含む。メタ理論を調べ、型検査器も作っている。ただし「枠組み」であり、述語を実行する論理型言語ではなく、論理プログラムの全域性の検査もない。本稿の union は構成子の形で定まるタグのない木の型で、LF∆ の「証明の形に基づく」強い union とは別のものである（要旨だけを読んだので、この違いは要旨からの推測を含む）。
 - 依存型のある論理型言語は、Twelf（Elf）として既にある。本稿の主張は「依存型の論理型言語が初めて」ではなく、述語が実行でき、union 型を持ち、場合分けの証明と検査が 1 つの言語に入り、核を Lean で検証している、という組み合わせにある。
 
 ### 10.2 依存型のパターン照合と、場合分けの木
@@ -396,3 +397,4 @@ Isabelle の `apply` を並べる書き方に対して、Wenzel の Isar は、�
 9. ○ H. Barendregt, F. Wiedijk. The Challenge of Computer Mathematics. *Phil. Trans. R. Soc. A* 363(1835):2351–2375, 2005.
 10. ○ M. Wenzel. Isar — A Generic Interpretative Approach to Readable Formal Proof Documents. *TPHOLs 1999*, LNCS 1690, 167–183. doi:10.1007/3-540-48256-3_12
 11. ○ Y. Wang, G. Nadathur. Towards Extracting Explicit Proofs from Totality Checking in Twelf. arXiv:1307.1738, 2013（要旨）
+12. ○ F. Honsell, L. Liquori, C. Stolze, I. Scagnetto. The Delta-framework. arXiv:1808.04193, 2018（要旨）
