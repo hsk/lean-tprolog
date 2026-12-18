@@ -130,5 +130,18 @@ def main : IO UInt32 := do
         | _, _ => false
       unless ok do failures := failures + 1; IO.println "失敗: 位置の伝播"
   | .error e => failures := failures + 1; IO.println (toString e)
-  IO.println s!"{cases.length + errors.length + 4} 件中 {failures} 件が失敗"
+  -- ファイルの入出力（中身は仮想。読めなかったファイルは `need` に出る）
+  match parseSource "#use prolog\n?- readFile[a, C]\n?- writeFile[b, xy], appendFile[b, z], readFile[b, D]" files with
+  | .ok src =>
+    let some q0 := src.queries[0]? | failures := failures + 1; IO.println "失敗: 問い合わせ"
+    let some q1 := src.queries[1]? | failures := failures + 1; IO.println "失敗: 問い合わせ"
+    let r0 := runQuery src.program q0
+    unless r0.need == some "a" do failures := failures + 1; IO.println "失敗: need"
+    let r1 := runQuery src.program q0 (files := [("a", "hi")])
+    unless r1.need.isNone && r1.answers.length == 1 do failures := failures + 1; IO.println "失敗: readFile"
+    let r2 := runQuery src.program q1
+    unless r2.files == [("b", "xyz")] && r2.answers.length == 1 do
+      failures := failures + 1; IO.println "失敗: writeFile"
+  | .error e => failures := failures + 1; IO.println (toString e)
+  IO.println s!"{cases.length + errors.length + 7} 件中 {failures} 件が失敗"
   return if failures == 0 then 0 else 1

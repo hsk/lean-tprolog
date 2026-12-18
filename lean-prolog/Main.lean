@@ -25,9 +25,22 @@ def main (args : List String) : IO UInt32 := do
     let mut failed := false
     -- `assertz` などの書き換えは、後の問い合わせに残る
     let mut db := src.program
+    let mut files : List (String × String) := []
     for q in src.queries do
       IO.println s!"?- {show' ops q.goal q.names}"
-      let r := runQuery db q (tracing := tracing)
+      -- `readFile` が知らないファイルを読もうとしたら、読み込んで最初からやり直す
+      let mut r := runQuery db q (tracing := tracing) (files := files)
+      while r.need.isSome do
+        let path := r.need.get!
+        let text ← try IO.FS.readFile path catch e =>
+          throw (IO.userError s!"readFile: {path} を読めません: {e}")
+        files := (path, text) :: files
+        r := runQuery db q (tracing := tracing) (files := files)
+      files := r.files
+      for e in r.events do
+        if let .file path text append := e then
+          if append then IO.FS.withFile path .append fun h => h.putStr text
+          else IO.FS.writeFile path text
       db := r.db
       if r.error.isSome then failed := true
       for line in answerLines ops q r do IO.println s!"  {line}"

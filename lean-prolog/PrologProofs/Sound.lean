@@ -12,7 +12,8 @@ open Term
 def isExtra : Term → Bool
   | .node _ (.sym n) as =>
     (n, as.length) ∈ [("var", 1), ("nonvar", 1), ("findall", 3), ("write", 1), ("nl", 0),
-      ("atomChars", 2), ("atomLength", 2), ("throw", 1), ("catch", 3)] || n == "call" && !as.isEmpty
+      ("atomChars", 2), ("atomLength", 2), ("throw", 1), ("catch", 3), ("readFile", 2),
+      ("writeFile", 2), ("appendFile", 2)] || n == "call" && !as.isEmpty
   | .node _ (.mix n) [_, _] => n == "_\\==_"
   | _ => false
 
@@ -827,6 +828,24 @@ theorem step_ok (P : Program) (limit : Nat) (m : Machine) (inv : Inv P m) :
       · refine push_inv inv _ _ (fun u θ hs => ?_) fun u θ hs => ?_
         · exact old u θ (.extra (by simp [Term.sub, isExtra])) hs
         · exact old u θ (.extra (by simp [Term.sub, isExtra])) fun i hm => hs i (by simp [hm])
+      · split
+        · exact inv
+        · split
+          · exact unifyThen_ok inv _ _ rest fun u θ _ hr =>
+              old u θ (.extra (by simp [Term.sub, isExtra])) hr
+          · exact ⟨inv.db, inv.items, inv.stack, inv.events⟩
+      · split <;> first
+          | exact inv
+          | (refine inv_updated P _ rfl fun ev hev => ?_
+             rcases List.mem_cons.mp hev with rfl | hev
+             · exact True.intro
+             · exact inv.events ev hev)
+      · split <;> first
+          | exact inv
+          | (refine inv_updated P _ rfl fun ev hev => ?_
+             rcases List.mem_cons.mp hev with rfl | hev
+             · exact True.intro
+             · exact inv.events ev hev)
       · split
         · exact inv_updated P _ rfl inv.events
         · exact inv

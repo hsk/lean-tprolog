@@ -187,6 +187,8 @@ inductive Event where
   | answer (query : Term) (vals : List Term) (updated : Bool)
   | write (t : Term)
   | nl
+  /-- ファイルへの書き出し。`append` なら末尾に足す。実行が終わってから、本物のファイルに反映する。 -/
+  | file (path text : String) (append : Bool)
   | trace (depth : Nat) (g : Term)
 
 structure Machine where
@@ -204,6 +206,10 @@ structure Machine where
   events : List Event := []
   found : Nat := 0
   tracing : Bool := false
+  /-- 読んだ、または書いたファイルの中身（仮想）。 -/
+  files : List (String × String) := []
+  /-- 読もうとして、中身が分からなかったファイルの名前。呼ぶ側が読み込んで、やり直す。 -/
+  need : Option String := none
 
 inductive Step where
   | more (m : Machine)
@@ -303,6 +309,11 @@ def addArgs : Term → List Term → Option Term
   | .node sp (.sym f) as, more => some (.node sp (.sym f) (as ++ more))
   | _, _ => none
 
+/-- 名前（`.sym`）なら、その文字列。 -/
+def name? : Term → Option String
+  | .node _ (.sym s) [] => some s
+  | _ => none
+
 /-- 新しい節にするために、変数を 0 から振り直す。 -/
 def asClause (t : Term) : Clause :=
   let vs := t.vars.eraseDups
@@ -320,6 +331,7 @@ def isBuiltin : Term → Bool
     (n == "call" && !as.isEmpty) ||
     (["assertz", "asserta", "retract", "throw"].contains n && as.length == 1) ||
     (n == "catch" && as.length == 3) ||
+    (["readFile", "writeFile", "appendFile"].contains n && as.length == 2) ||
     (match classify t with | .call => false | _ => true)
   | t => match classify t with | .call => false | _ => true
 
@@ -422,6 +434,22 @@ def step (limit : Nat) (m : Machine) : Step :=
           m.unwind e active m.stack
       | .node _ (.sym "catch") [goal, c, r] =>
         .more { m.push (.catcher c r rest) with items := [.goal (h + 1) goal, .exitCatch h] ++ rest }
+      | .node _ (.sym "readFile") [p, c] =>
+        match name? p with
+        | none => error "readFile の第 1 引数は、ファイル名（名前）です"
+        | some path =>
+          match m.files.lookup path with
+          | some text => m.unifyThen c (.node none (.sym text) []) rest
+          | none => .done { m with need := some path } none
+      | .node _ (.sym "writeFile") [p, c] | .node _ (.sym "appendFile") [p, c] =>
+        let append := match g with | .node _ (.sym "appendFile") _ => true | _ => false
+        match name? p, name? c with
+        | some path, some text =>
+          let old := if append then (m.files.lookup path).getD "" else ""
+          .more { m with items := rest, updated := true,
+                         files := (path, old ++ text) :: m.files.filter (·.1 != path),
+                         events := .file path text append :: m.events }
+        | _, _ => error "writeFile の引数は、ファイル名と中身（名前）です"
       | .node _ (.sym "assertz") [t] =>
         match clauseOf? t with
         | some c => .more { m with items := rest, db := m.db ++ [c], updated := true }
@@ -453,14 +481,18 @@ structure Result where
   truncated : Bool
   error : Option String
   db : Program
+  /-- 中身が分からず、読めなかったファイル。 -/
+  need : Option String := none
+  /-- ファイルの中身（実行後）。 -/
+  files : List (String × String) := []
 
 /-- 上限の歩数まで進める。 -/
 def runSteps (limit : Nat) : Nat → Machine → Result
-  | 0, m => ⟨m.events.reverse, true, none, m.db⟩
+  | 0, m => ⟨m.events.reverse, true, none, m.db, m.need, m.files⟩
   | fuel + 1, m =>
     match step limit m with
     | .more m => runSteps limit fuel m
-    | .done m error => ⟨m.events.reverse, false, error, m.db⟩
+    | .done m error => ⟨m.events.reverse, false, error, m.db, m.need, m.files⟩
 
 /-- 答え（置き換えた問い合わせと、変数の値）。 -/
 def Result.answers (r : Result) : List (Term × List Term) :=
@@ -468,13 +500,15 @@ def Result.answers (r : Result) : List (Term × List Term) :=
     | .answer q vals _ => some (q, vals)
     | _ => none
 
-def initial (P : Program) (nvars : Nat) (goal : Term) (tracing : Bool := false) : Machine :=
+def initial (P : Program) (nvars : Nat) (goal : Term) (tracing : Bool := false)
+    (files : List (String × String) := []) : Machine :=
   { db := P, items := [.goal 0 goal], query := goal,
-    vals := (List.range nvars).map .var, next := nvars, tracing }
+    vals := (List.range nvars).map .var, next := nvars, tracing, files }
 
 /-- `goal`（変数は `0 .. nvars-1`）の答えを `limit` 個まで探す。 -/
 def solve (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 10)
-    (fuel : Nat := 1000000) (tracing : Bool := false) : Result :=
-  runSteps limit fuel (initial P nvars goal tracing)
+    (fuel : Nat := 1000000) (tracing : Bool := false) (files : List (String × String) := []) :
+    Result :=
+  runSteps limit fuel (initial P nvars goal tracing files)
 
 end Prolog

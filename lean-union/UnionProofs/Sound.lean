@@ -823,7 +823,7 @@ theorem derives_post {g sigs P} (hd : declOk g sigs = true)
         have hb : isBuiltin (.node none (.sym n)
             (List.replicate (as.map strip).length (.var 0))) = true := by
           rcases h with (⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ |
-            ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩) | ⟨rfl, hl⟩
+            ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩ | ⟨rfl, hl⟩) | ⟨rfl, hl⟩
           all_goals
             rcases as with _ | ⟨x, _ | ⟨y, _ | ⟨z, _ | ⟨w, r⟩⟩⟩⟩ <;>
               first

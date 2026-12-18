@@ -226,8 +226,8 @@ def show' (ops : Ops) (t : Term) (names : List String := []) : String :=
   | .error _ => (toHedge names t).dump
 
 def runQuery (p : Program) (q : Query) (limit : Nat := 10) (fuel : Nat := 1000000)
-    (tracing : Bool := false) : Result :=
-  solve p q.names.length q.goal limit fuel tracing
+    (tracing : Bool := false) (files : List (String × String) := []) : Result :=
+  solve p q.names.length q.goal limit fuel tracing files
 
 /-- 出力と答えを、実行した順の行にする。 -/
 def answerLines (ops : Ops) (q : Query) (r : Result) : List String :=
@@ -241,6 +241,7 @@ def answerLines (ops : Ops) (q : Query) (r : Result) : List String :=
     match e with
     | .write t => (lines, buf ++ show' ops t)
     | .nl => (buf :: lines, "")
+    | .file .. => (lines, buf)
     | .answer _ vals _ => (answer vals :: flush lines buf, "")
     | .trace d g => (s!"| {String.ofList (List.replicate d ' ')}{show' ops g}" :: flush lines buf, "")
   let tail :=
