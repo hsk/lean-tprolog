@@ -367,17 +367,18 @@ theorem sound_all (f : Nat) : SExpr ops f ∧ SLoop ops f ∧ SHoles ops f ∧ S
 /-! ## `lex` は、後で付ける印を付けない -/
 
 /-- 項目を切り出すときに付ける印が、まだない。 -/
-def Plain (t : Token) : Prop := t.detached = false ∧ t.para = false ∧ t.ruled = false
+def Plain (t : Token) : Prop := t.detached = false ∧ t.para = false ∧ t.ruled = false ∧ t.text ≠ ""
 
 theorem flush_joined {s : LexState} (h : ∀ t ∈ s.toks, Plain t) :
     ∀ t ∈ s.flush.toks, Plain t := by
   unfold LexState.flush
   split
   · exact h
-  · intro t ht
+  · rename_i hc
+    intro t ht
     rcases Array.mem_push.1 ht with ht | ht
     · exact h t ht
-    · rw [ht]; exact ⟨rfl, rfl, rfl⟩
+    · rw [ht]; exact ⟨rfl, rfl, rfl, fun e => hc (String.isEmpty_iff.2 e)⟩
 
 theorem endDashes_joined {s : LexState} (h : ∀ t ∈ s.toks, Plain t) :
     ∀ t ∈ s.endDashes.toks, Plain t := by
@@ -389,7 +390,7 @@ theorem endDashes_joined {s : LexState} (h : ∀ t ∈ s.toks, Plain t) :
     · intro t ht
       rcases Array.mem_push.1 ht with ht | ht
       · exact h t ht
-      · rw [ht]; exact ⟨rfl, rfl, rfl⟩
+      · rw [ht]; exact ⟨rfl, rfl, rfl, by simp⟩
 
 theorem advance_toks (s : LexState) (c : Char) : (s.advance c).toks = s.toks := by
   unfold LexState.advance; split <;> rfl
@@ -422,11 +423,11 @@ theorem read_joined {s s' : LexState} {c : Char} (h : ∀ t ∈ s.toks, Plain t)
     simp only [advance_toks]
     split
     · split
-      · refine push_joined (fun t ht => h2 t ?_) ⟨rfl, rfl, rfl⟩
+      · refine push_joined (fun t ht => h2 t ?_) ⟨rfl, rfl, rfl, by simp⟩
         rw [Array.mem_def, Array.toList_pop] at ht
         exact Array.mem_def.2 (List.dropLast_subset _ ht)
-      · exact push_joined h2 ⟨rfl, rfl, rfl⟩
-    · exact push_joined h2 ⟨rfl, rfl, rfl⟩
+      · exact push_joined h2 ⟨rfl, rfl, rfl, by simp⟩
+    · exact push_joined h2 ⟨rfl, rfl, rfl, by simp⟩
   rcases ite_cases hs with ⟨_, hs⟩ | ⟨_, hs⟩
   · cases hs
     unfold LexState.second

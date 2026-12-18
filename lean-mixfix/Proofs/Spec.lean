@@ -6,7 +6,7 @@ import Mixfix
 「この語の並びは、この木と読める」を、規則の集まりとして書く。
 実装（`Mixfix/Parser.lean`）とは独立で、燃料も読む順序もない。
 
-範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`。横線の規則と項目の区切りはまだ入れていない。
+範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）。項目の区切りと、`#rule`、`#name` の書き方はまだ入れていない。
 -/
 namespace Mixfix.Spec
 
@@ -141,7 +141,52 @@ end
 def Reads (ops : Ops) (ws : Words) (t : Hedge Unit) : Prop :=
   ∃ level, Expr ops 0 none ws t level
 
+/-! ## 横線の規則
+
+項目の中の、括弧の外にあって行の先頭にある最初の `---` が横線。
+上は前提の並び、横線と同じ行の残りは規則の名前、その後ろは結論 1 つ。
+（項目の切り出しと、`#rule`、`#name` の書き方はまだ入れていない。） -/
+
+/-- 語の列を左から読んだときの括弧の深さ。 -/
+def Depth (d : Nat) (ws : Words) : Nat := ws.foldl (fun d t => File.depthAfter d t.text) d
+
+/-- `t` は横線になれる: `---` で、括弧の外にあり、前の語より後の行にある。
+`d` は読み始めの深さ、`before` はそれより前の語。 -/
+def IsBar (d : Nat) (before X : Words) (t : Token) : Prop :=
+  Depth d X = 0 ∧ t.text = "---" ∧
+    ((before.reverse ++ X).getLast?.all fun p => p.span.stop.line < t.span.start.line) = true
+
+/-- `X` の中には横線になれる語がない。 -/
+def NoBar (d : Nat) (before X : Words) : Prop :=
+  ∀ X₁ t X₂, X = X₁ ++ t :: X₂ → ¬ IsBar d before X₁ t
+
+/-- 規則の名前。横線の後ろの、同じ行にある語 `N` をすき間なくつないだもの。`(E-App)` のように括弧で囲んでもよい。 -/
+def RuleName (N : Words) (name : String) : Prop :=
+  (N = [] ∧ name = "") ∨
+  ∃ M, (N = M ∨ ∃ a b, N = a :: M ++ [b] ∧ a.text = "(" ∧ b.text = ")") ∧
+    (M.tail.all (·.glued)) = true ∧ name = String.join (M.map (·.text)) ∧ name ≠ "" ∧
+    (name.toList.any "()[]{},".toList.contains) = false
+
+/-- 前提の並び。前提は、前の前提をそれ以上伸ばせない所で切れる。
+語には先に、横線の上で離れているかの印（`File.detach`）を付けておく。 -/
+inductive Premises (ops : Ops) : Words → List (Hedge Unit) → Prop where
+  | nil : Premises ops [] []
+  | cons {ws t level rest ts} :
+      Expr ops 0 rest.head? ws t level → Stops ops 0 level rest.head? →
+      Premises ops rest ts → Premises ops (ws ++ rest) (t :: ts)
+
+/-- 横線のある項目 `item` は、規則 `t` と読める。 -/
+inductive RuleItem (ops : Ops) : Words → Hedge Unit → Prop where
+  | mk {before bar N C ps name c} :
+      NoBar 0 [] before → IsBar 0 [] before bar →
+      Premises ops (File.detach 0 none before) ps →
+      (∀ t ∈ N, t.span.start.line = bar.span.start.line) →
+      (C.head?.all fun t => t.span.start.line != bar.span.start.line) = true →
+      RuleName N name → Reads ops C c →
+      RuleItem ops (before ++ bar :: N ++ C) (.node () (.rule name) (ps ++ [c]))
+
 /-! 実装がこの仕様に合うことは、`Proofs/Sound.lean`（健全性）と `Proofs/Complete.lean`（完全性）で証明した。
+横線の規則は `Proofs/RuleRead.lean`（`rule_sound`、`rule_complete`、`rule_unique`）。
 
 ## 仕様を小さい例で使ってみる
 
