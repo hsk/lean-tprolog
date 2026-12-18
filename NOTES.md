@@ -40,7 +40,7 @@
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
 - 証明したもの: スキーマの検査器の健全性と完全性（`accepts_iff`）、変換の型の保存（`transform_preserves`）。
-- スキーマの検査器は、木の下から当てはまる形の集合を計算する版（`acceptsUp`、`MixfixSchema/Up.lean`）もある。指数時間の例（深さ 20 で 272 ms）が 0.006 ms になった。同じ形に同じ番号を振り、見出しで引くようにして、ふつうの例でも後戻りの版より速い（4000 項で 2.19 → 1.68 ms）。翻訳は証明せず、結果を検証する（`acceptsUp_iff`）。高速化しても意味は変わらない（`acceptsUp_eq : acceptsUp = accepts`。mixfix の側は `parse_eq`、`parseProgram_eq`）。`lake exe speccheck` で、翻訳が検証を通ることを乱数の文法 3000 個で確かめた（通らない翻訳 0 件）。さらに、翻訳がいつも検証を通ること（`compile_valid`、`acceptsUp_fast`）を証明した。翻訳は停止の分かる再帰で書いた（速さは同じだったので、`partial` の速い版と分けない）。計算量（線形時間）は未証明で、測定だけ。
+- スキーマの検査器は、木の下から当てはまる形の集合を計算する版（`acceptsUp`、`MixfixSchema/Up.lean`）もある。指数時間の例（深さ 20 で 272 ms）が 0.006 ms になった。同じ形に同じ番号を振り、見出しで引くようにして、ふつうの例でも後戻りの版より速い（4000 項で 2.19 → 1.68 ms）。翻訳は証明せず、結果を検証する（`acceptsUp_iff`）。高速化しても意味は変わらない（`acceptsUp_eq : acceptsUp = accepts`。mixfix の側は `parse_eq`、`parseProgram_eq`）。`lake exe speccheck` で、翻訳が検証を通ることを乱数の文法 3000 個で確かめた（通らない翻訳 0 件）。さらに、翻訳がいつも検証を通ること（`compile_valid`、`acceptsUp_fast`）を証明した。翻訳は停止の分かる再帰で書いた（速さは同じだったので、`partial` の速い版と分けない）。計算量は、手数を数えるモデル（`SchemaProofs/Cost.lean`）で、文法を固定すれば木のノード数の定数倍以下と示した（`acceptsUp_linear`）。`getD` と `set!` が 1 手であることはモデルの前提。
 - 未証明: `run` の燃料が足りること。
 - 完全性のために仕様を 2 か所直した。`same` は定義した名前と `int`、`ident` に使えない。子の列の最後の `many[q]` は `many[..]` という木として読まない。後者は型の検査器（`typedList`）にもあり、`seq[many[lit[x]]]` のような、検査器が断る出力を通していた。今は `checkList` と同じ扱い。
 - 次の候補:
