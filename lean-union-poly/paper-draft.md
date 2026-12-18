@@ -268,7 +268,7 @@ theorem total_sound (s : Sig) (P : Program) (h : missing g s P = none)
 - `int` と `atom` は、定数の節では覆えない。
 - 型変数の型の列は、変数の行でしか覆えない（中身が分からないので）。
 
-lean-union-poly-dependent でも、`total` と書いた述語は同じ検査で調べる。定理の証明の場合分けの網羅性は、そちらの核（`Dep/Check.lean`）が別に調べる。
+lean-union-poly-prover でも、`total` と書いた述語は同じ検査で調べる。定理の証明の場合分けの網羅性は、そちらの核（`Dep/Check.lean`）が別に調べる。
 
 ## 8. 証明の構成と実装
 
@@ -340,7 +340,7 @@ ML と Haskell のパターン照合の網羅性と、不要な節の検査に�
 4. 不要な節の検査
 5. 1 つの述語に型の宣言を 2 つ以上書くこと（モードごとの型）
 6. `findall`、`call`、`maplist` の型検査。高階の述語には、述語の型を型として書く必要がある
-7. lean-union-poly-dependent（定理と証明の検査）の草稿
+7. lean-union-poly-prover（定理と証明の検査）の草稿
 
 ## 参考文献
 

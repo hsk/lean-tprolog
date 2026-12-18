@@ -1,4 +1,4 @@
-# lean-union-poly-dependent: 定理を書いて、証明を検査する
+# lean-union-poly-prover: 定理を書いて、証明を検査する
 
 [lean-union-poly](../lean-union-poly/) の型と規則の上に、値に依存する定理と証明を足したもの。
 目標の `n + 0 = n` が証明できる。

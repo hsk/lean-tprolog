@@ -23,7 +23,7 @@
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
   - `total p` と書いた述語は網羅性を調べる（`Poly/Cover.lean`、`total_sound` を証明）。dependent でも使える。
-- `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。論文の草稿は `lean-union-poly-dependent/paper-draft.md`。
+- `lean-union-poly-prover/`（2026-12-19 に `lean-union-poly-dependent` から改名。型が値に依存しないため）: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。論文の草稿は `lean-union-poly-prover/paper-draft.md`。
   - 定理は「`X : 型` について判断 `G`」か「仮定の判断が導けるなら `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
   - 値も仮定の導出も、何段でも場合分けできる。右側の `cases` でも分けられる（引数の中なら括弧に入れる）。
   - 定理は呼び合える。停止性の測り方（和も）は `Dep/Measure.lean` が探す。`logic p` の述語は入力が決まらない規則も書けるが実行できない。例は `examples/mutual.mf`。交換法則と推移律は `examples/arith.mf`。
@@ -38,6 +38,7 @@
   - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。証明のときにさらに 2 つ見つけて直した（`print` が `#rule` の形も演算子として表示していた。定理の `Declared` が 1 語でない名前を許していた）。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
   - 論文の草稿は仕上げ中（例と検査の時間は §8 に入れた）。決まっていないのは 2 つ: §1 の主張 4 つのどれを前に出すか、詰まった回数（§9 の手順）を人が測るかどうか。
+- `lean-union-dependent/`: 未着手。union 型・交差型・部分型で命題を証明する、型レベルの定理証明支援系（Curry–Howard）。README に方針だけある。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - `lean-mixfix` の演算子の表は、連想配列で引く（`Ops.index`）。証明は先頭から探す `Ops.lookup` について書き、2 つが等しいこと（`index_eq`）で実装につなぐ。式の構文解析は std で約 2 倍速くなった（固定のパーサの 4.4 倍 → 2.4 倍）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

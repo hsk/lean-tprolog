@@ -1,4 +1,4 @@
-name = "union-poly-dependent"
+name = "union-poly-prover"
 defaultTargets = ["Dep", "ldep"]
 testDriver = "test"
 

@@ -2,7 +2,7 @@
 
 対象: Mac `~/Documents/lean-tprolog/` の docs, lean-mixfix, lean-mixfix-schema,
 lean-mixfix-schema-fast, lean-prolog, lean-prolog-fast, lean-union, lean-union-poly,
-lean-union-poly-dependent（トップの NOTES.md / README.md 含む）の README・NOTES・
+lean-union-poly-prover（トップの NOTES.md / README.md 含む）の README・NOTES・
 paper-draft・survey 文書。
 
 「読めていないもの」の判定: 文書内の印に従った。

@@ -25,6 +25,6 @@
    "dir": "../lean-mixfix",
    "copy": false,
    "configFile": "lakefile.toml"}],
- "name": "«union-poly-dependent»",
+ "name": "«union-poly-prover»",
  "lakeDir": ".lake",
  "fixedToolchain": false}

@@ -19,7 +19,8 @@
 | 2 | [lean-prolog](lean-prolog/) | 70% | 40% | 30% |
 | 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
 | 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
-| 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 80% | 75% | 80% |
+| 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
+| 5 | [lean-union-dependent](lean-union-dependent/)（未着手。方針のみ） | 0% | 0% | 0% |
 | 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
 
 4 つの段は、どれも README の「終わりの条件」を満たしている。
@@ -69,7 +70,7 @@
   - 残り: 実行時にエラーが出ないこと。部分型の判定と型の推測の完全性。読み込み。
 - **論文**（[lean-union](lean-union/paper-draft.md)、[lean-union-poly](lean-union-poly/paper-draft.md)）: 2 本に分けた。参考文献に印を付けた。
 
-## 4. lean-union-poly-dependent
+## 4. lean-union-poly-prover
 
 - **実装**:
   - 定理と証明の検査: 場合分けを何段でも書ける。「ある」の結論、相互再帰、型変数を使える。
@@ -80,7 +81,7 @@
   - 核の健全性（`errors_sound`）。
   - 1 段目の往復（`roundtrip`、`roundtrip_rule`）と、構文解析の健全性と完全性。
   - 残り: 節を木に直す部分（`Compile.lean`。信じなくてよい作りにしてある）。核の完全性。
-- **論文**（[paper-draft.md](lean-union-poly-dependent/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。例と検査の時間（§8）を測って入れた。
+- **論文**（[paper-draft.md](lean-union-poly-prover/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。例と検査の時間（§8）を測って入れた。
   - 足りないもの: 項と `apply` の比較での「詰まった回数」。人が書いて測る必要がある（測り方は §9 に書いた）。
   - 主張は §1 に 4 つ並べた。これでよいかは未確認。
 
@@ -93,8 +94,8 @@
 | 1 | lean-prolog `PrologProofs/Sound.lean` | `\+`、`forall`、`findall` の健全性 | `Derives` に否定を入れる仕様の置き方（有限失敗の意味）から決める必要がある。論文の主張にも効く |
 | 2 | lean-prolog | `assertz` `retract` の後の答えの健全性 | データベースが変わる。今の `solve_sound` は書き換えなしだけ |
 | 3 | lean-prolog | モードの検査の健全性 | 「入力が決まっていれば出力が決まる」の仕様を新しく書く |
-| 4 | lean-union-poly-dependent `Dep/Check.lean` | 核の完全性 | 検査器と仕様の対応が大きい |
-| 5 | lean-union-poly-dependent `Dep/Compile.lean` | 節から木への変換が意味を保つこと | 信じなくてよい作りだが、証明できれば信じる量が減る |
+| 4 | lean-union-poly-prover `Dep/Check.lean` | 核の完全性 | 検査器と仕様の対応が大きい |
+| 5 | lean-union-poly-prover `Dep/Compile.lean` | 節から木への変換が意味を保つこと | 信じなくてよい作りだが、証明できれば信じる量が減る |
 | 6 | lean-union | 部分型の判定と型の推測の完全性 | 型の形が多い |
 | 7 | lean-mixfix | `#op` などの指示の後ろの書き方の仕様、印（`para`、`ruled`）を消しても読み方が変わらないこと | 1 段目の証明を閉じる。仕様を書いてから実装と合わせる |
 
@@ -102,6 +103,6 @@ Opus に向かないもの（人か Sonnet で足りる）: 論文の詰まっ�
 
 ## 次の候補
 
-1. lean-union-poly-dependent の論文: 詰まった回数を測る（人の作業）。主張を確定する。
+1. lean-union-poly-prover の論文: 詰まった回数を測る（人の作業）。主張を確定する。
 2. 2 段目（Prolog）の証明を広げる（否定と `findall`）。
 3. lean-mixfix の残り（指示の書き方の仕様、印を消しても同じこと）。

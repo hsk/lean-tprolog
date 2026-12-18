@@ -5,7 +5,7 @@
 1. 書いて動かす（`lean-prolog`）
 2. 規則だけで足す（自然数）
 3. 型をつける（`lean-union`）
-4. `n + 0 = n` を証明する（`lean-union-poly-dependent`）
+4. `n + 0 = n` を証明する（`lean-union-poly-prover`）
 5. 普通のプログラムとして使う（`main` と `writeln`）
 
 同じ述語を、動かして、型をつけて、証明をつける。段が上がっても、書いた述語はそのまま使える。
@@ -15,7 +15,7 @@
 ```sh
 cd lean-prolog && lake build
 cd ../lean-union && lake build
-cd ../lean-union-poly-dependent && lake build
+cd ../lean-union-poly-prover && lake build
 ```
 
 実行は、それぞれのフォルダで行う（`lib` を、実行したフォルダから探すため）。
@@ -163,7 +163,7 @@ proof addZero[succ[M]] by addS[addZero[M]]
 ```
 
 ```sh
-cd ../lean-union-poly-dependent
+cd ../lean-union-poly-prover
 lake exe ldep ../docs/tutorial/add4.mf
 ```
 
@@ -260,4 +260,4 @@ lake exe lpoly -q ../docs/tutorial/hello-typed.mf
 - 規則の書き方と構文: [lean-mixfix/README.md](../../lean-mixfix/README.md)
 - 失敗の説明、例外、文字列: [lean-prolog/README.md](../../lean-prolog/README.md)
 - 型（union、多相、網羅性）: [lean-union/README.md](../../lean-union/README.md)、[lean-union-poly/README.md](../../lean-union-poly/README.md)
-- 定理と証明、`obtain`、相互再帰: [lean-union-poly-dependent/README.md](../../lean-union-poly-dependent/README.md)、仕組みは [docs/walkthrough.md](../../lean-union-poly-dependent/docs/walkthrough.md)
+- 定理と証明、`obtain`、相互再帰: [lean-union-poly-prover/README.md](../../lean-union-poly-prover/README.md)、仕組みは [docs/walkthrough.md](../../lean-union-poly-prover/docs/walkthrough.md)
