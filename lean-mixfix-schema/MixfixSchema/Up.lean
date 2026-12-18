@@ -57,46 +57,82 @@ structure Emit where
   pats : Array Pat := #[]
   seen : List (Pat × Nat) := []
 
+/-- 新しい番号を振る。 -/
+def Emit.add (e : Emit) (sh : Shape) (p : Pat) : Nat × Emit :=
+  (e.shapes.size, { shapes := e.shapes.push sh, pats := e.pats.push p, seen := (p, e.shapes.size) :: e.seen })
+
+/-- 子のない名前 `n` の形の種類。 -/
+def leafShape (g : Grammar) (n : String) : Shape :=
+  if (g.lookup n).isSome then .name n []
+  else if n == "int" then .int
+  else if n == "ident" then .ident
+  else .node (.sym n) [] none
+
+mutual
 /-- 形 `p` とその部分に番号を振る。名前の選択肢は後で埋める。 -/
-partial def emit (g : Grammar) (p : Pat) : StateM Emit Nat := do
-  if let some i := (← get).seen.lookup p then return i
-  let shape ← match p with
-    | .node _ (.sym n) [] =>
-      if (g.lookup n).isSome then pure (Shape.name n [])
-      else if n == "int" then pure .int
-      else if n == "ident" then pure .ident
-      else pure (.node (.sym n) [] none)
-    | .node _ l ps =>
-      match ps.getLast?.bind asMany with
-      | some q => do
-        let ks ← ps.dropLast.mapM (emit g)
-        let r ← emit g q
-        pure (.node l ks (some r))
-      | none => do
-        let ks ← ps.mapM (emit g)
-        pure (.node l ks none)
-  modifyGet fun e =>
-    (e.shapes.size, { shapes := e.shapes.push shape, pats := e.pats.push p, seen := (p, e.shapes.size) :: e.seen })
+def emit (g : Grammar) : Pat → Emit → Nat × Emit
+  | .node a l ps, e =>
+    match e.seen.lookup (.node a l ps) with
+    | some i => (i, e)
+    | none =>
+      match l, ps with
+      | .sym n, [] => e.add (leafShape g n) (.node a l ps)
+      | _, _ =>
+        let ((ks, r), e) := emitKids g ps e
+        e.add (.node l ks r) (.node a l ps)
+
+/-- 子の列。最後の `many[q]` は `q` に番号を振って、別に返す。 -/
+def emitKids (g : Grammar) : List Pat → Emit → (List Nat × Option Nat) × Emit
+  | [], e => (([], none), e)
+  | [.node _ (.sym "many") [q]], e =>
+    let (r, e) := emit g q e
+    (([], some r), e)
+  | p :: ps, e =>
+    let (k, e) := emit g p e
+    let ((ks, r), e) := emitKids g ps e
+    ((k :: ks, r), e)
+end
+
+def emitAll (g : Grammar) : List Pat → Emit → List Nat × Emit
+  | [], e => ([], e)
+  | p :: ps, e =>
+    let (i, e) := emit g p e
+    let (is, e) := emitAll g ps e
+    (i :: is, e)
+
+def emitEntries (g : Grammar) : Grammar → Emit → List (String × List Nat) × Emit
+  | [], e => ([], e)
+  | (n, as) :: rest, e =>
+    let (is, e) := emitAll g as e
+    let (es, e) := emitEntries g rest e
+    ((n, is) :: es, e)
+
+/-- 見出しを、重ねずに集める。 -/
+def addLabel (acc : List Label) (l : Label) : List Label :=
+  if acc.contains l then acc else acc ++ [l]
+
+/-- 索引を作る。 -/
+def withIndex (P : Prog) : Prog :=
+  let ids := List.range P.size
+  let labels := ids.foldl (fun acc i =>
+    match P.shape i with
+    | .node l _ _ => addLabel acc l
+    | _ => acc) []
+  { P with
+    byLabel := labels.map fun l =>
+      (l, ids.filter fun i => match P.shape i with | .node l' _ _ => l' == l | _ => false)
+    atoms := ids.filter fun i => match P.shape i with | .int | .ident => true | _ => false
+    names := ids.filter fun i => match P.shape i with | .name _ _ => true | _ => false }
+
+/-- 名前の選択肢を埋める。 -/
+def patch (entries : List (String × List Nat)) : Shape → Shape
+  | .name n _ => .name n ((entries.lookup n).getD [])
+  | other => other
 
 def compile (g : Grammar) (start : String) : Prog :=
-  let run : StateM Emit (List (String × List Nat) × Nat) := do
-    let entries ← g.mapM fun (n, as) => do return (n, ← as.mapM (emit g))
-    let s ← emit g (.node () (.sym start) [])
-    return (entries, s)
-  let ((entries, s), e) := run.run {}
-  let sh := e.shapes.map fun
-    | .name n _ => .name n ((entries.lookup n).getD [])
-    | other => other
-  let ids := List.range sh.size
-  let labels : List Label := ids.foldl (fun acc i =>
-    match sh[i]! with
-    | .node l _ _ => if acc.contains l then acc else acc ++ [l]
-    | _ => acc) []
-  { shapes := sh, pats := e.pats, start := s
-    byLabel := labels.map fun l =>
-      (l, ids.filter fun i => match sh[i]! with | .node l' _ _ => l' == l | _ => false)
-    atoms := ids.filter fun i => match sh[i]! with | .int | .ident => true | _ => false
-    names := ids.filter fun i => match sh[i]! with | .name _ _ => true | _ => false }
+  let (entries, e) := emitEntries g g {}
+  let (s, e) := emit g (.node () (.sym start) []) e
+  withIndex { shapes := e.shapes.map (patch entries), pats := e.pats, start := s }
 
 /-! ## 検証 -/
 
