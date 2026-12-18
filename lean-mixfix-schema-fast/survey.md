@@ -1,6 +1,6 @@
 # 高速化の文献調査
 
-状態: 1 回目（2026-12-18）。書誌は検索で確かめた。中身は、抄録、著者や出版社のページ、検索の要約による。本文まで読んだものはない。数値は、どれも原典の著者の報告で、追試していない。Lean 4 の構文解析器の話だけは、手元のソース（v4.36.0）で確かめた。
+状態: 2 回目（2026-12-18）。書誌は検索で確かめた。1 回目は抄録と検索の要約によった。2 回目に、手元に入った PDF（`papers/`）の要旨と、該当する箇所を読んで、本文の記述を突き合わせた。参考文献の印はそのときのもの。数値は、どれも原典の著者の報告で、追試していない。Lean 4 の構文解析器の話だけは、手元のソース（v4.36.0）で確かめた。
 
 目的: lean-mixfix（読み込み）と lean-mixfix-schema（検査と変換）を速くするために、取り入れられる既存の手法を探す。新しい手法を考える前に、既にあるものを取り入れる。
 
@@ -59,7 +59,7 @@ Murata らは、DTD を局所木文法、W3C XML Schema を単一型木文法に
 
 ### 1.5 型の情報で照合を減らす
 
-CDuce は、パターンを自動機械に変換するときに、静的な型の情報を使って要らない検査を省く [S8][S9]。変換器（§5）で、入力の型が分かっているときの照合に使える。今は優先しない。
+CDuce は、パターンを自動機械に変換するときに、静的な型の情報を使って要らない検査を省く [S8][S9]。Frisch によれば、決定的なボトムアップの木オートマトンは線形時間だが、値のすべての部分木を見る。入力の型が分かっていれば、結果に関係しない部分木を見ずに済む [S8]。変換器（§5）で、入力の型が分かっているときの照合に使える。今は優先しない。
 
 ## 2. 演算子の表を引く
 
@@ -120,7 +120,7 @@ simdjson は、SIMD 命令を使って、1 コアで毎秒ギガバイトの JSO
 | --- | --- | --- |
 | 同じ仕様に対する健全性と完全性 | 本稿の `accepts_iff` | 速い検査器も `Matches` との同値を示せば、遅い版との同値は自動で付く。§1.2 はこれ |
 | 生成物を検査する（翻訳の検証） | Jourdan らは、信じない生成器が作った LR(1) オートマトンを、Coq で証明した検査器で文法と照合する [V1] | 速い表（§2.1、§3.1）を作る部分は信じず、作った表が元の宣言と合うことだけを検査する。lean-union-poly-dependent の `Compile.lean`（信じなくてよい）と同じ考え方 |
-| 速い手法そのものを証明する | Zippy LL(1)（Coq、線形時間）[V3]。Verbatim++（微分にメモ化と DFA への変換を足して証明。素朴な版の約 200 倍速い）[V4]。CoStar（ALL(*)、Coq）[V2] | メモ化を証明つきで足した前例として読む |
+| 速い手法そのものを証明する | Zippy LL(1)（Coq、線形時間）[V3]。Verbatim++（微分にメモ化と DFA への変換を足して証明。JSON の測定で、2 乗から実質線形になり、最大の入力で素朴な版の約 200 倍速い）[V4]。CoStar（ALL(*)、Coq）[V2] | メモ化を証明つきで足した前例として読む |
 | 組み合わせで作る | EverParse（F*、TLS の 293 の型）[V5]。Narcissus（Coq、符号化と復号を組で導く）[V6] | 2 進形式向け。木の言語には直接は当てはまらない |
 
 ## 5. 比較
@@ -143,56 +143,57 @@ simdjson は、SIMD 命令を使って、1 コアで毎秒ギガバイトの JSO
 
 ## 7. まだ確かめていないこと
 
-- どの論文も本文を読んでいない。報告された倍率の条件（入力、比較相手、機械）は未確認。
+- どの論文も、通して読んではいない。報告された倍率の条件（入力、比較相手、機械）は未確認。
 - XML Screamer の「expat の 1.9 倍」は、論文ではなくメーリングリストの投稿による。
-- Hosoya の教科書の「その場の木オートマトン」が、§1.2 の計算とどこまで同じかは、本文で確かめる必要がある。
-- Frisch [S8] の、静的な情報を使う方法の中身。
-- Verbatim++ の最悪計算量は、要約により記述が違う（「実質線形」と「O(n log n)」）。
+- Hosoya の教科書の「その場の木オートマトン」が、§1.2 の計算とどこまで同じかは、本文で確かめる必要がある。手元の抜粋は前書きと目次だけで、第 8 章（On-the-fly algorithms）の本文はない。
+- Frisch [S8] の、静的な情報を使う方法の中身（要旨と序論だけ読んだ）。
 - 木の言語で、検査と読み込みをまとめて証明した前例がないかは、もっと探す必要がある（ITP、CPP、PLDI の検証の論文）。
 
 ## 参考文献
 
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
+
 スキーマの検査
 
-- [S1] H. Comon ほか. *Tree Automata Techniques and Applications*. 2007/2008. http://tata.gforge.inria.fr
-- [S2] A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
-- [S3] J. Clark. An Algorithm for RELAX NG Validation. 2002. https://relaxng.org/jclark/derivative.html
-- [S4] M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.
-- [S5] H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.
-- [S6] W. Martens, F. Neven, T. Schwentick, G. J. Bex. Expressiveness and Complexity of XML Schema. *ACM TODS* 31(3):770–813, 2006.
-- [S7] L. Segoufin, V. Vianu. Validating Streaming XML Documents. *PODS 2002*, 53–64. doi:10.1145/543613.543622
-- [S8] A. Frisch. Regular Tree Language Recognition with Static Information. *IFIP TCS 2004*.
-- [S9] V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*.
+- [S1] ○ H. Comon ほか. *Tree Automata Techniques and Applications*. 2007/2008. http://tata.gforge.inria.fr
+- [S2] △ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
+- [S3] △ J. Clark. An Algorithm for RELAX NG Validation. 2002. https://relaxng.org/jclark/derivative.html
+- [S4] ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.
+- [S5] ○ H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.
+- [S6] ○ W. Martens, F. Neven, T. Schwentick, G. J. Bex. Expressiveness and Complexity of XML Schema. *ACM TODS* 31(3):770–813, 2006.
+- [S7] ○ L. Segoufin, V. Vianu. Validating Streaming XML Documents. *PODS 2002*, 53–64. doi:10.1145/543613.543622
+- [S8] ○ A. Frisch. Regular Tree Language Recognition with Static Information. *IFIP TCS 2004*.
+- [S9] ○ V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*.
 
 メモ化と共有
 
-- [P1] B. Ford. Packrat Parsing: Simple, Powerful, Lazy, Linear Time. *ICFP 2002*, 36–47. https://pdos.csail.mit.edu/~baford/packrat/icfp02/
-- [P2] J.-C. Filliâtre, S. Conchon. Type-Safe Modular Hash-Consing. *ACM Workshop on ML 2006*, 12–19.
+- [P1] ○ B. Ford. Packrat Parsing: Simple, Powerful, Lazy, Linear Time. *ICFP 2002*, 36–47. https://pdos.csail.mit.edu/~baford/packrat/icfp02/
+- [P2] ○ J.-C. Filliâtre, S. Conchon. Type-Safe Modular Hash-Consing. *ACM Workshop on ML 2006*, 12–19.
 
 演算子と構文解析器
 
-- [O1] V. R. Pratt. Top Down Operator Precedence. *POPL 1973*, 41–51. doi:10.1145/512927.512931
-- [O2] S. Ullrich, L. de Moura. Beyond Notations: Hygienic Macro Expansion for Theorem Proving Languages. *IJCAR 2020*.（Lean 4 の構文と構文解析器の設計の背景。表の構造はソースで確かめた）
-- [O3] M. Jonnalagedda, T. Coppey, S. Stucki, T. Rompf, M. Odersky. Staged Parser Combinators for Efficient Data Processing. *OOPSLA 2014*, 637–653. doi:10.1145/2660193.2660241
-- [O4] N. R. Krishnaswami, J. Yallop. A Typed, Algebraic Approach to Parsing. *PLDI 2019*. doi:10.1145/3314221.3314625
-- [O5] J. Willis, N. Wu, M. Pickering. Staged Selective Parser Combinators. *ICFP 2020*.
-- [O6] N. A. Danielsson, U. Norell. Parsing Mixfix Operators. *IFL 2008*, LNCS 5836:80–99, 2011.
-- [O7] A. Afroozeh, A. Izmaylova. Operator Precedence for Data-Dependent Grammars. *PEPM 2016*. doi:10.1145/2847538.2847540
+- [O1] ○ V. R. Pratt. Top Down Operator Precedence. *POPL 1973*, 41–51. doi:10.1145/512927.512931
+- [O2] ○ S. Ullrich, L. de Moura. Beyond Notations: Hygienic Macro Expansion for Theorem Proving Languages. *IJCAR 2020*.（Lean 4 の構文と構文解析器の設計の背景。表の構造はソースで確かめた）
+- [O3] ○ M. Jonnalagedda, T. Coppey, S. Stucki, T. Rompf, M. Odersky. Staged Parser Combinators for Efficient Data Processing. *OOPSLA 2014*, 637–653. doi:10.1145/2660193.2660241
+- [O4] ○ N. R. Krishnaswami, J. Yallop. A Typed, Algebraic Approach to Parsing. *PLDI 2019*. doi:10.1145/3314221.3314625
+- [O5] ○ J. Willis, N. Wu, M. Pickering. Staged Selective Parser Combinators. *ICFP 2020*.
+- [O6] ◎ N. A. Danielsson, U. Norell. Parsing Mixfix Operators. *IFL 2008*, LNCS 5836:80–99, 2011.
+- [O7] ○ A. Afroozeh, A. Izmaylova. Operator Precedence for Data-Dependent Grammars. *PEPM 2016*. doi:10.1145/2847538.2847540
 
 読み込みと検査をまとめる
 
-- [M1] K. Chiu, W. Lu. A Compiler-Based Approach to Schema-Specific XML Parsing. Indiana Univ. TR 592, 2004. https://www.cs.indiana.edu/pub/techreports/TR592.pdf
-- [M2] M. G. Kostoulas, M. Matsa, N. Mendelsohn, E. Perkins, A. Heifets, M. Mercaldi. XML Screamer: An Integrated Approach to High Performance XML Parsing, Validation and Deserialization. *WWW 2006*.
-- [M3] M. Matsa, E. Perkins, A. Heifets, M. G. Kostoulas, D. Silva, N. Mendelsohn, M. Leger. A High-Performance Interpretive Approach to Schema-Directed Parsing. *WWW 2007*. doi:10.1145/1242572.1242719
-- [M4] J. C. Viotti, M. J. Mior. Blaze: Compiling JSON Schema for 10× Faster Validation. *PVLDB* 19, 2025. arXiv:2503.02770
-- [M5] J. Yallop, N. Xie, N. Krishnaswami. flap: A Deterministic Parser with Fused Lexing. *PLDI 2023*. arXiv:2304.05276
-- [M6] G. Langdale, D. Lemire. Parsing Gigabytes of JSON per Second. *VLDB Journal* 28(6), 2019. doi:10.1007/s00778-019-00578-5
+- [M1] ○ K. Chiu, W. Lu. A Compiler-Based Approach to Schema-Specific Parsers for XML. Indiana Univ. TR 592, 2004. https://www.cs.indiana.edu/pub/techreports/TR592.pdf
+- [M2] ○ M. G. Kostoulas, M. Matsa, N. Mendelsohn, E. Perkins, A. Heifets, M. Mercaldi. XML Screamer: An Integrated Approach to High Performance XML Parsing, Validation and Deserialization. *WWW 2006*.
+- [M3] ○ M. Matsa, E. Perkins, A. Heifets, M. G. Kostoulas, D. Silva, N. Mendelsohn, M. Leger. A High-Performance Interpretive Approach to Schema-Directed Parsing. *WWW 2007*. doi:10.1145/1242572.1242719
+- [M4] ○ J. C. Viotti, M. J. Mior. Blaze: Compiling JSON Schema for 10× Faster Validation. *PVLDB* 19, 2025. arXiv:2503.02770
+- [M5] ○ J. Yallop, N. Xie, N. Krishnaswami. flap: A Deterministic Parser with Fused Lexing. *PLDI 2023*. arXiv:2304.05276
+- [M6] ○ G. Langdale, D. Lemire. Parsing Gigabytes of JSON per Second. *VLDB Journal* 28(6), 2019. doi:10.1007/s00778-019-00578-5
 
 速い版の検証
 
-- [V1] J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
-- [V2] S. Lasser, C. Casinghino, K. Fisher, C. Roux. CoStar: A Verified ALL(*) Parser. *PLDI 2021*. doi:10.1145/3453483.3454053
-- [V3] R. Edelmann, J. Hamza, V. Kunčak. Zippy LL(1) Parsing with Derivatives. *PLDI 2020*. arXiv:1911.12737
-- [V4] D. Egolf, S. Lasser, K. Fisher. Verbatim++: Verified, Optimized, and Semantically Rich Lexing with Derivatives. *CPP 2022*. doi:10.1145/3497775.3503694
-- [V5] T. Ramananandro ほか. EverParse: Verified Secure Zero-Copy Parsers for Authenticated Message Formats. *USENIX Security 2019*.
-- [V6] B. Delaware, S. Suriyakarn, C. Pit-Claudel, Q. Ye, A. Chlipala. Narcissus: Correct-by-Construction Derivation of Decoders and Encoders from Binary Formats. *ICFP 2019*. doi:10.1145/3341686
+- [V1] ○ J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
+- [V2] ○ S. Lasser, C. Casinghino, K. Fisher, C. Roux. CoStar: A Verified ALL(*) Parser. *PLDI 2021*. doi:10.1145/3453483.3454053
+- [V3] ○ R. Edelmann, J. Hamza, V. Kunčak. Zippy LL(1) Parsing with Derivatives. *PLDI 2020*. arXiv:1911.12737
+- [V4] ○ D. Egolf, S. Lasser, K. Fisher. Verbatim++: Verified, Optimized, and Semantically Rich Lexing with Derivatives. *CPP 2022*. doi:10.1145/3497775.3503694
+- [V5] ○ T. Ramananandro ほか. EverParse: Verified Secure Zero-Copy Parsers for Authenticated Message Formats. *USENIX Security 2019*.
+- [V6] ○ B. Delaware, S. Suriyakarn, C. Pit-Claudel, Q. Ye, A. Chlipala. Narcissus: Correct-by-Construction Derivation of Decoders and Encoders from Binary Formats. *ICFP 2019*. doi:10.1145/3341686
