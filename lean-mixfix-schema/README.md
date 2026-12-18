@@ -42,8 +42,8 @@ e : ir ::= x:int => lit[x] | x:ident => var[x] | a:e + b:e => add[a, b]
 - `MixfixSchema.lean`: 仕様（`Matches`）と検査器（`check`）
 - `SchemaProofs/Sound.lean`: 健全性（`true` なら仕様でも当てはまる）
 - `SchemaProofs/Complete.lean`: 完全性（仕様で当てはまるなら `true`）。合わせて `accepts_iff`
-- `MixfixSchema/Up.lean`: 木の下から「当てはまる形の集合」を計算する検査器（`acceptsUp`）。後戻りしないので、最悪の場合も木の大きさに比例する。`mixfix-check` はこちらを使う
-- `SchemaProofs/Up.lean`: `acceptsUp_iff`（`accepts_iff` と同じ形）と、高速化しても意味が変わらないこと（`acceptsUp_eq : acceptsUp = accepts`）。文法の形に番号を振る翻訳は証明せず、結果を検証する
+- `MixfixSchema/Up.lean`: 木の下から「当てはまる形の集合」を計算する検査器（`acceptsUp`）。後戻りしないので、最悪の場合も木の大きさに比例する。同じ形に同じ番号を振り、各ノードでは見出しが合う番号だけを計算する。`mixfix-check` はこちらを使う
+- `SchemaProofs/Up.lean`: `acceptsUp_iff`（`accepts_iff` と同じ形）と、高速化しても意味が変わらないこと（`acceptsUp_eq : acceptsUp = accepts`）。文法の形に番号を振る翻訳は証明せず、結果を検証する。見出しで引く計算が、すべての番号を計算する版と同じ値を作ること（`upFast_eq`）
 - `lake exe bench`: 2 つの検査器の速さ
 - `lake exe speccheck`: 乱数の文法 3000 個と木 48 万本で、翻訳が検証を通ること（通らないと黙って遅い版に任せる）と、2 つの検査器の答えが一致することを確かめる（6 秒ほど）
 - `MixfixTransform.lean`: 変換の仕様（`Run`）、実行（`run`）、実行前の型の検査（`wellTyped`）

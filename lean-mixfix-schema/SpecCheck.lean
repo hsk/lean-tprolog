@@ -86,7 +86,7 @@ def main : IO UInt32 := do
     r := r1
     grammars := grammars + 1
     for start in ["a", "b", "c", "x"] do
-      if !valid g start (compile g start) then
+      if !(valid g start (compile g start) && validIndex (compile g start)) then
         invalid := invalid + 1
         if invalid ≤ 3 then IO.println s!"検証を通らない: {repr g} {start}"
       for _ in [0:40] do

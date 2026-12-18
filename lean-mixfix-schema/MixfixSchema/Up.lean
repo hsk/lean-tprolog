@@ -34,6 +34,12 @@ structure Prog where
   /-- 番号ごとの元の形。検証と証明でだけ使う。 -/
   pats : Array Pat
   start : Nat
+  /-- 見出しごとの、`node` の形の番号。 -/
+  byLabel : List (Label × List Nat) := []
+  /-- `int` と `ident` の番号。 -/
+  atoms : List Nat := []
+  /-- 名前の番号。 -/
+  names : List Nat := []
 
 namespace Prog
 
@@ -45,8 +51,15 @@ end Prog
 
 /-! ## 翻訳（信じなくてよい） -/
 
+/-- 翻訳の途中の状態。同じ形には同じ番号を振る（`seen`）。 -/
+structure Emit where
+  shapes : Array Shape := #[]
+  pats : Array Pat := #[]
+  seen : List (Pat × Nat) := []
+
 /-- 形 `p` とその部分に番号を振る。名前の選択肢は後で埋める。 -/
-partial def emit (g : Grammar) (p : Pat) : StateM (Array Shape × Array Pat) Nat := do
+partial def emit (g : Grammar) (p : Pat) : StateM Emit Nat := do
+  if let some i := (← get).seen.lookup p then return i
   let shape ← match p with
     | .node _ (.sym n) [] =>
       if (g.lookup n).isSome then pure (Shape.name n [])
@@ -62,18 +75,28 @@ partial def emit (g : Grammar) (p : Pat) : StateM (Array Shape × Array Pat) Nat
       | none => do
         let ks ← ps.mapM (emit g)
         pure (.node l ks none)
-  modifyGet fun (sh, pa) => (sh.size, (sh.push shape, pa.push p))
+  modifyGet fun e =>
+    (e.shapes.size, { shapes := e.shapes.push shape, pats := e.pats.push p, seen := (p, e.shapes.size) :: e.seen })
 
 def compile (g : Grammar) (start : String) : Prog :=
-  let run : StateM (Array Shape × Array Pat) (List (String × List Nat) × Nat) := do
+  let run : StateM Emit (List (String × List Nat) × Nat) := do
     let entries ← g.mapM fun (n, as) => do return (n, ← as.mapM (emit g))
     let s ← emit g (.node () (.sym start) [])
     return (entries, s)
-  let ((entries, s), (sh, pa)) := run.run (#[], #[])
-  let sh := sh.map fun
+  let ((entries, s), e) := run.run {}
+  let sh := e.shapes.map fun
     | .name n _ => .name n ((entries.lookup n).getD [])
     | other => other
-  { shapes := sh, pats := pa, start := s }
+  let ids := List.range sh.size
+  let labels : List Label := ids.foldl (fun acc i =>
+    match sh[i]! with
+    | .node l _ _ => if acc.contains l then acc else acc ++ [l]
+    | _ => acc) []
+  { shapes := sh, pats := e.pats, start := s
+    byLabel := labels.map fun l =>
+      (l, ids.filter fun i => match sh[i]! with | .node l' _ _ => l' == l | _ => false)
+    atoms := ids.filter fun i => match sh[i]! with | .int | .ident => true | _ => false
+    names := ids.filter fun i => match sh[i]! with | .name _ _ => true | _ => false }
 
 /-! ## 検証 -/
 
@@ -153,9 +176,51 @@ def up (g : Grammar) (P : Prog) : Pat → Array Bool
     let D := bits P.size (direct P l cs)
     spread P D g.length D
 
+/-! ## 見出しで引く計算
+
+`up` と同じ値を、要る番号だけ計算して作る（`upFast_eq`）。索引に漏れがないことは
+`validIndex` で調べる。 -/
+
+/-- 見出し `l` のノードで、`direct` が `true` になりうる番号。 -/
+def candidates (P : Prog) (l : Label) (cs : List (Array Bool)) : List Nat :=
+  (P.byLabel.lookup l).getD [] ++ (if cs.isEmpty then P.atoms else [])
+
+/-- 索引に漏れがない。 -/
+def validIndex (P : Prog) : Bool :=
+  (List.range P.size).all fun i =>
+    match P.shape i with
+    | .name _ _ => P.names.contains i
+    | .int | .ident => P.atoms.contains i
+    | .node l _ _ => ((P.byLabel.lookup l).getD []).contains i
+
+def directFast (P : Prog) (l : Label) (cs : List (Array Bool)) : Array Bool :=
+  (candidates P l cs).foldl (fun A i => A.set! i (direct P l cs i)) (Array.replicate P.size false)
+
+/-- 名前なら選択肢を見る。名前でなければ今の値のまま。 -/
+def stepName (P : Prog) (S : Array Bool) (i : Nat) : Bool :=
+  match P.shape i with
+  | .name _ alts => alts.any (S.getD · false)
+  | _ => S.getD i false
+
+def roundFast (P : Prog) (S : Array Bool) : Array Bool :=
+  P.names.foldl (fun A i => A.set! i (stepName P S i)) S
+
+def spreadFast (P : Prog) : Nat → Array Bool → Array Bool
+  | 0, S => S
+  | k + 1, S =>
+    let S' := roundFast P S
+    if S' == S then S else spreadFast P k S'
+
+def upFast (g : Grammar) (P : Prog) : Pat → Array Bool
+  | .node _ l ts =>
+    let cs := ts.attach.map fun ⟨c, _⟩ => upFast g P c
+    let D := directFast P l cs
+    if P.names.isEmpty then D else spreadFast P g.length D
+
 /-- 木 `t` が、定義 `start` に当てはまるか。 -/
 def acceptsUp (g : Grammar) (start : String) (t : Pat) : Bool :=
   let P := compile g start
-  if valid g start P then (up g P t).getD P.start false else accepts g start t
+  if valid g start P && validIndex P then (upFast g P t).getD P.start false
+  else accepts g start t
 
 end Mixfix.Schema

@@ -442,15 +442,171 @@ theorem up_iff {g : Grammar} {start : String} {P : Prog} (hv : valid g start P =
 termination_by t => t
 decreasing_by have := List.sizeOf_lt_of_mem hc; simp_wf; omega
 
+/-! ## 見出しで引く計算は、同じ値を作る -/
+
+theorem foldl_set_size (f : Nat → Bool) :
+    ∀ (l : List Nat) (A : Array Bool), (l.foldl (fun A i => A.set! i (f i)) A).size = A.size
+  | [], _ => rfl
+  | i :: l, A => by rw [List.foldl_cons, foldl_set_size f l]; simp
+
+theorem foldl_set_get (f : Nat → Bool) (j : Nat) :
+    ∀ (l : List Nat) (A : Array Bool), (l.foldl (fun A i => A.set! i (f i)) A).getD j false =
+      if j ∈ l ∧ j < A.size then f j else A.getD j false
+  | [], A => by simp
+  | i :: l, A => by
+    rw [List.foldl_cons, foldl_set_get f j l]
+    by_cases hj : j < A.size
+    · by_cases hi : i = j
+      · subst hi; simp [Array.getD, hj]
+      · simp [Array.getD, hj, hi, Ne.symm hi]
+    · simp [Array.getD, hj]
+
+theorem array_ext_getD {A B : Array Bool} (hs : A.size = B.size)
+    (h : ∀ j, A.getD j false = B.getD j false) : A = B := by
+  apply Array.ext hs
+  intro j h1 h2
+  have := h j
+  simp only [Array.getD, h1, h2, dite_true] at this
+  exact this
+
+theorem bits_size (n : Nat) (f : Nat → Bool) : (bits n f).size = n := by simp [bits]
+
+section
+variable {P : Prog} (hi : validIndex P = true)
+include hi
+
+theorem index_mem {j : Nat} (hj : j < P.size) : match P.shape j with
+    | .name _ _ => j ∈ P.names
+    | .int | .ident => j ∈ P.atoms
+    | .node l _ _ => j ∈ (P.byLabel.lookup l).getD [] := by
+  unfold validIndex at hi
+  rw [List.all_eq_true] at hi
+  have := hi j (List.mem_range.2 hj)
+  split <;> simp_all
+
+theorem directFast_eq (l : Label) (cs : List (Array Bool)) :
+    directFast P l cs = bits P.size (direct P l cs) := by
+  apply array_ext_getD (by rw [directFast, foldl_set_size, bits_size]; simp)
+  intro j
+  rw [directFast, foldl_set_get, bits_get]
+  by_cases hj : j < P.size
+  · simp only [Array.size_replicate, hj, and_true, decide_true, Bool.true_and]
+    split
+    · rfl
+    · rename_i hn
+      have hm := index_mem hi hj
+      have h0 : (Array.replicate P.size false).getD j false = false := by simp [Array.getD]
+      rw [h0]
+      unfold direct
+      unfold candidates at hn
+      cases e : P.shape j with
+      | name => rfl
+      | int | ident =>
+        rw [e] at hm
+        cases l with
+        | sym s =>
+          cases hc : cs.isEmpty
+          · simp
+          · simp [hc] at hn; exact absurd hm (hn.2)
+        | _ => rfl
+      | node l' _ _ =>
+        rw [e] at hm
+        dsimp only at hm ⊢
+        symm
+        rw [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+        left; rintro rfl
+        exact hn (List.mem_append_left _ hm)
+  · simp [hj, Array.getD]
+
+/-- 名前でない番号の値は `D` のまま、という不変条件。 -/
+def Keeps (P : Prog) (D S : Array Bool) : Prop :=
+  S.size = P.size ∧ ∀ j, (∀ n alts, P.shape j ≠ .name n alts) → S.getD j false = D.getD j false
+
+theorem roundFast_eq {D S : Array Bool} (hk : Keeps P D S) : roundFast P S = round P D S := by
+  obtain ⟨hs, hd⟩ := hk
+  apply array_ext_getD (by rw [roundFast, foldl_set_size, round, bits_size, hs])
+  intro j
+  rw [roundFast, foldl_set_get]
+  by_cases hj : j < P.size
+  · cases e : P.shape j with
+    | name n alts =>
+      have hm := index_mem hi hj
+      rw [e] at hm
+      rw [round_name e]
+      simp [stepName, e, hj, hm, hs]
+    | _ =>
+      have hn : ∀ n alts, P.shape j ≠ .name n alts := by intro n alts e'; rw [e] at e'; cases e'
+      rw [round_other hn, decide_eq_true hj, Bool.true_and, ← hd j hn]
+      split
+      · simp [stepName, e]
+      · rfl
+  · have h1 : S.getD j false = false := by simp [Array.getD, hs, hj]
+    rw [round, bits_get, decide_eq_false hj, Bool.false_and]
+    split
+    · rename_i h; exact absurd (hs ▸ h.2) hj
+    · exact h1
+
+omit hi in
+theorem keeps_round {D S : Array Bool} (hD : D.size = P.size) :
+    Keeps P D (round P D S) := by
+  refine ⟨bits_size _ _, fun j hn => ?_⟩
+  rw [round_other hn]
+  by_cases hj : j < P.size
+  · simp [hj]
+  · simp [hj, Array.getD, hD]
+
+theorem spreadFast_eq {D : Array Bool} (hD : D.size = P.size) :
+    ∀ k S, Keeps P D S → spreadFast P k S = spread P D k S
+  | 0, _, _ => rfl
+  | k + 1, S, hk => by
+    unfold spreadFast spread
+    rw [roundFast_eq hi hk]
+    dsimp only
+    split
+    · rfl
+    · exact spreadFast_eq hD k _ (keeps_round hD)
+
+end
+
+theorem upFast_eq {g : Grammar} {P : Prog} (hi : validIndex P = true) :
+    ∀ t, upFast g P t = up g P t
+  | .node a l ts => by
+    have ih : ∀ c ∈ ts, upFast g P c = up g P c := fun c _ => upFast_eq hi c
+    have hcs : (ts.attach.map fun ⟨c, _⟩ => upFast g P c) = ts.map (up g P) := by
+      rw [← List.map_congr_left ih]; simp
+    rw [upFast, up, hcs, directFast_eq hi]
+    have hcs' : (ts.attach.map fun ⟨c, _⟩ => up g P c) = ts.map (up g P) := by simp
+    simp only [hcs']
+    have hD := bits_size P.size (direct P l (ts.map (up g P)))
+    have hk : Keeps P (bits P.size (direct P l (ts.map (up g P))))
+        (bits P.size (direct P l (ts.map (up g P)))) := ⟨hD, fun _ _ => rfl⟩
+    split
+    · rename_i hn
+      -- 名前がなければ、広げても変わらない
+      rw [← spreadFast_eq hi hD g.length _ hk]
+      cases g.length with
+      | zero => rfl
+      | succ k =>
+        unfold spreadFast
+        have : roundFast P (bits P.size (direct P l (ts.map (up g P)))) =
+            bits P.size (direct P l (ts.map (up g P))) := by
+          unfold roundFast; rw [List.isEmpty_iff.1 hn]; rfl
+        simp [this]
+    · exact spreadFast_eq hi hD g.length _ hk
+termination_by t => t
+decreasing_by have := List.sizeOf_lt_of_mem ‹_›; simp_wf; omega
+
 /-- 下から計算する検査器は、仕様と同じ。翻訳が検証を通らなければ `accepts` を使う。 -/
 theorem acceptsUp_iff (g : Grammar) (start : String) (t : Pat) :
     acceptsUp g start t = true ↔ Matches g (.node () (.sym start) []) t := by
   unfold acceptsUp
   dsimp only
   split
-  · rename_i hv
+  · rename_i h
+    rw [Bool.and_eq_true] at h
+    obtain ⟨hv, hi⟩ := h
     obtain ⟨hs, hp⟩ := valid_start hv
-    rw [← hp]
+    rw [← hp, upFast_eq hi]
     exact up_iff hv t _ hs
   · exact accepts_iff g start t
 
