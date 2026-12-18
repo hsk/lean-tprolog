@@ -40,9 +40,6 @@ theorem startsArg_iff {ops : Ops} {app : Op} {t : Token} :
     · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, by simpa [or_assoc] using h3⟩, h2⟩
     · rintro ⟨⟨h1, h3⟩, h2⟩; exact ⟨h1, h2, by simpa [or_assoc] using h3⟩
 
-/-- 横線の上の「離れた」語がない（`lex` の結果はこうなっている）。 -/
-def Joined (T : List Token) : Prop := ∀ t ∈ T, t.detached = false
-
 theorem expect_ok {s : State} {w ctx : String} {sp : Span} {s' : State}
     (h : s.expect w ctx = .ok (sp, s')) : ∃ t, s.toks = t :: s'.toks ∧ t.text = w := by
   unfold State.expect at h
@@ -82,12 +79,6 @@ def STail (f : Nat) : Prop := ∀ start s t s', listTail ops f start s = .ok (t,
 def SItems (f : Nat) : Prop := ∀ s es p s', items ops f s = .ok (es, p, s') →
   ∃ ws, s.toks = ws ++ s'.toks ∧ Args ops ws (es.map Hedge.erase) ∧ es ≠ []
 end
-
-theorem Joined.right {a b : List Token} (h : Joined (a ++ b)) : Joined b :=
-  fun t ht => h t (List.mem_append_right _ ht)
-
-theorem Joined.tail {a : Token} {b : List Token} (h : Joined (a :: b)) : Joined b :=
-  fun t ht => h t (List.mem_cons_of_mem _ ht)
 
 variable {ops : Ops}
 
@@ -477,9 +468,6 @@ theorem lex_plain {src : String} {toks : List Token} (h : lex src = .ok toks) : 
   · cases h
     intro t ht
     exact flush_joined (endDashes_joined hj) t (Array.mem_def.2 ht)
-
-theorem lex_joined {src : String} {toks : List Token} (h : lex src = .ok toks) : Joined toks :=
-  fun t ht => (lex_plain h t ht).1
 
 /-- 健全性。実装が返した木は、仕様でも読める。 -/
 theorem sound (ops : Ops) (src : String) (toks : List Token) (t : Tree)
