@@ -1,0 +1,10 @@
+-- 普通のプログラムとして使う: main を呼んで、writeln で出力する
+#use prolog
+
+sum[[], 0]
+sum[[H | T], S] :- sum[T, S0], S is S0 + H
+
+main :- writeln["足し算の結果:"], sum[[1, 2, 3, 4], S], writeln[S],
+        forall[between[1, 3, I], (J is I * 100, writeln[J])]
+
+?- main

@@ -186,6 +186,7 @@ between[L, H, X] :- L < H, M is L + 1, between[M, H, X]
 select[X, [X | T], T]
 select[X, [H | T], [H | R]] :- select[X, T, R]
 forall[C, A] :- \\+ (C, \\+ A)
+writeln[X] :- write[X], nl
 once[G] :- G, !
 repeat[]
 repeat[] :- repeat[]
@@ -229,8 +230,14 @@ def runQuery (p : Program) (q : Query) (limit : Nat := 10) (fuel : Nat := 100000
     (tracing : Bool := false) (files : List (String × String) := []) : Result :=
   solve p q.names.length q.goal limit fuel tracing files
 
+/-- `write` の出力。文字列そのものは、引用符なしの中身を出す。 -/
+def writeText (ops : Ops) (t : Term) : String :=
+  match t with
+  | .node _ (.sym s) [] => (strValue? s).getD (show' ops t)
+  | _ => show' ops t
+
 /-- 出力と答えを、実行した順の行にする。 -/
-def answerLines (ops : Ops) (q : Query) (r : Result) : List String :=
+def answerLines (ops : Ops) (q : Query) (r : Result) (quiet : Bool := false) : List String :=
   let answer (vals : List Term) :=
     let shown := q.names.zip vals |>.filter (·.1 != "_")
     if shown.isEmpty then "はい"
@@ -239,10 +246,10 @@ def answerLines (ops : Ops) (q : Query) (r : Result) : List String :=
   let flush (lines : List String) (buf : String) := if buf.isEmpty then lines else buf :: lines
   let (lines, buf) := r.events.foldl (init := (([] : List String), "")) fun (lines, buf) e =>
     match e with
-    | .write t => (lines, buf ++ show' ops t)
+    | .write t => (lines, buf ++ writeText ops t)
     | .nl => (buf :: lines, "")
     | .file .. => (lines, buf)
-    | .answer _ vals _ => (answer vals :: flush lines buf, "")
+    | .answer _ vals _ => ((if quiet then id else (answer vals :: ·)) (flush lines buf), "")
     | .trace d g => (s!"| {String.ofList (List.replicate d ' ')}{show' ops g}" :: flush lines buf, "")
   let tail :=
     match r.error with

@@ -1,0 +1,13 @@
+-- 型つきの普通のプログラム: 型を宣言して、main から writeln で出力する
+#use union
+
+unit ::= start
+
+sum :: list[int] -> int
+sum[[], 0]
+sum[[H | T], S] :- sum[T, S0], S is S0 + H
+
+main :: unit
+main[start] :- writeln["足し算の結果:"], sum[[1, 2, 3, 4], S], writeln[S]
+
+?- main[start]

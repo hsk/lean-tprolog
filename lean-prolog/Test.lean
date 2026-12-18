@@ -74,7 +74,9 @@ def cases : List (String × String × List (List String)) := [
   ("規則の asserta と本体の連言", "p[1]\n?- asserta[clause[q[X], (p[X], X > 0)]], q[Y]", [["X = G0, Y = 1"]]),
   ("文字列の長さと文字", "?- atomLength[\"a b\", N], atomChars[\"a b\", L]", [["N = 3, L = [a, \" \", b]"]]),
   ("文字列は同じ値と単一化できる", "p[\"x y\"]\n?- p[S], S == \"x y\"\n?- p[\"x z\"]", [["S = \"x y\""], ["いいえ"]]),
-  ("write は文字列を戻す", "?- write[\"a\\n\"], nl", [["\"a\\n\"", "はい"]]),
+  ("write は文字列の中身を出す", "?- write[\"a\\n\"], nl", [["a\n", "はい"]]),
+  ("write は項の中の文字列を戻す", "?- write[f[\"a b\"]], nl", [["f[\"a b\"]", "はい"]]),
+  ("writeln", "?- writeln[abc], writeln[f[1]]", [["abc", "f[1]", "はい"]]),
   ("文字から文字列", "?- atomChars[A, [h, \" \", i]]", [["A = \"h i\""]]),
   ("数と名前", "p[12]\n?- p[X], integer[X]\n?- atom[abc], \\+ atom[12]", [["X = 12"], ["はい"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]

@@ -9,6 +9,7 @@ lake test
 lake build PrologProofs
 lake exe lprolog examples/eval.mf     # このフォルダで実行する
 lake exe lprolog -t examples/eval.mf  # 呼んだゴールを順に表示する
+lake exe lprolog -q examples/eval.mf  # 出力（write と writeln）だけを出す。普通のプログラムとして使うとき
 ```
 
 ## 書き方
@@ -38,7 +39,7 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
   `throw[E]` `catch[G, C, R]`（`G` の実行中に `throw` された `E` が `C` に合えば、選択点を捨てて `R` を実行する。合わなければ外側へ。受ける `catch` がなければ「捕まえられない例外」のエラー）
 - 組み込みと同じ名前の節は定義できない
 - 最初から使える述語: `append` `member` `reverse` `length` `between` `select`
-  `forall` `once` `repeat` `maplist`。同じ名前を定義すれば置き換わる
+  `forall` `once` `repeat` `maplist` `writeln`。同じ名前を定義すれば置き換わる
 - `write` の出力と答えは、実行した順に表示する
 - `assertz` などの書き換えは、後の問い合わせに残る
 - 単一化は出現検査をする

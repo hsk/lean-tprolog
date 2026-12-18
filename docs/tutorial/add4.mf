@@ -1,0 +1,17 @@
+-- 足し算だけの言語（その 4）: n + 0 = n を証明する
+#use dep
+
+nat ::= zero | succ[nat]
+
+add :: nat, nat -> nat
+
+---------------- addZ
+add[zero, N, N]
+
+add[M, N, R]
+---------------- addS
+add[succ[M], N, succ[R]]
+
+theorem addZero[N : nat] shows add[N, zero, N]
+proof addZero[zero] by addZ
+proof addZero[succ[M]] by addS[addZero[M]]

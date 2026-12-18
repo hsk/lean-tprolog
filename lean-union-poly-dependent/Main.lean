@@ -4,7 +4,8 @@ open Dep Prolog Mixfix
 
 /-- 規則の型と定理の証明を調べてから、`?-` の問い合わせを実行する。 -/
 def main (args : List String) : IO UInt32 := do
-  let [path] := args | IO.eprintln "使い方: ldep ファイル"; return 2
+  let quiet := args.contains "-q"
+  let [path] := args.filter (· != "-q") | IO.eprintln "使い方: ldep [-q] ファイル"; return 2
   try
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
@@ -19,8 +20,8 @@ def main (args : List String) : IO UInt32 := do
     for d in src.decls do
       IO.println s!"証明できた: {d.thm.name}: {showThm src.poly.ops d.thm}"
     for q in src.poly.queries do
-      IO.println s!"?- {show' src.poly.ops q.goal q.names}"
+      if !quiet then IO.println s!"?- {show' src.poly.ops q.goal q.names}"
       let r := runQuery src.poly.program q
-      for line in answerLines src.poly.ops q r do IO.println s!"  {line}"
+      for line in answerLines src.poly.ops q r quiet do IO.println (if quiet then line else s!"  {line}")
     return 0
   catch e => IO.eprintln e.toString; return 1

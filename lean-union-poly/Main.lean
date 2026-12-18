@@ -5,7 +5,8 @@ open Poly Prolog Mixfix
 /-- 型を調べてから、`?-` の問い合わせを順に実行する。 -/
 def main (args : List String) : IO UInt32 := do
   let tracing := args.contains "-t"
-  let [path] := args.filter (· != "-t") | IO.eprintln "使い方: lpoly [-t] ファイル"; return 2
+  let quiet := args.contains "-q"
+  let [path] := args.filter (fun a => a != "-t" && a != "-q") | IO.eprintln "使い方: lpoly [-t] [-q] ファイル"; return 2
   try
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
@@ -19,10 +20,10 @@ def main (args : List String) : IO UInt32 := do
       return 1
     let mut failed := false
     for q in src.queries do
-      IO.println s!"?- {show' src.ops q.goal q.names}"
+      if !quiet then IO.println s!"?- {show' src.ops q.goal q.names}"
       let r := runQuery src.program q (tracing := tracing)
       if r.error.isSome then failed := true
-      for line in answerLines src.ops q r do IO.println s!"  {line}"
+      for line in answerLines src.ops q r quiet do IO.println (if quiet then line else s!"  {line}")
       if r.answers.isEmpty && r.error.isNone && !r.truncated then
         for line in whyNot src.ops src.program q do IO.println s!"    {line}"
     return if failed then 1 else 0

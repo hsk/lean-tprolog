@@ -1,0 +1,16 @@
+-- 場合分けが足りない証明（検査で断られる）
+#use dep
+
+nat ::= zero | succ[nat]
+
+add :: nat, nat -> nat
+
+---------------- addZ
+add[zero, N, N]
+
+add[M, N, R]
+---------------- addS
+add[succ[M], N, succ[R]]
+
+theorem addZero[N : nat] shows add[N, zero, N]
+proof addZero[zero] by addZ

@@ -109,6 +109,9 @@ between[L, H, X] :- L < H, M is L + 1, between[M, H, X]
 select :: out[a], list[a], out[list[a]]
 select[X, [X | T], T]
 select[X, [H | T], [H | R]] :- select[X, T, R]
+
+writeln :: a
+writeln[X] :- write[X], nl
 "
 
 /-- 読んだ項目を、型の定義、述語の型、節に分ける。 -/

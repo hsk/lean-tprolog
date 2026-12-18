@@ -1,0 +1,10 @@
+-- 足し算だけの言語（その 3）: 型をつける
+#use union
+
+nat ::= zero | succ[nat]
+
+add :: nat, nat -> nat
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+?- add[succ[zero], succ[zero], R]

@@ -1,0 +1,8 @@
+-- 足し算だけの言語（その 2）: 自然数を zero と succ で書き、規則だけで足す
+#use prolog
+
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, R]
+
+?- add[succ[succ[zero]], succ[zero], R]
+?- add[A, B, succ[succ[zero]]]

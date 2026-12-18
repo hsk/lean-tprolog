@@ -5,7 +5,8 @@ open Prolog Mixfix
 /-- ファイルの節を読み、`?-` の問い合わせを順に実行する。 -/
 def main (args : List String) : IO UInt32 := do
   let tracing := args.contains "-t"
-  let [path] := args.filter (· != "-t") | IO.eprintln "使い方: lprolog [-t] ファイル"; return 2
+  let quiet := args.contains "-q"
+  let [path] := args.filter (fun a => a != "-t" && a != "-q") | IO.eprintln "使い方: lprolog [-t] [-q] ファイル"; return 2
   try
     let src ← load path
     let mut bad := false
@@ -27,7 +28,7 @@ def main (args : List String) : IO UInt32 := do
     let mut db := src.program
     let mut files : List (String × String) := []
     for q in src.queries do
-      IO.println s!"?- {show' ops q.goal q.names}"
+      if !quiet then IO.println s!"?- {show' ops q.goal q.names}"
       -- `readFile` が知らないファイルを読もうとしたら、読み込んで最初からやり直す
       let mut r := runQuery db q (tracing := tracing) (files := files)
       while r.need.isSome do
@@ -43,7 +44,7 @@ def main (args : List String) : IO UInt32 := do
           else IO.FS.writeFile path text
       db := r.db
       if r.error.isSome then failed := true
-      for line in answerLines ops q r do IO.println s!"  {line}"
+      for line in answerLines ops q r quiet do IO.println (if quiet then line else s!"  {line}")
       if r.answers.isEmpty && r.error.isNone && !r.truncated then
         for line in whyNot ops db q do IO.println s!"    {line}"
     return if failed then 1 else 0

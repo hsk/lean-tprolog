@@ -1,0 +1,10 @@
+-- 型が合わないプログラム（実行前にエラーになる）
+#use union
+
+nat ::= zero | succ[nat]
+
+add :: nat, nat -> nat
+add[zero, N, N]
+add[succ[M], N, succ[R]] :- add[M, N, M]
+
+?- add[red, zero, R]
