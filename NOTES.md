@@ -38,6 +38,9 @@
   - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。証明のときにさらに 2 つ見つけて直した（`print` が `#rule` の形も演算子として表示していた。定理の `Declared` が 1 語でない名前を許していた）。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
   - 論文の草稿は仕上げ中（例と検査の時間は §8 に入れた）。決まっていないのは 2 つ: §1 の主張 4 つのどれを前に出すか、詰まった回数（§9 の手順）を人が測るかどうか。
+- `lean-twelf/`: 試作（2026-12-19）。タグ付きの依存型（Twelf / Lean の帰納的な族）。判断の規則をそのまま Prolog の節として実行でき（答えと導出が出る）、証明は述語として書く。`lake test`、`lake exe ltwelf examples/list.mf`。
+  - 構成子は索引を暗黙の引数として項に持つ（書く時と表示では省略、検査器が補う）。索引を Σ の証人にできる（結合法則が Twelf と同じ形）。
+  - lean-union-dependent への攻め方の 1 つ目（ここに union を足す）。2 つ目は prover を Curry–Howard に近づける。依存型と union を直交する軸とみる（lean-union-dependent の README）。
 - `lean-union-dependent/`: 試作（2026-12-19）。union 型と依存型を Prolog の型にし、証明を Prolog の述語として書く（Curry–Howard）。`lake test`、`lake exe ludep examples/arith.mf`。
   - 判断は型（`type plus[nat, nat, nat]`）、横線の規則は構成子、導出は項。述語の入力が Π、出力が Σ。
   - 検査は 3 つ: 節の型（頭の索引を単一化で決めてから固定）、網羅性（索引の合わない構成子は除く。`-> bot` は節なしで通る）、停止性（真部分項）。正しさは未証明。

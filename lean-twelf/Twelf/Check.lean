@@ -1,0 +1,391 @@
+import Twelf.Load
+
+/-!
+# 証明の検査と補完（試作。正しさは未証明）
+
+述語 `p :: X : A -> Y : B` が証明になるのは、次の 3 つが成り立つとき。
+1. 型: どの節も、入力が型に合えば、出力が型に合う。検査しながら暗黙の引数を補い、実行する節を作る
+2. 網羅性: どんな入力にも、頭の合う節がある（`cover`）
+3. 停止性: 自分を呼ぶときは、ある入力の位置で、引数が頭の形の真部分項（`decreasing`）
+
+述語が呼べるのは、自分と、前に型を書いた述語だけ（相互再帰はまだない）。
+-/
+namespace Twelf
+open Mixfix (Ops)
+open Prolog (Term)
+
+def sigOf (env : Env) : Term → Option Sig
+  | .node _ (.sym n) as => env.sigs.find? fun s => s.name == n && s.ins.length + s.outs.length == as.length
+  | _ => none
+
+def famOf (env : Env) : Term → Option FamDef
+  | .node _ (.sym n) as => env.fams.find? fun f => f.name == n && f.idx.length == as.length
+  | _ => none
+
+structure ISig where
+  ins : List Arg
+  outs : List Arg
+  impl : List Term
+  implTypes : List Term
+
+/-- 述語の型を写す。`rigid` なら型の変数（索引でも名前でもない変数）を、固定した定数にする
+（節を書く側では、型の変数は「任意の型」）。 -/
+def instSig (s : Sig) (rigid : Bool := false) : M ISig := do
+  let r0 ← fresh s.nvars
+  let binders := (s.ins ++ s.outs).filterMap (·.binder)
+  let isTy (i : Nat) := !s.impl.contains i && !binders.contains i
+  let r : Term → Term := if rigid then
+      Term.sub fun i => if i < s.nvars && isTy i then .node none (.sym (match s.names.getD i "_" with | "_" => s!"T{i}" | n => n)) []
+        else r0 (.var i)
+    else r0
+  let f (a : Arg) : Arg :=
+    { binder := a.binder.map fun i => match r (.var i) with | .var j => j | _ => i, ty := r a.ty }
+  return { ins := s.ins.map f, outs := s.outs.map f, impl := s.impl.map (fun i => r (.var i)),
+           implTypes := s.implTypes.map r }
+
+/-- 暗黙の入力の型を付ける（頭では型を付け、呼ぶ側では確かめる）。 -/
+def typeImpl (env : Env) (mode : Mode) (ps : ISig) : M Unit :=
+  (ps.impl.zip ps.implTypes).forM fun (t, T) => discard (check env mode t T)
+
+def bindArg (a : Arg) (t : Term) : M Unit :=
+  match a.binder with
+  | some b => unify (.var b) t
+  | none => pure ()
+
+/-! ## 表示 -/
+
+def showSig (ops : Ops) (s : Sig) : String :=
+  let arg (a : Arg) := match a.binder with
+    | some b => s!"{s.names.getD b "?"} : {Prolog.show' ops a.ty s.names}"
+    | none => Prolog.show' ops a.ty s.names
+  let ins := ", ".intercalate (s.ins.map arg)
+  if s.outs.isEmpty then ins else s!"{ins} -> {", ".intercalate (s.outs.map arg)}"
+
+/-! ## 節の検査 -/
+
+def stepV (sts : List St) (m : St → M α) (err : St → String) : Except String (List (α × St)) :=
+  let r := sts.flatMap fun s => m s s
+  if r.isEmpty then .error (err (sts.headD {})) else .ok r
+
+structure Ctx where
+  env : Env
+  ops : Ops
+  c : PClause
+  self : Nat
+
+def Ctx.label (x : Ctx) : String := s!"{x.c.line} 行の節"
+
+def Ctx.show (x : Ctx) (s : St) (t : Term) : String :=
+  Prolog.show' x.ops (hide x.env (resolve s.σ t)) x.c.names
+
+def mismatch (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
+  let unbound := (resolve s.σ t).vars.filter fun v => (s.Γ.lookup v).isNone
+  if !unbound.isEmpty then
+    s!"{x.label}: {what} {x.show s t} に、値の決まっていない変数があります: " ++
+      ", ".intercalate (unbound.map fun v => x.show s (.var v))
+  else
+    let got := match walk s.σ t with
+      | .var v => match s.Γ.lookup v with
+        | some A => s!"\n    項の型:   {x.show s A}"
+        | none => ""
+      | _ => ""
+    s!"{x.label}: {what} {x.show s t} が型に合いません\n    求める型: {x.show s T}{got}"
+
+/-- 補った節（まだ状態の置き換えをしていない）。 -/
+structure Elab where
+  head : Term := .var 0
+  body : List Term := []
+
+/-- 本体のゴールを 1 つ進める。補ったゴールを返す。 -/
+def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) (g : Term) :
+    Except String (List (List Term × St) × List Nat) := do
+  let some q := sigOf x.env g | throw s!"{x.label}: 型のない述語を呼んでいます: {x.show {} g}"
+  let qi := (x.env.sigs.findIdx? (·.name == q.name)).getD 0
+  if qi > x.self then
+    throw s!"{x.label}: 後で型を書いた述語 {q.name} は呼べません（相互再帰はまだありません）"
+  let .node sp l args := g | throw s!"{x.label}: ゴールが述語ではありません"
+  let ins := args.take q.ins.length
+  let outs := args.drop q.ins.length
+  let mut outVars : List Nat := []
+  for o in outs do
+    match o with
+    | .var v =>
+      if used.contains v || outVars.contains v then
+        throw s!"{x.label}: {q.name} の出力 {x.show {} o} は、新しい変数にします"
+      outVars := outVars ++ [v]
+    | _ => throw s!"{x.label}: {q.name} の出力 {x.show {} o} は、変数にします（形を書くと失敗しうる）"
+  let mut res := []
+  let mut firstErr : Option String := none
+  for (done, s) in sts do
+    let m : M Term := do
+      let qs ← instSig q
+      (qs.ins.zip ins).forM fun (a, t) => bindArg a t
+      (qs.outs.zip outs).forM fun (a, t) => bindArg a t
+      let ins' ← (ins.zip qs.ins).mapM fun (t, a) => check x.env .body t a.ty
+      typeImpl x.env .body qs
+      for (v, a) in outVars.zip qs.outs do
+        M.modify fun s => { s with Γ := s.Γ ++ [(v, a.ty)] }
+      freeze
+      return .node sp l (qs.impl ++ ins' ++ outs)
+    match m s with
+    | (g', s') :: _ => res := res ++ [(done ++ [g'], s')]
+    | [] =>
+      -- どの入力で失敗したかを探す
+      let err := Id.run do
+        let some (qs, s1) := (instSig q false s).head? | return s!"{x.label}: {q.name} が呼べません"
+        let mut cur := s1
+        for (a, t) in qs.ins.zip ins do
+          if let some (_, c) := (bindArg a t cur).head? then cur := c
+        for (a, t) in qs.outs.zip outs do
+          if let some (_, c) := (bindArg a t cur).head? then cur := c
+        for (t, a) in ins.zip qs.ins do
+          match (check x.env .body t a.ty cur).head? with
+          | some (_, c) => cur := c
+          | none => return mismatch x s!"{q.name} の入力" t a.ty cur
+        return s!"{x.label}: {q.name} が呼べません"
+      firstErr := firstErr <|> some err
+  if res.isEmpty then throw (firstErr.getD s!"{x.label}: {q.name} が呼べません")
+  return (res, used ++ outVars)
+
+/-- 変数を 0 から振り直した Prolog の節。 -/
+def toClause (names : List String) (head : Term) (body : List Term) : Prolog.Clause × List String :=
+  let vs := ((head :: body).flatMap Term.vars).eraseDups
+  -- 節の変数（名前のあるもの）を先に、同じ番号で
+  let named := (List.range names.length).filter vs.contains
+  let order := named ++ vs.filter (· ≥ names.length)
+  let ren (t : Term) := t.sub fun v => .var ((order.idxOf? v).getD 0)
+  let nm := order.map fun v => names.getD v "_"
+  ({ name := "", head := ren head, body := body.map ren, nvars := order.length }, nm)
+
+/-- 節が型に合うかを調べ、暗黙の引数を補った節を返す。 -/
+def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except String Prolog.Clause := do
+  let x : Ctx := { env, ops, c, self }
+  let some p := sigOf env c.head | throw s!"{x.label}: 型のない述語の節です: {x.show {} c.head}"
+  let .node sp l args := c.head | throw s!"{x.label}: 頭が述語ではありません"
+  let ins := args.take p.ins.length
+  let outs := args.drop p.ins.length
+  let st0 : St := { next := c.names.length }
+  -- 頭の入力: すべての変数を決めてよい
+  let heads ← stepV [st0] (fun _ => do
+      let ps ← instSig p (rigid := true)
+      -- 型の中の暗黙の名前を、節で同じ名前の変数として使える
+      for (i, t) in p.impl.zip ps.impl do
+        if let some j := c.names.idxOf? (p.names.getD i "") then unify (.var j) t
+      (ps.ins.zip ins).forM fun (a, t) => bindArg a t
+      (ps.outs.zip outs).forM fun (a, t) => bindArg a t
+      typeImpl env .pat ps
+      ps.ins.forM fun a => wfType env .pat a.ty
+      let ins' ← (ins.zip ps.ins).mapM fun (t, a) => check env .pat t a.ty
+      propagate env
+      freeze
+      return (ps, ins'))
+    (fun _ => s!"{x.label}: 入力の形が型に合いません")
+  let some ((ps, ins'), h) := heads.head? | throw s!"{x.label}: 入力の形が型に合いません"
+  let mut cur : List (List Term × St) := [([], h)]
+  let mut used := ins.flatMap Term.vars
+  for g in c.body do
+    let (c', u') ← goalStep x used cur g
+    cur := c'
+    used := u'
+  let mut best : Option String := none
+  for (goals, s) in cur do
+    let m : M (List Term) := (outs.zip ps.outs).mapM fun (t, a) => check env .body t a.ty
+    match (m s).head? with
+    | some (outs', s') =>
+      let head := resolve s'.σ (.node sp l (ps.impl ++ ins' ++ outs'))
+      let body := goals.map (resolve s'.σ)
+      return (toClause c.names head body).1
+    | none =>
+      -- 失敗した出力を探す
+      let mut s1 := s
+      for (t, a) in outs.zip ps.outs do
+        match (check env .body t a.ty s1).head? with
+        | some (_, s2) => s1 := s2
+        | none => best := best <|> some (mismatch x "出力" t a.ty s1); break
+  throw (best.getD s!"{x.label}: 出力が型に合いません")
+
+/-! ## 網羅性 -/
+
+/-- 構成子の暗黙の引数は、明示の引数から決まるので、比べない。 -/
+partial def matchT (env : Env) (m : List (Nat × Term)) : Term → Term → Option (List (Nat × Term))
+  | .var x, t => match m.lookup x with
+    | some u => if u.same t then some m else none
+    | none => some ((x, t) :: m)
+  | .node _ l ps, .node _ l' ts =>
+    if l == l' && ps.length == ts.length then
+      let k := match l with | .sym n => (env.ktor? n).map (·.nimpl) |>.getD 0 | _ => 0
+      ((ps.drop k).zip (ts.drop k)).foldlM (fun m (p, t) => matchT env m p t) m
+    else none
+  | _, _ => none
+
+partial def splitVar (env : Env) : Term → Term → Option Nat
+  | .var _, _ => none
+  | .node .., .var x => some x
+  | .node _ l ps, .node _ l' ts =>
+    if l == l' && ps.length == ts.length then
+      let k := match l with | .sym n => (env.ktor? n).map (·.nimpl) |>.getD 0 | _ => 0
+      ((ps.drop k).zip (ts.drop k)).findSome? fun (p, t) => splitVar env p t
+    else none
+
+/-- 型の値の構成子。`none` は分けられない型（型の変数）。 -/
+def candidates (env : Env) (T : Term) : Option (List Ktor) :=
+  match T with
+  | .node _ (.sym n) _ => some (env.ktors.filter fun k => symName k.result == some n)
+  | _ => none
+
+partial def coverCase (env : Env) (ops : Ops) (pats : List (List Term)) (fuel : Nat)
+    (case : List Term) (s : St) : Except String Unit := do
+  let case := case.map (resolve s.σ)
+  if pats.any fun ps => ps.length == case.length &&
+      ((ps.zip case).foldlM (fun m (p, t) => matchT env m p t) []).isSome then return
+  let blank (t : Term) := t.sub fun _ => .node none (.sym "_") []
+  let shown := ", ".intercalate (case.map fun t => Prolog.show' ops (hide env (blank t)) [])
+  let split (x : Nat) : Option (List St) := do
+    let T ← s.Γ.lookup x
+    let ks ← candidates env (resolve s.σ T)
+    return ks.flatMap fun k =>
+      let m : M Unit := do
+        let vs ← newVars (k.nimpl + k.args.length)
+        let t := Term.node none (.sym k.name) vs
+        M.modify fun s => { s with Γ := s.Γ.filter (·.1 != x) }
+        discard (check env .pat t T)
+        unify (.var x) t
+        propagate env
+      (m s).map (·.2)
+  match pats.findSome? fun ps => (ps.zip case).findSome? fun (p, t) => splitVar env p t with
+  | some x =>
+    if fuel == 0 then throw s!"入力 {shown} で、場合分けが深すぎます"
+    let some sts := split x
+      | throw s!"入力 {shown} の中の値は、型の変数の値なので場合分けできません"
+    for s' in sts do coverCase env ops pats (fuel - 1) case s'
+  | none =>
+    -- 節が分けない入力でも、どの構成子も索引が合わなければ、値がないので覆えている
+    let vars := (case.flatMap Term.vars).eraseDups
+    unless vars.any (fun x => (split x).any List.isEmpty) do
+      throw s!"入力 {shown} に合う節がありません"
+
+/-- `pats` は補った節の、明示の入力。 -/
+def cover (env : Env) (ops : Ops) (p : Sig) (pats : List (List Term)) : Except String Unit := do
+  let m : M (List Term) := do
+    let ps ← instSig p (rigid := true)
+    let ys ← newVars ps.ins.length
+    (ps.ins.zip ys).forM fun (a, y) => bindArg a y
+    typeImpl env .pat ps
+    ps.ins.forM fun a => wfType env .pat a.ty
+    (ps.ins.zip ys).forM fun (a, y) => discard (check env .pat y a.ty)
+    return ys
+  for (ys, s) in m {} do
+    coverCase env ops pats 12 ys s
+
+/-! ## 停止性 -/
+
+partial def properSub (a : Term) : Term → Bool
+  | .node _ _ cs => cs.any fun c => c.same a || properSub a c
+  | .var _ => false
+
+def decreasing (p : Sig) (cs : List PClause) : Option Nat :=
+  let calls := cs.flatMap fun c =>
+    let hs := match c.head with | .node _ _ as => as | _ => []
+    c.body.filterMap fun g => match g with
+      | .node _ (.sym n) as => if n == p.name && as.length == hs.length then some (hs, as) else none
+      | _ => none
+  (List.range p.ins.length).find? fun i =>
+    calls.all fun (hs, as) => match hs[i]?, as[i]? with
+      | some h, some a => properSub a h
+      | _, _ => false
+
+/-! ## 全体 -/
+
+structure Report where
+  errors : List String
+  proved : List String
+  /-- 補った節（証明の述語）。 -/
+  program : Prolog.Program
+
+def checkAll (src : Source) : Report := Id.run do
+  let env := src.env
+  let mut errs : List String := []
+  for c in src.clauses do
+    if (sigOf env c.head).isNone then
+      errs := errs ++ [s!"{c.line} 行の節: 型のない述語の節です: {Prolog.show' src.ops c.head c.names}"]
+  let mut proved := []
+  let mut program := []
+  for (p, i) in env.sigs.zipIdx do
+    let cs := src.clauses.filter fun c => match sigOf env c.head with
+      | some q => q.name == p.name
+      | none => false
+    let mut es : List String := []
+    let mut elabs := []
+    for c in cs do
+      match checkClause env src.ops i c with
+      | .ok e => elabs := elabs ++ [e]
+      | .error e => es := es ++ [e]
+    if es.isEmpty then
+      let pats := elabs.map fun c => match c.head with
+        | .node _ _ as => (as.drop p.impl.length).take p.ins.length
+        | _ => []
+      if let .error e := cover env src.ops p pats then es := es ++ [s!"{p.name}: {e}"]
+    let recursive := cs.any fun c => c.body.any fun g => symName g == some p.name
+    if recursive && (decreasing p cs).isNone then
+      es := es ++ [s!"{p.name}: 自分を呼ぶ所で、小さくなる入力が見つかりません"]
+    if es.isEmpty then proved := proved ++ [s!"{p.name} :: {showSig src.ops p}"]
+    errs := errs ++ es
+    program := program ++ elabs
+  return { errors := errs, proved, program }
+
+/-! ## 問い合わせ -/
+
+partial def conjList : Term → List Term
+  | .node _ (.mix "_,_") [a, b] => conjList a ++ conjList b
+  | t => [t]
+
+/-- 問い合わせに暗黙の引数を補う。判断の型のゴールには、導出を受け取る変数を足す。 -/
+def elabQuery (env : Env) (q : Prolog.Query) : Except String Prolog.Query := do
+  let goals := conjList q.goal
+  let m : M (List Term × List Nat) := do
+    let mut out := []
+    let mut proofs : List Nat := []
+    for g in goals do
+      let .node sp l args := g | M.fail
+      if (famOf env g).isSome then
+        wfType env .pat g
+        let s ← M.get
+        M.set { s with next := s.next + 1 }
+        out := out ++ [.node sp l (args ++ [.var s.next])]
+        proofs := proofs ++ [s.next]
+      else if let some _ := famOf env (.node sp l args.dropLast) then
+        -- 最後の引数が導出: plus[A, B, R, D]
+        let J := Term.node sp l args.dropLast
+        wfType env .pat J
+        let some d := args.getLast? | M.fail
+        let d' ← check env .pat d J
+        out := out ++ [.node sp l (args.dropLast ++ [d'])]
+      else if let some p := sigOf env g then
+        let ps ← instSig p
+        (ps.ins.zip (args.take p.ins.length)).forM fun (a, t) => bindArg a t
+        (ps.outs.zip (args.drop p.ins.length)).forM fun (a, t) => bindArg a t
+        let args' ← (args.zip (ps.ins ++ ps.outs)).mapM fun (t, a) => check env .pat t a.ty
+        out := out ++ [.node sp l (ps.impl ++ args')]
+      else M.fail
+    return (out, proofs)
+  match (m { next := q.names.length }).head? with
+  | none => throw "問い合わせの型が合いません"
+  | some ((gs, proofs), s) =>
+    let gs := gs.map (resolve s.σ)
+    let n := q.names.length
+    let pname (i : Nat) := if proofs.length == 1 then "証明" else s!"証明{i + 1}"
+    -- 補った時に値が決まった問い合わせの変数は、等式で残す
+    let eqs := (List.range n).filterMap fun v => match resolve s.σ (.var v) with
+      | .var w => if w == v then none else some (Term.node none (.mix "_=_") [.var v, .var w])
+      | t => some (Term.node none (.mix "_=_") [.var v, t])
+    let gs := eqs ++ gs
+    let others := (gs.flatMap Term.vars).eraseDups.filter fun v => v ≥ n && !proofs.contains v
+    let order := (List.range n) ++ proofs ++ others
+    let ren (t : Term) := t.sub fun v => .var ((order.idxOf? v).getD 0)
+    let names := q.names ++ (List.range proofs.length).map pname ++ others.map fun _ => "_"
+    let goal := match gs.map ren with
+      | [] => .node none (.sym "true") []
+      | g :: rest => rest.foldl (fun a b => .node none (.mix "_,_") [a, b]) g
+    return ⟨goal, names⟩
+
+end Twelf

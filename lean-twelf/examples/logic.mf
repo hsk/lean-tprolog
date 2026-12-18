@@ -1,0 +1,53 @@
+-- 「または」はタグ付き: 構成子が 2 つの判断。偽は bot
+#use twelf
+
+nat ::= zero | succ[nat]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[zero]
+
+odd[N]
+---------------- evS
+even[succ[N]]
+
+even[N]
+---------------- odS
+odd[succ[N]]
+
+-- even[N] または odd[N]。どちらかを構成子で示す
+type parity[nat]
+
+even[N]
+---------------- isEven
+parity[N]
+
+odd[N]
+---------------- isOdd
+parity[N]
+
+flip :: parity[N] -> parity[succ[N]]
+flip[isEven[D], isOdd[odS[D]]]
+flip[isOdd[D], isEven[evS[D]]]
+
+evenOrOdd :: N : nat -> parity[N]
+evenOrOdd[zero, isEven[evZ]]
+evenOrOdd[succ[M], P] :- evenOrOdd[M, D], flip[D, P]
+
+-- 否定は bot への述語。索引の合う構成子がないので、節がなくても覆えている
+type eq[nat, nat]
+
+---------------- refl
+eq[N, N]
+
+zeroNotSucc :: eq[zero, succ[N]] -> bot
+
+oddNotZero :: odd[zero] -> bot
+
+exFalso :: bot -> eq[zero, succ[zero]]
+
+?- evenOrOdd[succ[succ[succ[zero]]], P]
+-- 判断を探索として実行する
+?- odd[succ[succ[succ[zero]]]]

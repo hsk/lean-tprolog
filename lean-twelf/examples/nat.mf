@@ -1,0 +1,24 @@
+-- 判断を Prolog として実行し、証明を述語として書く
+#use twelf
+
+nat ::= zero | succ[nat]
+
+type plus[nat, nat, nat]
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+-- 判断はそのまま実行できる（Twelf 型）。答えと導出が出る
+?- plus[succ[succ[zero]], succ[zero], R]
+?- plus[A, B, succ[succ[zero]]]
+
+-- 証明は述語。入力は「すべて」(Π)、出力は「ある」(Σ)
+plusZero :: N : nat -> plus[N, zero, N]
+plusZero[zero, plusZ]
+plusZero[succ[M], plusS[D]] :- plusZero[M, D]
+
+?- plusZero[succ[succ[zero]], D]

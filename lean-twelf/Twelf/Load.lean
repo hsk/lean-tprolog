@@ -1,0 +1,200 @@
+import Twelf.Core
+
+/-! # 読み込み
+
+- `nat ::= zero | succ[nat]` は値の型。右側は構成子だけ
+- `type plus[nat, nat, nat]` は判断の型。索引の型を書く
+- 横線の規則は、判断の型の構成子。名前が構成子、前提が引数の型。規則の変数は暗黙の引数
+- `p :: X : A, Y : B -> Z : C, D` は述語の型。入力は「すべて」、出力は「ある」
+- `:-` の節と事実は、証明（述語の節）
+- `?- G` は問い合わせ。判断の型も述語として実行できる（最後の引数が導出）
+-/
+namespace Twelf
+open Mixfix
+open Prolog (Term isVarName toTerm toTerms)
+
+structure PClause where
+  head : Term
+  body : List Term
+  names : List String
+  line : Nat
+
+structure Source where
+  env : Env := {}
+  clauses : List PClause := []
+  queries : List Prolog.Query := []
+  ops : Ops := []
+  /-- 規則から作った Prolog の節。 -/
+  rules : Prolog.Program := []
+
+def commas : Tree → List Tree
+  | .node _ (.mix "_,_") [a, b] => a :: commas b
+  | t => [t]
+
+def bars : Tree → List Tree
+  | .node _ (.mix "_|_") [a, b] => a :: bars b
+  | t => [t]
+
+def readArgs (names : List String) (ts : List Tree) : Except Error (List Arg × List String) :=
+  ts.foldlM (init := ([], names)) fun (acc, names) t =>
+    match t with
+    | .node sp (.mix "_:_") [.node _ (.sym x) [], ty] => do
+      unless isVarName x do throw ⟨sp.start, s!"'{x}' は大文字で始めます"⟩
+      let (b, names) := toTerm names (.node sp (.sym x) [])
+      let (ty, names) := toTerm names ty
+      let .var i := b | throw ⟨sp.start, "名前がありません"⟩
+      return (acc ++ [{ binder := some i, ty }], names)
+    | _ =>
+      let (ty, names) := toTerm names t
+      return (acc ++ [{ binder := none, ty }], names)
+
+/-- 規則（と、規則に似た節）は後でまとめて型を調べるので、いったん置いておく。 -/
+structure RawRule where
+  name : String
+  ts : List Term
+  names : List String
+  pos : Pos
+
+structure Raw where
+  src : Source := {}
+  rules : List RawRule := []
+  /-- 値の型の構成子: 型の名前、引数の数、構成子の木。 -/
+  alts : List (String × List String × Tree × Pos) := []
+
+def addItem (raw : Raw) (t : Tree) : Except Error Raw := do
+  let src := raw.src
+  let env := src.env
+  match t with
+  | .node sp (.mix "_::=_") [head, rhs] =>
+    let .node _ (.sym n) ps := head | throw ⟨sp.start, "型の名前がありません"⟩
+    let (pts, names) := toTerms [] ps
+    unless pts.all (fun p => match p with | .var _ => true | _ => false) && names.length == ps.length do
+      throw ⟨sp.start, "型の引数は、違う名前の変数にします"⟩
+    let datas := env.datas ++ [{ name := n, params := ps.length }]
+    return { raw with src := { src with env := { env with datas } },
+                      alts := raw.alts ++ (bars rhs).map fun a => (n, names, a, sp.start) }
+  | .node _ (.mix "type_") [.node _ (.sym n) idx] =>
+    let (idx, names) := toTerms [] idx
+    return { raw with src := { src with env := { env with fams := env.fams ++ [{ name := n, params := names.length, idx }] } } }
+  | .node sp (.mix "_::_") [.node _ (.sym n) [], ty] =>
+    let (ins, outs) := match ty with
+      | .node _ (.mix "_->_") [i, o] => (commas i, commas o)
+      | t => (commas t, [])
+    let (ins, names) ← readArgs [] ins
+    let (outs, names) ← readArgs names outs
+    if env.sigs.any (·.name == n) then throw ⟨sp.start, s!"述語 '{n}' の型が 2 つあります"⟩
+    return { raw with src := { src with env := { env with sigs := env.sigs ++ [{ name := n, nvars := names.length, names, ins, outs }] } } }
+  | .node _ (.mix "?-_") [g] =>
+    let (goal, names) := toTerm [] g
+    return { raw with src := { src with queries := src.queries ++ [⟨goal, names⟩] } }
+  | .node sp (.rule "") cs =>
+    let some h := cs.getLast? | return raw
+    let (head, names) := toTerm [] h
+    let (body, names) := toTerms names cs.dropLast
+    return { raw with src := { src with clauses := src.clauses ++ [{ head, body, names, line := sp.start.line }] } }
+  | .node sp (.rule name) cs =>
+    let (ts, names) := toTerms [] cs
+    return { raw with rules := raw.rules ++ [{ name, ts, names, pos := sp.start }] }
+  | .node sp _ _ =>
+    let (head, names) := toTerm [] t
+    return { raw with src := { src with clauses := src.clauses ++ [{ head, body := [], names, line := sp.start.line }] } }
+
+/-- 規則の変数の型を、索引の型から推論する。 -/
+def ruleKtor (env : Env) (r : RawRule) : Except Error Ktor := do
+  let some result := r.ts.getLast? | throw ⟨r.pos, "規則に結論がありません"⟩
+  unless (symName result).any (fun n => env.fams.any (·.name == n)) do
+    throw ⟨r.pos, s!"規則 {r.name} の結論は、type で宣言した判断にします"⟩
+  let n := r.names.length
+  let m : M (List Term) := do
+    r.ts.forM (wfType env .pat)
+    let s ← M.get
+    return (List.range n).map fun i => resolve s.σ ((s.Γ.lookup i).getD (.var i))
+  match m { next := n } with
+  | (tys, s) :: _ =>
+    -- 型の中に残った変数は、型の引数。番号を n から振り直す
+    let extra := ((tys.flatMap Term.vars).filter (· ≥ n)).eraseDups
+    let ren (t : Term) := t.sub fun v => match extra.idxOf? v with
+      | some j => .var (n + j)
+      | none => .var v
+    let untyped := (List.range n).filter fun i => (s.Γ.lookup i).isNone
+    unless untyped.isEmpty do
+      throw ⟨r.pos, s!"規則 {r.name}: 型の分からない変数があります: {untyped.map (r.names.getD · "?")}"⟩
+    return { name := r.name, nimpl := n, nall := n + extra.length, implTypes := tys.map ren,
+             args := r.ts.dropLast, result, isRule := true, names := r.names }
+  | [] => throw ⟨r.pos, s!"規則 {r.name}: 索引の型が合いません"⟩
+
+/-- 述語の型を調べ、暗黙の入力（索引の変数）を決める。 -/
+def prepareSig (env : Env) (p : Sig) : Except String Sig := do
+  let binders := (p.ins ++ p.outs).filterMap (·.binder)
+  let m : M St := do
+    for a in p.ins ++ p.outs do
+      if let some b := a.binder then
+        wfType env .pat a.ty
+        typeVar .pat b a.ty
+      else wfType env .pat a.ty
+    M.get
+  let some (s, _) := (m { next := p.nvars }).head?
+    | throw s!"述語 {p.name} の型: 索引の型が合いません"
+  let impl := (List.range p.nvars).filter fun i => !binders.contains i && (s.Γ.lookup i).isSome
+  let inVars := (p.ins.flatMap fun a => a.ty.vars ++ a.binder.toList)
+  for i in impl do
+    unless inVars.contains i do
+      throw s!"述語 {p.name} の型: {p.names.getD i "?"} は出力にだけ出てきます（「ある」なら、出力の名前にします）"
+  let outBinders := p.outs.filterMap (·.binder)
+  if p.ins.any (fun a => a.ty.vars.any outBinders.contains) then
+    throw s!"述語 {p.name} の型: 入力の型に、出力の名前は書けません"
+  -- 単一化の結果を型に反映する。判断の索引の型から来た型の変数は、述語の型の変数として足す
+  let implTypes := impl.map fun i => resolve s.σ ((s.Γ.lookup i).getD (.var i))
+  let fix (t : Term) := resolve s.σ t
+  let all := implTypes ++ (p.ins ++ p.outs).map (fix ·.ty)
+  -- 元の変数が指している変数は、元の変数に戻す（名前を残すため）
+  let back := (List.range p.nvars).filterMap fun i => match walk s.σ (.var i) with
+    | .var e => if e ≥ p.nvars then some (e, i) else none
+    | _ => none
+  let extra := ((all.flatMap Term.vars).filter fun v => v ≥ p.nvars && (back.lookup v).isNone).eraseDups
+  let ren (t : Term) := t.sub fun v => match back.lookup v, extra.idxOf? v with
+    | some i, _ => .var i
+    | none, some j => .var (p.nvars + j)
+    | none, none => .var v
+  let arg (a : Arg) : Arg := { a with ty := ren (fix a.ty) }
+  return { p with impl, implTypes := implTypes.map ren, ins := p.ins.map arg, outs := p.outs.map arg,
+                  nvars := p.nvars + extra.length, names := p.names ++ extra.map fun _ => "_" }
+
+/-- 規則を Prolog の節にする: `plus[succ[M], N, succ[R], plusS[M, N, R, D]] :- plus[M, N, R, D]`。 -/
+def ruleClause (k : Ktor) : Prolog.Clause :=
+  let ds := (List.range k.args.length).map fun j => Term.var (k.nall + j)
+  let addArg (t d : Term) : Term := match t with
+    | .node sp l as => .node sp l (as ++ [d])
+    | t => t
+  let impl := (List.range k.nimpl).map Term.var
+  { name := k.name, head := addArg k.result (.node none (.sym k.name) (impl ++ ds)),
+    body := (k.args.zip ds).map fun (a, d) => addArg a d, nvars := k.nall + k.args.length }
+
+def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
+  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let raw ← trees.foldlM addItem {}
+  let mut env := raw.src.env
+  -- 値の型の構成子
+  for (d, names, a, pos) in raw.alts do
+    let (t, names') := toTerm names a
+    unless names'.length == names.length do
+      throw ⟨pos, s!"{d} の右側に、引数でない変数があります: {names'.drop names.length}"⟩
+    let .node _ (.sym c) args := t | throw ⟨pos, s!"{d} の右側は、構成子を並べます"⟩
+    if env.datas.any (·.name == c) || env.fams.any (·.name == c) then
+      throw ⟨pos, s!"{d} の右側の {c} は型の名前です。構成子を並べます（union はまだありません）"⟩
+    if (env.ktor? c).isSome then throw ⟨pos, s!"構成子 '{c}' が 2 つあります"⟩
+    let result := Term.node none (.sym d) ((List.range names.length).map Term.var)
+    let k : Ktor := { name := c, nimpl := 0, nall := names.length, implTypes := [], args, result,
+                      isRule := false }
+    env := { env with ktors := env.ktors ++ [k] }
+  -- 規則。前の規則の名前と重ならないように、1 つずつ足す
+  for r in raw.rules do
+    if (env.ktor? r.name).isSome then throw ⟨r.pos, s!"構成子 '{r.name}' が 2 つあります"⟩
+    let k ← ruleKtor env r
+    env := { env with ktors := env.ktors ++ [k] }
+  let sigs ← (env.sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
+  env := { env with sigs }
+  let rules := (env.ktors.filter (·.isRule)).map ruleClause
+  return { raw.src with env, ops, rules }
+
+end Twelf

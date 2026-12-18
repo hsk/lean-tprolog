@@ -1,0 +1,22 @@
+name = "twelf"
+defaultTargets = ["Twelf", "ltwelf"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[lean_lib]]
+name = "Twelf"
+
+[[lean_exe]]
+name = "ltwelf"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

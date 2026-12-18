@@ -1,0 +1,28 @@
+-- 構成子が索引を持つので、索引をそのまま「ある」の証人にできる
+#use twelf
+
+nat ::= zero | succ[nat]
+list[T] ::= nil | cons[T, list[T]]
+
+type append[list[T], list[T], list[T]]
+
+---------------- appNil
+append[nil, L, L]
+
+append[A, B, C]
+---------------- appCons
+append[cons[X, A], B, cons[X, C]]
+
+appendNil :: L : list[T] -> append[L, nil, L]
+appendNil[nil, appNil]
+appendNil[cons[X, L], appCons[D]] :- appendNil[L, D]
+
+-- 結合法則（Twelf と同じ形）。型の中の R は、節の中でも R と書ける
+appendAssoc :: D : append[A, B, AB], E : append[AB, C, R] ->
+    BC : list[T], append[B, C, BC], append[A, BC, R]
+appendAssoc[appNil, E, R, E, appNil]
+appendAssoc[appCons[D], appCons[E], BC, F, appCons[G]] :- appendAssoc[D, E, BC, F, G]
+
+?- append[cons[zero, nil], cons[succ[zero], nil], L]
+-- 判断の最後の引数に、導出の名前を書ける
+?- append[cons[zero, nil], cons[succ[zero], nil], AB, D1], append[AB, nil, R, D2], appendAssoc[D1, D2, BC, F, G]
