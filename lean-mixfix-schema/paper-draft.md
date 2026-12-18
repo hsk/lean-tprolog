@@ -1,6 +1,6 @@
 # 宣言した構文で書く木のスキーマと、型の付く木の変換
 
-状態: 草稿（2026-12-18）。関連研究は §9 で原典の書誌を確かめたが、本文まで読んだのは一部である（§9 の冒頭に記す）。
+状態: 草稿（2026-12-18）。関連研究の読み方は、参考文献の印（◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録だけ）で示す。
 
 ## 概要
 
@@ -292,7 +292,7 @@ Lean 4（v4.36.0）で書いた。
 
 ## 9. 関連研究
 
-書誌（著者、題、発表先、年）は原典か出版社の記録で確かめた。本文の主張は、抄録、出版社や著者のページ、手元の知識による部分がある。特に、McCarthy の主張は 1964 年のメモでの本人の要約 [19] による。
+書誌（著者、題、発表先、年）は原典か出版社の記録で確かめた。どこまで読んだかは、参考文献の印で示す。○ の文献は、要旨と、本文で述べた主張に関わる節を読んだ。McCarthy の主張は、1962 年の論文の §12 [18] と 1964 年のメモ [19] の原文で確かめた。
 
 ### 9.1 木の集合と、その検査
 
@@ -326,9 +326,9 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 
 抽象構文を宣言して処理系の部品を生成する仕組みは多い。
 
-- **ASDL** は、中間表現の木の型を簡潔に書き、C、C++、Java、ML のデータ型と変換関数を生成する [14]。Python の参照実装が抽象構文木の定義に使っている。
+- **ASDL** は、中間表現の木の型を簡潔に書き、C、C++、Java、ML のデータ型と、木を平らな表現と行き来する関数を生成する [14]。Python の参照実装が抽象構文木の定義に使っている。
 - **SDF3 と Stratego** では、構文の定義から木の構成子の宣言（シグネチャ）を生成する。Stratego のコンパイラが確かめるのは、構成子の引数の数だけである [15]。
-- **Nanopass** は、中間言語を文法として宣言し、それぞれのパスの入力と出力の言語を明示する。パスの出力が出力の言語の文法に合うことを確かめられる [16][17]（確かめるのが静的か実行時かは、原典で確かめていない）。本稿の「変換 `e : ir`」は、この考え方に近い。違いは、出力の型の検査に証明があることと、変換が子の組み替えに限られることである。
+- **Nanopass** は、中間言語を文法として宣言し、それぞれのパスの入力と出力の言語を明示する。言語の定義があるので、パスが出力の言語の項が正しい形かを確かめられる、と Keep と Dybvig は書いている [17]（確かめるのが静的か実行時かは、読んだ範囲では分からなかった）。本稿の「変換 `e : ir`」は、この考え方に近い。違いは、出力の型の検査に証明があることと、変換が子の組み替えに限られることである。
 - **Trees that Grow** は、Haskell の型の仕組みで、抽象構文の型を後から広げる手法である [20]。木の型は宿主言語の型で、本稿のようにデータとして読むスキーマではない。
 
 ### 9.5 論文の表記に近い定義
@@ -367,27 +367,29 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 
 ## 参考文献
 
-1. H. Comon, M. Dauchet, R. Gilleron, F. Jacquemard, D. Lugiez, C. Löding, S. Tison, M. Tommasi. *Tree Automata Techniques and Applications*. オンラインの本, 2007/2008. http://tata.gforge.inria.fr
-2. A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
-3. M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.
-4. F. Pezoa, J. L. Reutter, F. Suárez, M. Ugarte, D. Vrgoč. Foundations of JSON Schema. *WWW 2016*, 263–273. doi:10.1145/2872427.2883029
-5. H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
-6. H. Hosoya, J. Vouillon, B. C. Pierce. Regular Expression Types for XML. *ICFP 2000*.（TOPLAS 27(1), 2005 に拡張版）
-7. H. Hosoya, B. C. Pierce. Regular Expression Pattern Matching for XML. *POPL 2001*.（JFP 13(6), 2003 に拡張版）
-8. V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
-9. A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008. doi:10.1145/1391289.1391293
-10. H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.
-11. T. Milo, D. Suciu, V. Vianu. Typechecking for XML Transformers. *PODS 2000*.（JCSS 66(1), 2003 に雑誌版）
-12. W. Martens, F. Neven. Typechecking Top-Down Uniform Unranked Tree Transducers. *ICDT 2003*.（雑誌版は W. Martens, F. Neven, M. Gyssens, *Information and Computation* 206(7):806–827, 2008）
-13. S. Maneth, A. Berlea, T. Perst, H. Seidl. XML Type Checking with Macro Tree Transducers. *PODS 2005*, 283–294.
-14. D. C. Wang, A. W. Appel, J. L. Korn, C. S. Serra. The Zephyr Abstract Syntax Description Language. *USENIX DSL 1997*.
-15. Spoofax の文書: Stratego のシグネチャと SDF3 からの生成. https://spoofax.readthedocs.io/
-16. D. Sarkar, O. Waddell, R. K. Dybvig. Educational Pearl: A Nanopass Framework for Compiler Education. *JFP* 15(5), 2005.
-17. A. W. Keep, R. K. Dybvig. A Nanopass Framework for Commercial Compiler Development. *ICFP 2013*. doi:10.1145/2500365.2500618
-18. J. McCarthy. Towards a Mathematical Science of Computation. *Information Processing 1962 (IFIP Congress 62)*, 21–28.
-19. J. McCarthy. A Formal Description of a Subset of ALGOL. 1964（[18] の抽象構文の方針を本人が要約している）.
-20. S. Najd, S. Peyton Jones. Trees that Grow. *J. Universal Computer Science* 23(1):42–62, 2017.
-21. M. Felleisen, R. B. Findler, M. Flatt. *Semantics Engineering with PLT Redex*. MIT Press, 2009. および Redex の文書 https://docs.racket-lang.org/redex/
-22. P. Sewell, F. Zappa Nardelli, S. Owens, G. Peskine, T. Ridge, S. Sarkar, R. Strniša. Ott: Effective Tool Support for the Working Semanticist. *JFP* 20(1):71–122, 2010.（ICFP 2007 の拡張版）
-23. P. Lammich. Tree Automata. *Archive of Formal Proofs*, 2009. https://www.isa-afp.org/entries/Tree-Automata.html
-24. J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
+
+1. △ H. Comon, M. Dauchet, R. Gilleron, F. Jacquemard, D. Lugiez, C. Löding, S. Tison, M. Tommasi. *Tree Automata Techniques and Applications*. オンラインの本, 2007/2008. http://tata.gforge.inria.fr
+2. △ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
+3. ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.（読んだのは前版 Extreme Markup Languages 2000 の要旨。前版の分類は local、single-type、restrained competition、regular の 4 つ）
+4. ○ F. Pezoa, J. L. Reutter, F. Suárez, M. Ugarte, D. Vrgoč. Foundations of JSON Schema. *WWW 2016*, 263–273. doi:10.1145/2872427.2883029
+5. △ H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
+6. ○ H. Hosoya, J. Vouillon, B. C. Pierce. Regular Expression Types for XML. *ICFP 2000*.（TOPLAS 27(1), 2005 に拡張版）
+7. ○ H. Hosoya, B. C. Pierce. Regular Expression Pattern Matching for XML. *POPL 2001*.（JFP 13(6), 2003 に拡張版）
+8. ○ V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
+9. ○ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008. doi:10.1145/1391289.1391293
+10. △ H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.（papers にあるのは第 1 章の抜粋だけ）
+11. ○ T. Milo, D. Suciu, V. Vianu. Typechecking for XML Transformers. *PODS 2000*.（JCSS 66(1), 2003 に雑誌版）
+12. ○ W. Martens, F. Neven. Typechecking Top-Down Uniform Unranked Tree Transducers. *ICDT 2003*.（雑誌版は W. Martens, F. Neven, M. Gyssens, *Information and Computation* 206(7):806–827, 2008）
+13. △ S. Maneth, A. Berlea, T. Perst, H. Seidl. XML Type Checking with Macro Tree Transducers. *PODS 2005*, 283–294.
+14. ○ D. C. Wang, A. W. Appel, J. L. Korn, C. S. Serra. The Zephyr Abstract Syntax Description Language. *USENIX DSL 1997*.
+15. △ Spoofax の文書: Stratego のシグネチャと SDF3 からの生成. https://spoofax.readthedocs.io/
+16. ○ D. Sarkar, O. Waddell, R. K. Dybvig. Educational Pearl: A Nanopass Framework for Compiler Education. *JFP* 15(5), 2005.
+17. ○ A. W. Keep, R. K. Dybvig. A Nanopass Framework for Commercial Compiler Development. *ICFP 2013*. doi:10.1145/2500365.2500618
+18. ○ J. McCarthy. Towards a Mathematical Science of Computation. *Information Processing 1962 (IFIP Congress 62)*, 21–28.
+19. ○ J. McCarthy. A Formal Description of a Subset of ALGOL. 1964（[18] の抽象構文の方針を本人が要約している）.
+20. ○ S. Najd, S. Peyton Jones. Trees that Grow. *J. Universal Computer Science* 23(1):42–62, 2017.
+21. △ M. Felleisen, R. B. Findler, M. Flatt. *Semantics Engineering with PLT Redex*. MIT Press, 2009. および Redex の文書 https://docs.racket-lang.org/redex/
+22. ○ P. Sewell, F. Zappa Nardelli, S. Owens, G. Peskine, T. Ridge, S. Sarkar, R. Strniša. Ott: Effective Tool Support for the Working Semanticist. *JFP* 20(1):71–122, 2010.（ICFP 2007 の拡張版）
+23. ○ P. Lammich. Tree Automata. *Archive of Formal Proofs*, 2009. https://www.isa-afp.org/entries/Tree-Automata.html
+24. ○ J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.

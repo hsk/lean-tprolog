@@ -1,6 +1,6 @@
 # 型の引数と多相を持つ union 型の Prolog: 型変数の解釈について一様な健全性と、網羅性
 
-状態: 草稿（2026-12-18）。[lean-union の草稿](../lean-union/paper-draft.md)（以下「前稿」）の続きで、前稿で述べたこと（型の意味、節を左から読む検査、根拠を確かめる部分型）は繰り返さない。関連研究は §9 で原典の書誌を確かめたが、本文まで読んだのは一部である。
+状態: 草稿（2026-12-18）。[lean-union の草稿](../lean-union/paper-draft.md)（以下「前稿」）の続きで、前稿で述べたこと（型の意味、節を左から読む検査、根拠を確かめる部分型）は繰り返さない。関連研究の読み方は、参考文献の印（◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録だけ）で示す。
 
 ## 概要
 
@@ -292,17 +292,19 @@ lean-union-poly-dependent でも、`total` と書いた述語は同じ検査で�
 
 ## 9. 関連研究
 
-書誌（著者、題、発表先、年）は、出版社の記録、著者のページ、書誌データベースで確かめた。本文の主張は、抄録と手元の知識による。本文まで読んで確かめたものはない。前稿の関連研究（正則型、方向型、XDuce と CDuce、再帰的な型の部分型）は繰り返さない。
+書誌（著者、題、発表先、年）は、出版社の記録、著者のページ、書誌データベースで確かめた。どこまで読んだかは、参考文献の印で示す。○ の文献は、要旨と、本文で述べた主張に関わる節を読んだ。前稿の関連研究（正則型、方向型、XDuce と CDuce、再帰的な型の部分型）は繰り返さない。
 
 ### 9.1 論理型言語の多相
 
-Mycroft と O'Keefe は、Prolog に ML 風の多相の型を入れた [1]。Lakshman と Reddy は、その体系に、多ソート論理と多相のラムダ計算に基づく意味を与えた [2]。Hanus は、多相の型を持つホーン節の論理に、モデルの意味と、健全で完全な導出の方法を与えた [3]。Gödel と Mercury（前稿 [3][4]）は、この系統の多相の型を言語の中心に置いた。
+Mycroft と O'Keefe は、Prolog に ML 風の多相の型を入れた [1]。Lakshman と Reddy は、その体系に、多ソート論理と多相のラムダ計算に基づく意味を与えた [2]。Hanus は、多相の型を持つホーン節の論理に、モデルの意味と導出の方法を与えた [3]。Gödel と Mercury（前稿 [3][4]）は、この系統の多相の型を言語の中心に置いた。
 
 これらの体系の型は、構成子で区別する型で、部分型はない。本稿は、タグのない木の集合の型に多相を足した。
 
+型の定義の右辺に型変数を書かない（定義の引数だけを書く）という本稿の条件（§6.1）は、Mercury の「透明性」の条件（定義の右辺の型変数は左辺にも現れること）と同じ趣旨である（前稿 [4]）。Mercury はこれを、実行時の型の検査が要らないようにするための条件として置いている。本稿では、型変数の置き換えと解釈の置き換えが一致すること（§6.2）の証明に要る。
+
 ### 9.2 多相と部分型
 
-論理型言語で多相と部分型を組み合わせた体系として、Fages と Coquery の TCLP がある [4]。規定的な型の体系で、ISO-Prolog と Sicstus Prolog のライブラリを型検査した結果を報告している。関数型言語では、Castagna らが、和、交わり、否定の集合としての型に多相の関数を入れた [5]。Dolan と Mycroft の MLsub [6] と、それを簡単にした Parreaux の Simple-sub [7] は、部分型と ML 風の多相で、主要な型を推論する。
+論理型言語で多相と部分型を組み合わせた体系として、Fages と Coquery の TCLP がある [4]。規定的な型の体系で、型の付いた問い合わせから始めた導出が型の付いたまま進むこと（subject reduction）を示し、ISO-Prolog と Sicstus Prolog のライブラリを型検査した結果を報告している。関数型言語では、Castagna らが、和、交わり、否定の集合としての型に多相の関数を入れた [5]。Dolan と Mycroft の MLsub [6] と、それを簡単にした Parreaux の Simple-sub [7] は、部分型と ML 風の多相で、主要な型を推論する。
 
 本稿の多相は、これらよりずっと単純である。型変数は述語の型の中にだけ現れ、呼ぶ側で 1 回だけ当てはめる。型変数の上限や下限、型の中の量化はない。
 
@@ -316,14 +318,14 @@ Reynolds は、多相の関数が型変数の値の中身によらずに振る�
 
 ### 9.5 網羅性
 
-ML と Haskell のパターン照合の網羅性と、不要な節の検査について、Maranget が定義と簡単な算法を与えた [11]。本稿の `cover`（§7）は、この算法の網羅性の部分を、節の頭の入力に当てはめたものである。違いは、型がタグのない木の集合なので、1 つの値がいくつもの形に入りうること、同じ変数が 2 回ある行を除くことと、検査器の健全性を Lean で示したことである。不要な節の検査はしていない。
+ML と Haskell のパターン照合の網羅性と、不要な節の検査について、Maranget が定義と簡単な算法を与えた [11]。Maranget の算法も、網羅していないときに、合わない値の例を、それを表すパターンとして示す [11]。本稿の `cover`（§7）は、この算法の網羅性の部分を、節の頭の入力に当てはめたものである。論理型言語では、Mycroft と O'Keefe が、型を使えば述語の場合の漏れ（`neglist(nil, nil)` を書き忘れる）を見つけられると述べている（[1] の序論）。違いは、型がタグのない木の集合なので、1 つの値がいくつもの形に入りうること、同じ変数が 2 回ある行を除くことと、検査器の健全性を Lean で示したことである。不要な節の検査はしていない。
 
 ### 9.6 まとめ
 
 | | 型 | 多相 | 部分型 | 網羅性 | 機械検証 |
 | --- | --- | --- | --- | --- | --- |
 | Mycroft–O'Keefe、Lakshman–Reddy、Hanus [1][2][3] | 構成子の型 | ML 風 | なし | — | なし |
-| TCLP [4] | 構成子の型 | あり | あり | — | なし（調べた範囲） |
+| TCLP [4] | 構成子の型 | あり | あり | — | 紙の証明（subject reduction） |
 | MLsub、Simple-sub [6][7] | 関数型言語の型 | ML 風、推論 | あり | — | なし（調べた範囲） |
 | Maranget [11] | ML、Haskell の型 | — | — | あり | なし（調べた範囲） |
 | 本稿 | タグのない木の集合 | 述語の型の型変数 | 根拠を確かめる | 頭の入力 | 健全性（すべての解釈で）、網羅性 |
@@ -340,14 +342,16 @@ ML と Haskell のパターン照合の網羅性と、不要な節の検査に�
 
 ## 参考文献
 
-1. A. Mycroft, R. A. O'Keefe. A Polymorphic Type System for Prolog. *Artificial Intelligence* 23(3):295–307, 1984.
-2. T. K. Lakshman, U. S. Reddy. Typed Prolog: A Semantic Reconstruction of the Mycroft-O'Keefe Type System. *ISLP 1991*, MIT Press, 202–217.
-3. M. Hanus. Horn Clause Programs with Polymorphic Types: Semantics and Resolution. *Theoretical Computer Science* 89(1):63–106, 1991. doi:10.1016/0304-3975(90)90107-S
-4. F. Fages, E. Coquery. Typing Constraint Logic Programs. *Theory and Practice of Logic Programming* 1(6):751–777, 2001. arXiv:cs/0405100
-5. G. Castagna, K. Nguyen, Z. Xu, H. Im, S. Lenglet, L. Padovani. Polymorphic Functions with Set-Theoretic Types. Part 1: Syntax, Semantics, and Evaluation. *POPL 2014*.
-6. S. Dolan, A. Mycroft. Polymorphism, Subtyping, and Type Inference in MLsub. *POPL 2017*.
-7. L. Parreaux. The Simple Essence of Algebraic Subtyping: Principal Type Inference with Subtyping Made Easy. *Proc. ACM Program. Lang.* 4(ICFP), Article 124, 2020. doi:10.1145/3409006
-8. B. C. Pierce, D. N. Turner. Local Type Inference. *ACM TOPLAS* 22(1):1–44, 2000. doi:10.1145/345099.345100
-9. J. C. Reynolds. Types, Abstraction and Parametric Polymorphism. *Information Processing 83 (IFIP Congress)*, North-Holland, 513–523, 1983.
-10. P. Wadler. Theorems for Free! *FPCA 1989*, 347–359.
-11. L. Maranget. Warnings for Pattern Matching. *J. Functional Programming* 17(3):387–421, 2007. doi:10.1017/S0956796807006223
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
+
+1. ◎ A. Mycroft, R. A. O'Keefe. A Polymorphic Type System for Prolog. *Artificial Intelligence* 23(3):295–307, 1984.
+2. △ T. K. Lakshman, U. S. Reddy. Typed Prolog: A Semantic Reconstruction of the Mycroft-O'Keefe Type System. *ISLP 1991*, MIT Press, 202–217.
+3. ○ M. Hanus. Horn Clause Programs with Polymorphic Types: Semantics and Resolution. *Theoretical Computer Science* 89(1):63–106, 1991. doi:10.1016/0304-3975(90)90107-S（読んだのは前版 TAPSOFT'89, LNCS 352, 225–240）
+4. ○ F. Fages, E. Coquery. Typing Constraint Logic Programs. *Theory and Practice of Logic Programming* 1(6):751–777, 2001. arXiv:cs/0405100
+5. ○ G. Castagna, K. Nguyen, Z. Xu, H. Im, S. Lenglet, L. Padovani. Polymorphic Functions with Set-Theoretic Types. Part 1: Syntax, Semantics, and Evaluation. *POPL 2014*.
+6. ○ S. Dolan, A. Mycroft. Polymorphism, Subtyping, and Type Inference in MLsub. *POPL 2017*.
+7. ○ L. Parreaux. The Simple Essence of Algebraic Subtyping: Principal Type Inference with Subtyping Made Easy. *Proc. ACM Program. Lang.* 4(ICFP), Article 124, 2020. doi:10.1145/3409006
+8. ○ B. C. Pierce, D. N. Turner. Local Type Inference. *ACM TOPLAS* 22(1):1–44, 2000. doi:10.1145/345099.345100
+9. △ J. C. Reynolds. Types, Abstraction and Parametric Polymorphism. *Information Processing 83 (IFIP Congress)*, North-Holland, 513–523, 1983.（papers にあるが画像だけの PDF で、まだ読んでいない）
+10. ○ P. Wadler. Theorems for Free! *FPCA 1989*, 347–359.
+11. ○ L. Maranget. Warnings for Pattern Matching. *J. Functional Programming* 17(3):387–421, 2007. doi:10.1017/S0956796807006223

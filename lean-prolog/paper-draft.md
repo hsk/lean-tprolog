@@ -102,11 +102,13 @@ Prolog 風の実行では変換がない。解いているのは書かれた規�
 
 同じ開発の中で、エラーにならない取り違えが起きた。条件分岐を Prolog と同じ `C -> T | E` にすると、判断の演算子（優先順位 5）より `->`（25）が強いので、`(B == true -> E ⊢ e ⇓ v | …)` は「`(B == true -> E)` という環境で `e` を評価する」と読まれた。評価器は動き続け、誤った答えを返した。条件分岐を、判断より弱い `when C then T else E` にして解消した。演算子を利用者が宣言できる言語では、制御の構文の優先順位を、利用者の判断より弱くする必要がある。
 
-## 7. 関連研究（検索の要約で確認。本文は未読）
+## 7. 関連研究
 
-- 型エラーの説明とデバッグ: [Chameleon](https://arxiv.org/html/cs/0311023) は、型の理由をソースの位置の集まりで示す。[Chitil の構成的な説明](https://kar.kent.ac.uk/13568/1/compositional_explanation_of_types_chitil.pdf)は、質問に答えながら原因を絞る。これらは特定の型システムが対象である
-- [Yorgey らの対話的な説明](http://ozark.hendrix.edu/~yorgey/pub/explaining-errors-slides.pdf)は、エラーの説明を構成的な証拠として扱う
-- 解集合プログラミングでは、ある事実が[結果にない理由](https://arxiv.org/pdf/1007.4986)を説明する研究がある
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。以下の 4 つは、要旨（スライドは要点の部分）を読んで、書いた内容と合うことを確かめた。
+
+- ○ 型エラーの説明とデバッグ: [Chameleon](https://arxiv.org/html/cs/0311023) は、型の理由をソースの位置の集まりで示す。○ [Chitil の構成的な説明](https://kar.kent.ac.uk/13568/1/compositional_explanation_of_types_chitil.pdf)は、型の説明のグラフをたどり、質問に答えながら原因を絞る（algorithmic debugging）。これらは特定の型システムが対象である
+- ○ [Yorgey らの対話的な説明](http://ozark.hendrix.edu/~yorgey/pub/explaining-errors-slides.pdf)は、エラーの説明を構成的な証拠として扱う
+- ○ 解集合プログラミングでは、ある解釈が[解集合にならない理由](https://arxiv.org/pdf/1007.4986)を、変数のあるプログラムについて説明する研究がある（Oetsch、Pührer、Tompits。説明自体も解集合プログラムで計算する）
 - まだ調べていないもの: Shapiro の宣言的デバッグ、Statix、Makam
 
 本稿の位置は、特定の型システムではなく、利用者が書く任意の規則を対象にすること、表記も利用者が宣言することにある。

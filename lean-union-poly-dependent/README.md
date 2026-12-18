@@ -75,3 +75,7 @@ proof plusZero[succ[M]] by apply plusS, apply plusZero[M]
 - 停止性で「小さい」と分かるのは、項や導出の中身を取り出した時だけ。引き算の結果のような値で再帰することはできない
 - 和の測度は、引数 3 つまでの和（引数が 4 つ以上の定理の、4 つ以上の和は探さない）
 - `logic` の述語の型検査は、引数の形だけ。同じ変数に合わない型が付いても見つけない
+
+## 論文の草稿
+
+[paper-draft.md](paper-draft.md)（[lean-union](../lean-union/paper-draft.md)、[lean-union-poly](../lean-union-poly/paper-draft.md) の草稿の続き）

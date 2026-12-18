@@ -229,7 +229,7 @@ macOS、コンパイルした実行ファイルで測った。入力は `a * (b 
 - 1959 年に Backus が国際代数言語（ALGOL 58）の文法を生成規則で書いた。Post の生成系の影響を受けている [1]。
 - 1960 年の ALGOL 60 報告で、編者の Naur が `::=` と `|` を導入した [1]。
 - Backus–Naur form という名前は、1964 年の Knuth の提案による [2]。
-- McCarthy は 1962 年の論文で、ALGOL 報告の BNF は文字列の組み立て方を述べる「合成的」な記述だとし、分解の仕方を述べる表記に依らない「抽象構文」を対置した [3]。
+- McCarthy は 1962 年の論文で、ALGOL 報告の BNF は文字列の組み立て方を述べる「合成的」な記述だとし、分解の仕方を述べる表記に依らない「抽象構文」を対置した [3]。同じ節で、組み立てる関数（`mksum`）と分解する関数（`addend`、`augend`）が互いに逆になっている構文を「規則的」（regular）と呼び、そうなっていることを証明するのが望ましいと書いている。本稿の往復の定理（表示して読み直すと同じ木になる）は、この関係を具体的な文字列の表記について示したものに当たる。
 - 現在の論文の `e ::= x | λx:τ.e | e1 e2` は、Steele が Computer Science Metanotation と呼ぶ記法の一部である。文字どおりの BNF と違い、同じ非終端記号が 1 つの文脈に複数回現れたら、同じものを指す [1]。
 - Pierce の TAPL 第 3 章は、この形の文法を項の集合の帰納的定義の略記として使う（要確認: 本文に当たっていない）。
 - 文法を数学的な定義として読む使い方を、誰が最初にしたかは確認できていない。
@@ -272,8 +272,10 @@ macOS、コンパイルした実行ファイルで測った。入力は `a * (b 
 
 ## 参考文献
 
-[1] G. Steele, "It's Time for a New Old Language", PPoPP 2017 のスライド https://saveriogiallorenzo.com/misc/a_new_old_language.pdf
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
 
-[2] https://en.wikipedia.org/wiki/Backus%E2%80%93Naur_form
+[1] △ G. Steele, "It's Time for a New Old Language", PPoPP 2017 のスライド https://saveriogiallorenzo.com/misc/a_new_old_language.pdf
 
-[3] J. McCarthy, "Towards a Mathematical Science of Computation" §12 http://jmc.stanford.edu/articles/towards/towards.pdf
+[2] △ https://en.wikipedia.org/wiki/Backus%E2%80%93Naur_form
+
+[3] ○（§12 を読んだ）J. McCarthy, "Towards a Mathematical Science of Computation" §12 http://jmc.stanford.edu/articles/towards/towards.pdf

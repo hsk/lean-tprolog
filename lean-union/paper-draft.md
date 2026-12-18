@@ -1,6 +1,6 @@
 # 木の集合を型にした Prolog: タグのない union 型と、モードを兼ねる型の検査
 
-状態: 草稿（2026-12-18）。関連研究は §8 で原典の書誌を確かめたが、本文まで読んだのは一部である（§8 の冒頭に記す）。型の引数と多相は、続きの草稿（lean-union-poly）で扱う。
+状態: 草稿（2026-12-18）。関連研究の読み方は、参考文献の印（◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録だけ）で示す。型の引数と多相は、続きの草稿（lean-union-poly）で扱う。
 
 ## 概要
 
@@ -27,7 +27,7 @@ Prolog の述語は関係なので、型を付けるときに 2 つのことが�
 新しい型の理論は提案しない。論理型言語の正則型（§8.2）や、XDuce と CDuce の集合としての型（§8.4）より表現は弱く、部分型の判定は完全ではない（§5.3）。主張できるのは次の 3 点である。
 
 - 利用者が宣言した mixfix 表記で、型の定義、述語の型、節、問い合わせを 1 つの構文解析器で読む構成
-- 値の決まった変数にだけ型を付けることで、型の検査とモードの検査を 1 つにした、小さな検査器
+- 値の決まった変数にだけ型を付けることで、型の検査とモードの検査を 1 つにした、小さな検査器。この考え方は新しくない。Bronsard、Lakshman、Reddy の「型の付いたプログラム」（well-typed programs）の定義 [13][15] と同じ形で、本稿はその判断を、タグのない正則木の型について、決定できる関数として実装した（§8.3）
 - その検査器そのものについて、関係で書いた意味（`Derives`）に対する健全性を Lean で証明し、さらに実行系の答えにつないだこと。部分型は、信用しない探索と、証明した検査に分けた
 
 ## 2. 土台
@@ -333,48 +333,57 @@ theorem derives_post (hd : declOk g sigs = true)
 
 ## 8. 関連研究
 
-書誌（著者、題、発表先、年）は、出版社の記録、著者のページ、書誌データベースで確かめた。本文の主張は、抄録と手元の知識による部分が多い。本文まで読んで確かめたものはない。
+書誌（著者、題、発表先、年）は、出版社の記録、著者のページ、書誌データベースで確かめた。どこまで読んだかは、参考文献の印で示す（◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録だけ）。○ の文献は、要旨と、本文で述べた主張に関わる節を読んだ。
 
 ### 8.1 型のある論理型言語
 
-Mycroft と O'Keefe は、Prolog に ML 風の多相型を入れた [1]。型は構成子の宣言で決まり、型の定義どうしに包含はない。Typed Prolog [2] は、Hindley–Milner の型推論を Prolog に入れ、型のある部分とない部分の境界で検査を行う。Gödel [3] と Mercury [4] は、最初から型のある論理型言語として設計された。Mercury は型、モード、決定性の 3 つを実行前に検査し、その情報で効率のよいコードを作る。Mercury の和の型は構成子で区別する（タグのある）型である。
+Mycroft と O'Keefe は、Prolog に ML 風の多相型を入れた [1]。型は `type list(α) => nil, cons(α, list(α))` のような構成子の宣言で決まり、型の定義どうしに包含はない。健全性は「型の付いたプログラムは誤らない」の形で、SLD 導出の 1 段ごとに、型の付いた導出の途中の形（resolvent）が型の付いたまま保たれることを紙の上で示している。そこでの「誤らない」は、成功、失敗、停止しないことのどれとも関係しない（型だけについての主張である）と明記されている。モードは、型とは別の情報として扱っている。同論文は、型の宣言の代わりに、型を正則木文法の生成する項の集合とみる Mishra の考え（[26]、未入手）にも触れ、多相の型をそれで表すのは難しいと述べている。Typed Prolog [2] は、Hindley–Milner の型推論を Prolog に入れ、型のある部分とない部分の境界で検査を行う。Gödel [3] と Mercury [4] は、最初から型のある論理型言語として設計された。Mercury は型、モード、決定性の 3 つを実行前に検査し、その情報で効率のよいコードを作る。Mercury の型の体系は Mycroft–O'Keefe のものとほぼ同じで、和の型は構成子で区別する（タグのある）型である。モードは別の宣言で、1 つの述語に複数書ける（`append(in, in, out)` と `append(out, out, in)`）。モードの検査は、本体のゴールを並べ替えてよい（モードの宣言を満たす並べ方が 1 つあればよい）。
 
-本稿は、型とモードを別の宣言にせず、述語の型の `->` で入力と出力を分け、1 つの検査で済ませる。その分、1 つの述語に 1 つのモードしか書けない（Mercury は 1 つの述語に複数のモードを宣言できる）。
+本稿は、型とモードを別の宣言にせず、述語の型の `->` で入力と出力を分け、1 つの検査で済ませる。その分、1 つの述語に 1 つのモードしか書けず、ゴールは書いた順にしか読まない。
 
 Barbosa、Florido、Santos Costa の TSLD [5] は、単一化に型の検査を入れ、型の誤りを実行時に検出する。型のある宣言的意味に対して正しいことを示している。本稿は実行前の検査で、実行系は型を見ない。
 
 ### 8.2 正則型
 
-論理型言語の型を正則木言語（木の集合）として扱う研究は多い。Yardeni と Shapiro は、正則型による型の体系を与え、型の検査が決定可能であることを示した [6]。Frühwirth、Shapiro、Vardi、Yardeni は、型を論理プログラムそのもので書き、その意味を型とした [7]。Dart と Zobel は正則型の言語と、包含の判定の算法を与えた [8]。この算法は、後に、一般の正則型では正しくなく、タプル分配的な正則型でだけ正しいと指摘されている（arXiv cs/9810001「On Dart-Zobel Algorithm for Testing Regular Type Inclusion」の抄録による）。
+論理型言語の型を正則木言語（木の集合）として扱う研究は多い。Yardeni と Shapiro は、正則型による型の体系を与え、型の検査が決定可能であることを示した [6]。Frühwirth、Shapiro、Vardi、Yardeni は、記述的な型（述語が成功しうる項の集合を安全側に近似したもの）を、1 引数の述語からなる論理プログラムで書くことを提案した [7]。Dart と Zobel は正則型の言語と、包含の判定の算法を与えた [8]。Lu と Cleary は、この算法が一般の正則型では正しくなく、タプル分配的な正則型でだけ正しいことを示した [25]。タプル分配的な閉包とは、同じ見出しを持つ項どうしで、引数の位置ごとに中身を入れ替えてできる項をすべて加えることである [25]。
 
-型を推論する（記述的な）研究としては、Gallagher と de Waal によるプログラムの正則近似 [9]、Barbosa らによる型の定義そのものの推論 [10]、Erlang で、関数が成功するなら引数と結果がどの型に入るかを推論する Lindahl と Sagonas の成功型付け [11] がある。Ciao の表明言語 [12] は、正則型を含む性質を述語の表明として書き、実行前と実行時の両方で確かめる。
+型を推論する（記述的な）研究としては、Gallagher と de Waal によるプログラムの正則近似 [9]、型の宣言のない述語に、データ型に当たる型を推論する Barbosa らの方法 [10]、Erlang で、関数が成功するなら引数と結果がどの型に入るかを推論する Lindahl と Sagonas の成功型付け [11] がある。Ciao の表明言語 [12] は、正則型を含む性質を述語の表明として書き、実行前と実行時の両方で確かめる。
 
 本稿の型は、規定的な（宣言して検査する）正則型の一部である。型の定義は lean-mixfix-schema の形（子の列は決まった長さ、最後に `many` が付くもの）に限られ、部分型はタプル分配的な判定に当たる（§5.3）。新しいのは、型の付いた結果の性質を検査器そのものについて機械で証明したことで、型の言語ではない。
 
 ### 8.3 モードと方向のある型
 
-Bronsard、Lakshman、Reddy は、入力と出力の方向を型に入れ、停止性の証明に使った [13]。Aiken と Lakshman は、項の形と述語の方向をまとめて表す方向型（directional types）の検査を、集合の包含制約の判定に帰着させた [14]。Apt と Marchiori は、モードと型を表明に一般化して、Prolog のプログラムについての推論の方法をまとめた [15]。
+Apt と Marchiori は、Prolog のプログラムの解析の方法を、モード、型、単調な表明、単調でない表明の順に強くなる階層に並べた [15]。その中で、型の付いたプログラム（well-typed）の定義を Bronsard、Lakshman、Reddy [13] に帰している。述語ごとに、各引数の位置にモード（入力か出力か）と型を 1 つずつ決め、節が次を満たせば型が付いているとする。
 
-本稿の `call_sound`（入力が型に合えば出力も型に合う）は、方向型が述語に与える意味と同じ形である。違いは、検査器が節を左から読む素朴なもので、包含制約を解かないことと、その検査器について健全性を機械で示したことである。
+- 本体の各ゴールの入力の型が、頭の入力と、それより前のゴールの出力の型から導ける
+- 頭の出力の型が、頭の入力と、本体のゴールの出力の型から導ける
+
+型を「基底項の集合」1 つだけにすると、モードの検査（well-moded）と一致する [15]。本稿の `checkClause`（§4.3）はこの定義と同じ形で、「導ける」の部分を、正則木の型についての `has` と `bind` で決める。値の決まっていない変数がどの型にも入らないので、型の検査がモードの検査を兼ねる、という本稿の性質も、この「基底項の集合を型にすればモードの検査になる」ことに当たる。
+
+Apt と Marchiori は、この定義の下で、型の付いた問い合わせと節から 1 段の導出をしても型の付いたまま（Lemma 3.8）であることを示し、そこから計算した答えが型に合うことを導いている [15]。これは実行の途中についての主張で、本稿の `call_sound`（導けた結果についての主張）より強い。本稿にない「実行時の性質」（§6.2）は、この補題を実行系の状態について示すことに当たる。
+
+Aiken と Lakshman は、項の形と述語の方向をまとめて表す方向型（directional types）の検査を、集合の式の包含制約の判定に帰着させた [14]。彼らは、成功する項の集合だけを型とする見方では、入力と出力の関係について推論できないと指摘している。本稿の `call_sound` の形（入力が型に合えば出力も型に合う）は、この方向型が述語に与える意味と同じである。
+
+本稿の違いは、検査器が節を左から読む素朴なもので包含制約を解かないこと、型の判断を決定できる関数として与えたこと、その検査器について健全性を機械で示したことである。
 
 ### 8.4 タグのない union と、絞り込み
 
 XDuce [16] と CDuce [17] は、正則木言語を型にし、包含を部分型とする。CDuce は、関数、和、交わり、否定の型を集合として解釈し、部分型を集合の包含として定めた [18]。本稿の型も木の集合で、部分型は集合の包含の健全な近似である。和、交わり、否定は持たない（環境に同じ変数の組が 2 つあると交わりとして働くが、型として書くことはできない）。
 
-Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、分かれた先の変数の型を絞る出現型付けを導入した [19][20]。§4.5 の `integer[X]` と `atom[X]` は、これを論理型言語のゴールの列に当てはめたものである。ただし、分かれた先で否定の情報（else 側で「整数でない」）は使わない。
+Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、分かれた先の変数の型を絞る出現型付けを導入した [19][20]。§4.5 の `integer[X]` と `atom[X]` は、これを論理型言語のゴールの列に当てはめたものである。ただし、分かれた先で否定の情報（else 側で「整数でない」）は使わない。Typed Scheme の型の体系の健全性は、形式化したモデルについて Isabelle/HOL で機械的に証明されている [19]。本稿の証明は、モデルではなく検査器の実装そのものについてのものである。
 
 ### 8.5 再帰的な型の部分型
 
-再帰的な型の部分型は、Amadio と Cardelli が判定の算法と規則の体系を与えた [21]。Brandt と Henglein は、余帰納的な規則（「示したいことを仮定に置いてよい」）で、型の等しさと部分型の公理化を与えた [22]。Gapeyev、Levin、Pierce は、この種の算法を余帰納法の枠組みで説明した [23]。本稿の根拠 `R` は、これらの算法が作る「仮定した組の集合」に当たる。違いは、型が関数の型を持たない木の集合であることと、根拠を作る探索を信用せず、閉じていることだけを証明した関数で確かめることである。この分け方は、構文解析器の生成でオートマトンを検証器で確かめる Jourdan、Pottier、Leroy の方法 [24] と同じである。
+再帰的な型の部分型は、Amadio と Cardelli が判定の算法と規則の体系を与えた [21]。Brandt と Henglein は、余帰納的な規則（「示したいことを仮定に置いてよい」）で、型の等しさと部分型の公理化を与えた [22]。彼らは、判定の算法を少し変えると、判定と同時にその公理系での証明も効率よく作れると述べている。本稿の探索が根拠 `R` を作るのも、同じ発想である。Gapeyev、Levin、Pierce は、この種の算法を余帰納法の枠組みで説明した [23]。本稿の根拠 `R` は、これらの算法が作る「仮定した組の集合」に当たる。違いは、型が関数の型を持たない木の集合であることと、根拠を作る探索を信用せず、閉じていることだけを証明した関数で確かめることである。この分け方は、構文解析器の生成でオートマトンを検証器で確かめる Jourdan、Pottier、Leroy の方法 [24] と同じである。
 
 ### 8.6 まとめ
 
 | | 型 | 部分型 | モード | 機械検証 |
 | --- | --- | --- | --- | --- |
-| Mycroft–O'Keefe、Typed Prolog [1][2] | 構成子の型、多相 | なし | なし | なし |
+| Mycroft–O'Keefe、Typed Prolog [1][2] | 構成子の型、多相 | なし | 別の情報 | 紙の証明（導出の 1 段ごと）[1] |
 | Mercury [4] | タグのある和、多相 | なし | 別の宣言、複数可 | なし |
 | 正則型 [6][7][8] | 正則木言語 | 包含 | なし | なし（調べた範囲） |
-| 方向型 [13][14] | 正則木言語 | 包含 | 型に含む | なし（調べた範囲） |
+| 型の付いたプログラム、方向型 [13][14][15] | 一般の項の集合、正則木言語 | 包含 | 型に含む | 紙の証明 [15] |
 | TSLD [5] | 多相の型 | — | — | 紙の証明（実行時の検査） |
 | 本稿 | 正則木言語の一部 | 健全な近似（タプル分配的） | 型に含む、1 つ | 健全性（`Derives` と実行系の答え） |
 
@@ -402,27 +411,31 @@ Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、�
 
 ## 参考文献
 
-1. A. Mycroft, R. A. O'Keefe. A Polymorphic Type System for Prolog. *Artificial Intelligence* 23(3):295–307, 1984.
-2. T. Schrijvers, V. Santos Costa, J. Wielemaker, B. Demoen. Towards Typed Prolog. *ICLP 2008*, LNCS 5366, 693–697.
-3. P. M. Hill, J. W. Lloyd. *The Gödel Programming Language*. MIT Press, 1994.
-4. Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *J. Logic Programming* 29(1–3):17–64, 1996. doi:10.1016/S0743-1066(96)00068-4
-5. J. Barbosa, M. Florido, V. Santos Costa. Typed SLD-Resolution: Dynamic Typing for Logic Programming. *LOPSTR 2022*, LNCS 13474. arXiv:2208.00192
-6. E. Yardeni, E. Shapiro. A Type System for Logic Programs. *J. Logic Programming*, 1991. doi:10.1016/0743-1066(91)80002-U
-7. T. Frühwirth, E. Shapiro, M. Y. Vardi, E. Yardeni. Logic Programs as Types for Logic Programs. *LICS 1991*.
-8. P. W. Dart, J. Zobel. A Regular Type Language for Logic Programs. In F. Pfenning (ed.), *Types in Logic Programming*, MIT Press, 1992, 157–189.
-9. J. P. Gallagher, D. A. de Waal. Fast and Precise Regular Approximations of Logic Programs. *ICLP 1994*, 599–613.
-10. J. Barbosa, M. Florido, V. Santos Costa. Data Type Inference for Logic Programming. *LOPSTR 2021*, LNCS 13290, 16–37.
-11. T. Lindahl, K. Sagonas. Practical Type Inference Based on Success Typings. *PPDP 2006*, 167–178.
-12. G. Puebla, F. Bueno, M. Hermenegildo. An Assertion Language for Constraint Logic Programs. In *Analysis and Visualization Tools for Constraint Programming*, LNCS 1870, 2000. doi:10.1007/10722311_2
-13. F. Bronsard, T. K. Lakshman, U. S. Reddy. A Framework of Directionality for Proving Termination of Logic Programs. *JICSLP 1992*, 321–335.
-14. A. Aiken, T. K. Lakshman. Directional Type Checking of Logic Programs. *SAS 1994*, LNCS 864, 43–60. doi:10.1007/3-540-58485-4_32
-15. K. R. Apt, E. Marchiori. Reasoning about Prolog Programs: From Modes through Types to Assertions. *Formal Aspects of Computing* 6(6A):743–765, 1994.
-16. H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
-17. V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
-18. A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008. doi:10.1145/1391289.1391293
-19. S. Tobin-Hochstadt, M. Felleisen. The Design and Implementation of Typed Scheme. *POPL 2008*, 395–406.
-20. S. Tobin-Hochstadt, M. Felleisen. Logical Types for Untyped Languages. *ICFP 2010*.
-21. R. M. Amadio, L. Cardelli. Subtyping Recursive Types. *ACM TOPLAS* 15(4):575–631, 1993.
-22. M. Brandt, F. Henglein. Coinductive Axiomatization of Recursive Type Equality and Subtyping. *Fundamenta Informaticae* 33(4):309–338, 1998. doi:10.3233/FI-1998-33401
-23. V. Gapeyev, M. Y. Levin, B. C. Pierce. Recursive Subtyping Revealed. *J. Functional Programming* 12(6):511–548, 2002. doi:10.1017/S0956796802004318
-24. J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
+
+1. ◎ A. Mycroft, R. A. O'Keefe. A Polymorphic Type System for Prolog. *Artificial Intelligence* 23(3):295–307, 1984.
+2. ○ T. Schrijvers, V. Santos Costa, J. Wielemaker, B. Demoen. Towards Typed Prolog. *ICLP 2008*, LNCS 5366, 693–697.
+3. △ P. M. Hill, J. W. Lloyd. *The Gödel Programming Language*. MIT Press, 1994.
+4. ○ Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *J. Logic Programming* 29(1–3):17–64, 1996. doi:10.1016/S0743-1066(96)00068-4
+5. ○ J. Barbosa, M. Florido, V. Santos Costa. Typed SLD-Resolution: Dynamic Typing for Logic Programming. *LOPSTR 2022*, LNCS 13474. arXiv:2208.00192
+6. △ E. Yardeni, E. Shapiro. A Type System for Logic Programs. *J. Logic Programming*, 1991. doi:10.1016/0743-1066(91)80002-U
+7. ○ T. Frühwirth, E. Shapiro, M. Y. Vardi, E. Yardeni. Logic Programs as Types for Logic Programs. *LICS 1991*.
+8. △ P. W. Dart, J. Zobel. A Regular Type Language for Logic Programs. In F. Pfenning (ed.), *Types in Logic Programming*, MIT Press, 1992, 157–189.
+9. △ J. P. Gallagher, D. A. de Waal. Fast and Precise Regular Approximations of Logic Programs. *ICLP 1994*, 599–613.
+10. ○ J. Barbosa, M. Florido, V. Santos Costa. Data Type Inference for Logic Programming. *LOPSTR 2021*, LNCS 13290, 16–37.
+11. ○ T. Lindahl, K. Sagonas. Practical Type Inference Based on Success Typings. *PPDP 2006*, 167–178.
+12. ○ G. Puebla, F. Bueno, M. Hermenegildo. An Assertion Language for Constraint Logic Programs. In *Analysis and Visualization Tools for Constraint Programming*, LNCS 1870, 2000. doi:10.1007/10722311_2
+13. △ F. Bronsard, T. K. Lakshman, U. S. Reddy. A Framework of Directionality for Proving Termination of Logic Programs. *JICSLP 1992*, 321–335.
+14. ○ A. Aiken, T. K. Lakshman. Directional Type Checking of Logic Programs. *SAS 1994*, LNCS 864, 43–60. doi:10.1007/3-540-58485-4_32
+15. ○ K. R. Apt, E. Marchiori. Reasoning about Prolog Programs: From Modes through Types to Assertions. *Formal Aspects of Computing* 6(6A):743–764, 1994.
+16. △ H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
+17. ○ V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
+18. ○ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008. doi:10.1145/1391289.1391293
+19. ○ S. Tobin-Hochstadt, M. Felleisen. The Design and Implementation of Typed Scheme. *POPL 2008*, 395–406.
+20. ○ S. Tobin-Hochstadt, M. Felleisen. Logical Types for Untyped Languages. *ICFP 2010*.
+21. ○ R. M. Amadio, L. Cardelli. Subtyping Recursive Types. *ACM TOPLAS* 15(4):575–631, 1993.
+22. ○ M. Brandt, F. Henglein. Coinductive Axiomatization of Recursive Type Equality and Subtyping. *Fundamenta Informaticae* 33(4):309–338, 1998. doi:10.3233/FI-1998-33401
+23. ○ V. Gapeyev, M. Y. Levin, B. C. Pierce. Recursive Subtyping Revealed. *J. Functional Programming* 12(6):511–548, 2002. doi:10.1017/S0956796802004318
+24. ○ J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
+25. ○ L. Lu, J. G. Cleary. On Dart-Zobel Algorithm for Testing Regular Type Inclusion. arXiv:cs/9810001, 1998.
+26. △ P. Mishra. Towards a Theory of Types in Prolog. *IEEE International Symposium on Logic Programming*, 1984.（[1] の参考文献による）

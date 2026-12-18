@@ -21,7 +21,7 @@
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
   - `total p` と書いた述語は網羅性を調べる（`Poly/Cover.lean`、`total_sound` を証明）。dependent でも使える。
-- `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。
+- `lean-union-poly-dependent/`: 定理と証明の検査。`lake test`、`lake build DepProofs`、`lake exe ldep examples/nat.mf`。論文の草稿は `lean-union-poly-dependent/paper-draft.md`。
   - 定理は「`X : 型` について判断 `G`」か「仮定の判断が導けるなら `G`」。証明は場合分けした節で、右側は規則の名前を並べた項。
   - 値も仮定の導出も、何段でも場合分けできる。右側の `cases` でも分けられる（引数の中なら括弧に入れる）。
   - 定理は呼び合える。停止性の測り方（和も）は `Dep/Measure.lean` が探す。`logic p` の述語は入力が決まらない規則も書けるが実行できない。例は `examples/mutual.mf`。交換法則と推移律は `examples/arith.mf`。
