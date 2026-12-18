@@ -229,3 +229,32 @@ Mycroft & O'Keefe 1984 と Reynolds 1983（入手済み）を除く未取得30�
 - Aasa 1995 TCS / Aasa 1991 PLILP / Lotfallah 2009（正式題名 "Characterizing unambiguous precedence systems in expressions without superfluous parentheses"）
 - Yardeni & Shapiro 1991 / Bronsard et al. 1992（正式題名は "...Proving Termination of Logic Programs"）/ Lakshman & Reddy 1991
 - Dart & Zobel 1992（章。pp.157-187との書誌もあり）
+
+### 追記3（2026-12-18、ACM OA 6件のブラウザ取得試行）
+- Muse のブラウザで dl.acm.org の PDF 6件（XDuce / Maneth 2005 / Murata TOIT 2005 /
+  Aho 1975 / Floyd 1963 / Pratt 1973）を開いたが、Cloudflare の人間確認が
+  ループして到達できなかった。題名検索でも正規の代替 PDF は見つからず。
+- 本人のブラウザで開く用リンク集: ~/workspace/proactivity/2026-12-18-acm-papers/links.md
+- ACM OA 6件（XDuce、Maneth et al. 2005、Murata et al. TOIT 2005、Aho 1975、Floyd 1963、Pratt 1973）は本人が通常ブラウザでダウンロードし、Mac の `lean-tprolog/papers/` に配置済み（2026-12-18）。
+- Aasa 1995 / Lotfallah 2009 / Yardeni & Shapiro 1991 / Bronsard et al. 1992 / Lakshman & Reddy 1991 / Dart & Zobel 系は本人がダウンロードし、Mac の `lean-tprolog/papers/` に配置済み（2026-12-18）。Dart & Zobel のファイル名は "A_Regular_Type_Analysis_of_Logic_Programs.pdf" で、章題 "A Regular Type Language for Logic Programs" と同一か要確認。
+- Dart & Zobel として入手したファイルは中身確認の結果 Lu & Cleary "A Regular Type Analysis of Logic Programs"（ポスター/スライド、18p）で、Dart & Zobel 章そのものではない。Mac papers 内で lu-cleary-regular-type-analysis-poster.pdf に改名済み（2026-12-18）。Dart & Zobel 章は未取得のまま。
+
+### 追記4（2026-12-18、追加依頼7件）
+取得済み（著者・大学ページ、%PDF・題名・著者一致を検証）:
+- harper-honsell-plotkin-1993-framework-for-defining-logics.pdf（37p）— Edinburgh大学 Plotkinページ https://homepages.inf.ed.ac.uk/gdp/publications/Framework_Def_Log.pdf
+- pfenning-schurmann-1999-twelf-system-description.pdf（5p）— CMU Pfenningページ https://www.cs.cmu.edu/~fp/papers/cade99.pdf
+- rohwedder-pfenning-1996-mode-termination-checking.pdf（15p）— CMU Pfenningページ http://www.cs.cmu.edu/~fp/papers/esop96.pdf
+- schurmann-pfenning-2003-coverage-checking-lf.pdf（16p）— CMU Pfenningページ http://www-2.cs.cmu.edu/~fp/papers/tphols03.pdf
+- coquand-1992-pattern-matching-dependent-types.pdf（14p）— Chalmers Coquandページ http://www.cs.chalmers.se/~coquand/pattern.pdf （同名 .ps もあり。Preliminary version, June 1992 と明記）
+URL記録のみ（自動取得不可、通常ブラウザで開ける見込み）:
+- Lee, Jones, Ben-Amram 2001 Size-Change: 著者版PDFは見つからず。ACM OA https://doi.org/10.1145/360204.360210 （dl.acm.org は自動アクセス遮断）
+- Bulwahn, Krauss, Nipkow 2007 Lexicographic Orders: 著者版 https://www21.in.tum.de/~krauss/papers/lexicographic-orders.pdf が curl で403。DOI https://doi.org/10.1007/978-3-540-74591-4_6
+
+### 追記5（2026-12-18〜19、本人がダウンロードして papers 配置済み）
+- Lee, Jones, Ben-Amram 2001 "The Size-Change Principle for Program Termination" — 本人がダウンロード、papers 配置済み（2026-12-18）。これで追加依頼7件は全件揃った。
+- Bulwahn, Krauss, Nipkow 2007 "Finding Lexicographic Orders for Termination Proofs in Isabelle/HOL" — 同上。
+- Brüggemann-Klein et al. 2001 "Regular Tree and Regular Hedge Languages over Unranked Alphabets" — 本人がダウンロード、papers 配置済み（2026-12-18）。
+- Gallagher & de Waal 1994 "Fast and Precise Regular Approximations of Logic Programs"（Fast_and_Precise_Regular_Approximation_o.pdf）— 同上。
+- Pfenning 1990 "Types in Logic Programming"（iclp90.pdf、ICLP概説）— 本人がダウンロード、papers 配置済み（2026-12-18）。
+- "TWAM: A Certifying Abstract Machine for Logic Program" — 本人がダウンロード、papers 配置済み（2026-12-19）。
+- 残り: Dart & Zobel 1992章（『Types in Logic Programming』MIT Press、ISBN 9780262161312、pp.157–187。国立国会図書館所蔵なし、泉図書館で相互貸借相談予定、書誌シート library-request-dart-zobel.md）と書籍類（Hill & Lloyd、Hosoya本体、PLT Redex、TAPL、Aasa博士論文）。
