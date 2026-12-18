@@ -1,0 +1,45 @@
+# 文献調査メモ（2026-12-19）
+
+印は ◎ 本文を読んだ、○ 要旨か一部、△ 検索結果の抄録だけ。**今回はすべて △**。
+
+## 1. 交差型・union 型と Curry–Howard（最重要）
+
+- △ Pottinger（強い交差型の元祖）、Barbanera–Dezani-Ciancaglini–de'Liguoro 1995（union 型を交差型の双対とする標準の文献）、Dezani-Ciancaglini–Ghilezan–Venneri 1997（交差型・union 型の Curry–Howard 解釈、組合せ論理）。どれも原典は未入手
+- △ Stolze–Liquori ほか FSCD 2020（LF∆ の型検査器 Bull）の導入が、この系統の整理に使える
+- △ **Hindley の指摘**: Pottinger / Coppo らの交差型は、論理の「かつ」には対応しない（空でない型に入らない交差型がある）。強い接続詞は導出の形を比べる必要があり、Curry–Howard の拡張は自明でない。**設計の前提として本文を読む**
+- △ Elaborating Intersection and Union Types（Dunfield、arXiv:1206.5386）: 交差型と union 型を、通常の型へ翻訳して意味を与える
+- △ 交差型と union 型の両方があると、型の保存（subject reduction）などの性質が壊れやすい（Pfenning 周辺の論文の注意）
+
+## 2. 依存型と union 型・交差型
+
+- △ LF∆（Honsell ら、arXiv:1808.04193）: 依存型 + 強い交差 + 関連含意 + 強い union
+- △ 依存交差型（dependent intersection、Kopylov）、Cedille: 抄録を読んでいない。要調査
+- △ "Manifest Contracts with Intersection Types"（arXiv:1908.03010）: 依存関数型を含む集合論的な型理論は無い、との記述（要確認）
+- △ Dunfield の学位論文（CMU）: 交差型・union 型と効果
+
+## 3. Scala 3
+
+- △ DOT の健全性: Amin ら 2014（µDOT の機械化）、Rompf–Amin OOPSLA 2016（部分型の束、交差型・union 型の扱いは未確認）、Rapoport ら OOPSLA 2017（Coq）
+- △ `given` / `using` は証明探索に当たる、という解説（DrMark のブログ。非公式）。Scala 3 の型レベルのプログラミング（match type）
+- △ Chymyst の curryhoward（単純型の項を探索して Scala の式にする）
+- △ "First-Class Refinement Types for Scala"（arXiv:2605.08369）: 精密化の証明は、Scala の暗黙解決で解ける範囲に限られる
+- 動作確認: 処理系が入っていないので未実施
+
+## 4. TypeScript
+
+- △ 型の体系はチューリング完全（Issue #14833 ほか）。そのため、型検査が止まらない場合がある
+- 文献: 型を命題として扱う研究は、検索では見つからなかった
+- **動作確認済み**（`experiments/typescript-proof.ts`、`tsc --strict`）:
+  - 具体的な等式 `2 + 2 = 4` は、型の等しさの検査として証明できた
+  - 偽の等式 `2 + 2 = 5` は、検査で落ちた
+  - union は「または」の導入、交差型は「かつ」の除去、`switch` は場合分けとして書けた
+  - **全称（`∀n. n + 0 = n`）は、型変数に対して条件型が畳めず、証明できなかった**
+- 分かったこと: TypeScript や Scala の型は、具体的な値についての計算には使えるが、帰納法による全称の証明は書けない。ここが `lean-union-dependent` の狙う部分
+
+## 5. まだ調べていないこと
+
+- 集合論的な型（CDuce、Castagna の semantic subtyping）と論理の対応
+- Cedille（依存交差型）、Kopylov の依存交差型
+- Scala 3 の match type と暗黙解決の実験
+- 「または」を 2 種類（タグのない union と、`Σ` による tagged）持つ設計の先例
+- 強い union の論理（LF∆ のメタ理論）の本文
