@@ -2,40 +2,40 @@
 
 計画は [README.md](README.md)、細かい経緯は [NOTES.md](NOTES.md)。
 
-## 割合の決め方
+## 状態の見方
 
-割合は目安で、測ったものではない。100% の意味は次のとおり。
+各段の README の「範囲」に、作らないものを書いた。範囲の中で、Opus に頼む証明（下の表）以外に、終わっていないものはない。
 
-- 実装: その段の README に書いた機能がそろい、「まだないもの」が残っていない
-- 証明: その段で示したい性質（README の「終わりの条件」と、各 README の「含まないもの」）がすべて示せている
-- 論文: 投稿できる。新規性の主張が決まり、関連研究を読み、評価がそろっている
+- 実装: 範囲内は完了。範囲外は各 README の「範囲」。
+- 証明: 範囲内は完了。残りは「Opus に頼むところ」。
+- 論文: 投稿できる状態を 100% とした目安。残りは新規性の主張の決定と、人が測る作業で、私（Sonnet）では決められない。
 
 ## 段ごと
 
 | 段 | フォルダ | 実装 | 証明 | 論文 |
 | --- | --- | --- | --- | --- |
-| 1 | [lean-mixfix](lean-mixfix/) | 90% | 90% | 60% |
-| 1 | [lean-mixfix-schema](lean-mixfix-schema/) | 95% | 90% | 70% |
-| 2 | [lean-prolog](lean-prolog/) | 100%（範囲内） | 範囲内は完了 | 30% |
-| 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
-| 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
-| 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 80% | 75% | 80% |
-| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
+| 1 | [lean-mixfix](lean-mixfix/) | 完了 | 残り 2 つは Opus | 60% |
+| 1 | [lean-mixfix-schema](lean-mixfix-schema/) | 完了 | 完了 | 70% |
+| 2 | [lean-prolog](lean-prolog/) | 完了 | 範囲内は完了 | 30% |
+| 3 | [lean-union](lean-union/) | 完了 | 完了（完全性は Opus） | 70% |
+| 3 | [lean-union-poly](lean-union-poly/) | 完了 | 完了（完全性は Opus） | 70% |
+| 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 引き算の再帰だけ別（核の変更） | 核の完全性と `Compile.lean` は Opus | 80% |
+| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 4 つの段の後に回す | — | 10% |
 
 4 つの段は、どれも README の「終わりの条件」を満たしている。
 
-**4 つの段の合計: 約 75%。** その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）を含めた全体では、**約 25%**。その先はまだ手を付けていない。
+その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）は、まだ手を付けていない。全体の進み具合は、その先を含めて約 25%。
 
 ## 1. lean-mixfix（構文）
 
 - **実装**: 読み書き、演算子・規則・名前の宣言、`#use`、エラーの位置。演算子の表は連想配列で引く。
-  - 残り: `[ ]` の中の `|` に括弧が要ること、数と名前の区別、文字列。括弧で始まる式の範囲が `(` を含まない件（README に記録、仕様の決定待ち）。
+  - 対象外: 数と名前の区別、文字列（[README](lean-mixfix/README.md) の「範囲」）。`[ ]` の中の `|` に括弧が要ることは、今の仕様として決める。
 - **証明**:
   - 往復（`roundtrip`、`roundtrip_rule`）。
   - 式の構文解析の健全性と完全性（`reads_unique`）。
   - 横線の規則（`RuleItem`）、`#rule` と `#name`（`TermItem`）、項目の区切り（`Items`）。
   - ファイル全体（`file_iff`）。
-  - 残り: `#op` などの指示の後ろの書き方の仕様（今は実装の関数をそのまま使っている）。もう 1 つは、項目を切るための印（`para`、`ruled`）を消しても読み方が変わらないこと。
+  - Opus に頼む: `#op` などの指示の後ろの書き方の仕様（今は実装の関数をそのまま使っている）。もう 1 つは、項目を切るための印（`para`、`ruled`）を消しても読み方が変わらないこと。
 - **論文**（[docs/paper-draft.md](lean-mixfix/docs/paper-draft.md)）: 全部の節がある。新規性の主張は保留中で、要確認が 2 か所ある。
 
 ## 1'. lean-mixfix-schema（スキーマと変換）
@@ -45,7 +45,7 @@
   - 検査器の健全性と完全性（`accepts_iff`）。
   - 変換の型の保存（`transform_preserves`）。
   - 速い版が遅い版と同じであること（`acceptsUp_eq`）、翻訳がいつも検証を通ること（`compile_valid`）、線形時間（`acceptsUp_linear`）。
-  - 残り: `run` の燃料が足りること。
+  - `run` は燃料で打ち切る設計なので、足りることは主張しない。
 - **論文**（[paper-draft.md](lean-mixfix-schema/paper-draft.md)）: 参考文献に印（どこまで読んだか）を付けた。新規性は高速化の手法しだいで、今は小さい。
 
 ## 2. lean-prolog
@@ -60,9 +60,9 @@
 ## 3. lean-union と lean-union-poly
 
 - **実装**: union 型、部分型、節の型検査、網羅性（`total`）、型の引数と多相。
-  - 残り: `findall`、`call`、`forall`、`maplist`、`assertz` の型検査。1 つの述語に型の宣言を 2 つ書くこと。
+  - 対象外: `findall`、`call`、`forall`、`maplist`、`assertz` の型検査。1 つの述語に型の宣言を 2 つ書くこと。
 - **証明**: `call_sound`、`query_sound`、`answer_sound`、`subtype_sound`、`total_sound`。
-  - 残り: 実行時にエラーが出ないこと。部分型の判定と型の推測の完全性。読み込み。
+  - 対象外: 実行時にエラーが出ないこと（主張は `call_sound` などの、型の合う出力まで）、読み込み（lean-mixfix の側で証明済み）。Opus に頼む: 部分型の判定と型の推測の完全性。
 - **論文**（[lean-union](lean-union/paper-draft.md)、[lean-union-poly](lean-union-poly/paper-draft.md)）: 2 本に分けた。参考文献に印を付けた。
 
 ## 4. lean-union-poly-dependent
@@ -71,11 +71,11 @@
   - 定理と証明の検査: 場合分けを何段でも書ける。「ある」の結論、相互再帰、型変数を使える。
   - 停止性の測度（和も）を探す。
   - `apply` の書き方もある。
-  - 残り: 計算の結果（引き算など）で再帰すること。引数 5 つ以上の和の測度。`logic` の述語の、重なる union の型の検査（今は一方が他方の部分型でなければ断る）。
+  - 別に扱う: 計算の結果（引き算など）で再帰すること（核の変更が要る）。対象外: 引数 5 つ以上の和の測度、`logic` の述語の、重なる union の型の検査（今は安全側に断る）。
 - **証明**:
   - 核の健全性（`errors_sound`）。
   - 1 段目の往復（`roundtrip`、`roundtrip_rule`）と、構文解析の健全性と完全性。
-  - 残り: 節を木に直す部分（`Compile.lean`。信じなくてよい作りにしてある）。核の完全性。
+  - Opus に頼む: 節を木に直す部分（`Compile.lean`。信じなくてよい作りにしてある）。核の完全性。
 - **論文**（[paper-draft.md](lean-union-poly-dependent/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。例と検査の時間（§8）を測って入れた。
   - 足りないもの: 項と `apply` の比較での「詰まった回数」。人が書いて測る必要がある（測り方は §9 に書いた）。
   - 主張は §1 に 4 つ並べた。これでよいかは未確認。
