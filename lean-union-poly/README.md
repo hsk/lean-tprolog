@@ -68,7 +68,7 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 
 ## まだないもの
 
-- `findall` `call` `forall` `maplist` `assertz` などの型検査
+- `forall` は型検査できる（`C` と `A` の型を調べ、新しい束縛は残さない）。`findall` `call` `maplist` `assertz` などの型検査はまだない
 - 1 つの述語に型の宣言を 2 つ以上書くこと
 
 ## 論文の草稿

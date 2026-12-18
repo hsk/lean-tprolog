@@ -19,6 +19,8 @@ val ::= int | atom
 
 /-- `none` は型が付くこと。`some s` はエラーに `s` が含まれること。 -/
 def cases : List (String × String × Option String) := [
+  ("forall", "p :: -> nat\nq :: nat\np[zero]\nq[_]\nt :: nat\nt[N] :- forall[p[X], q[X]], q[N]", none),
+  ("forall の中の型", "p :: -> nat\nq :: even\np[zero]\nq[_]\nt :: nat\nt[N] :- forall[p[X], q[X]], q[N]", some "入力の型が合いません"),
   ("入力がない", "f :: -> nat, even\nf[zero, zero]", none),
   ("部分型: even は nat", "f :: nat\nf[_]\ng :: even\ng[X] :- f[X]", none),
   ("部分型: nat は even でない", "f :: even\nf[_]\ng :: nat\ng[X] :- f[X]", some "入力の型が合いません"),

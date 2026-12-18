@@ -68,7 +68,7 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 ## まだないもの
 
 - 網羅性の検査、型の引数（`list[a]`）と多相の述語は [lean-union-poly](../lean-union-poly/) で作った
-- `findall` `call` `forall` `assertz` などの型検査
+- `forall` は型検査できる（`C` と `A` の型を調べ、新しい束縛は残さない）。`findall` `call` `assertz` などの型検査はまだない
 
 ## 論文の草稿
 

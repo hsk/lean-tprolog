@@ -215,6 +215,10 @@ def flow (g : Grammar) (sigs : List Sig) (Γ : Env) : Term → Except Err Env
     | .sym "true", [] | .sym "fail", [] | .sym "!", [] | .sym "nl", [] => pure Γ
     | .sym "write", [a] => do bound Γ a; return Γ
     | .mix "\\+_", [a] => do discard <| flow g sigs Γ a; return Γ
+    -- `forall[C, A]`（`\+ (C, \+ A)`）。宣言のないときだけ組み込みとして扱い、新しい束縛は残さない
+    | .sym "forall", [c, a] =>
+      if (findSig sigs l as.length).isSome then call t
+      else do discard <| flow g sigs (← flow g sigs Γ c) a; return Γ
     | _, _ =>
       match l, as with
       | .mix "_==_", [_, _] | .mix "_\\==_", [_, _] | .mix "_!=_", [_, _] => do bound Γ t; return Γ

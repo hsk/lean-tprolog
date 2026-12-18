@@ -721,6 +721,11 @@ theorem flow_sound (g : Grammar) (sigs : List Sig) (hd : declOk g sigs = true) (
       · obtain ⟨_, _, h⟩ := bind_ok h
         cases h; exact hΓ
       · split at h
+        · exact call_ok g sigs θ _ _ _ _ _ h hp hΓ
+        · obtain ⟨_, _, h⟩ := bind_ok h
+          obtain ⟨_, _, h⟩ := bind_ok h
+          cases h; exact hΓ
+      · split at h
         · obtain ⟨_, _, h⟩ := bind_ok h
           cases h; exact hΓ
         · obtain ⟨_, _, h⟩ := bind_ok h

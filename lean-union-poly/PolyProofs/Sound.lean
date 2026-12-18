@@ -1171,6 +1171,11 @@ theorem flow_sound {sigs} (hd : declOk g sigs = true) (θ : Nat → Term) (b : T
       · obtain ⟨_, _, h⟩ := bind_ok h
         cases h; exact hΓ
       · split at h
+        · exact call_ok hd θ _ _ _ _ _ h hp hΓ
+        · obtain ⟨_, _, h⟩ := bind_ok h
+          obtain ⟨_, _, h⟩ := bind_ok h
+          cases h; exact hΓ
+      · split at h
         · obtain ⟨_, _, h⟩ := bind_ok h
           cases h; exact hΓ
         · obtain ⟨_, _, h⟩ := bind_ok h

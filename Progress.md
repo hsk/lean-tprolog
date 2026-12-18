@@ -63,7 +63,8 @@
 
 - **実装**: union 型、部分型、節の型検査、網羅性（`total`）、型の引数と多相。
   - lean-union にも、同じ形の選択肢が 2 つある型を形で受ける検査を移した（`join` で合わせる。健全性の証明も直した）。
-  - 残り: `findall`、`call`、`forall`、`maplist`、`assertz` の型検査。1 つの述語に型の宣言を 2 つ書くこと。
+  - `forall` の型検査を足した（新しい束縛は残さないので、証明は分岐を足すだけで済んだ）。
+  - 残り: `findall`、`call`、`maplist`、`assertz` の型検査（出力に型を付けるには、lean-prolog の `Derives` が `findall` などの意味を持つ必要がある）。1 つの述語に型の宣言を 2 つ書くこと。
 - **証明**: `call_sound`、`query_sound`、`answer_sound`、`subtype_sound`、`total_sound`。
   - 残り: 実行時にエラーが出ないこと。部分型の判定と型の推測の完全性。読み込み。
 - **論文**（[lean-union](lean-union/paper-draft.md)、[lean-union-poly](lean-union-poly/paper-draft.md)）: 2 本に分けた。参考文献に印を付けた。
