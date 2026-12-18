@@ -12,3 +12,4 @@ import Proofs.RuleRead
 import Proofs.TermRead
 import Proofs.ItemRead
 import Proofs.LexOrder
+import Proofs.FileRead

@@ -44,7 +44,7 @@
 - 未証明: `run` の燃料が足りること。
 - 完全性のために仕様を 2 か所直した。`same` は定義した名前と `int`、`ident` に使えない。子の列の最後の `many[q]` は `many[..]` という木として読まない。後者は型の検査器（`typedList`）にもあり、`seq[many[lit[x]]]` のような、検査器が断る出力を通していた。今は `checkList` と同じ扱い。
 - 次の候補:
-  - `File.items'` が仕様の項目を順に処理することの証明。横線の規則（`RuleItem`、`Proofs/RuleRead.lean`）、`#rule` と `#name`（`TermItem`、`Proofs/TermRead.lean`）、項目の区切り（`Items`、`file_items_iff`、`Proofs/LexOrder.lean`）は仕様を書いて証明した。そのとき式の仕様を、横線の上の離れた語を含む列に広げた
+  - 1 段目の構文解析は、ファイル全体まで仕様に対して証明した（`file_iff`、`Proofs/FileRead.lean`）。残りは `#op` などの指示の後ろの書き方の仕様と、印（`para`、`ruled`）を消しても読み方が変わらないこと
   - 2 段目（Prolog）。変換の条件と計算はここで扱う
 - ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列、変換のパターンの `many[p]`。
 

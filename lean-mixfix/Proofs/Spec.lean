@@ -6,8 +6,8 @@ import Mixfix
 「この語の並びは、この木と読める」を、規則の集まりとして書く。
 実装（`Mixfix/Parser.lean`）とは独立で、燃料も読む順序もない。
 
-範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）、`#rule` と `#name` の書き方（`TermItem`）、項目の区切り（`Items`）。
-証明は `Proofs/Sound.lean`、`Complete.lean`、`RuleRead.lean`、`TermRead.lean`、`ItemRead.lean`、`LexOrder.lean`。
+範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）、`#rule` と `#name` の書き方（`TermItem`）、ファイルを前から順に読むこと（`Process`）、項目の区切り（`Items`）。
+証明は `Proofs/Sound.lean`、`Complete.lean`、`RuleRead.lean`、`TermRead.lean`、`ItemRead.lean`、`LexOrder.lean`、`FileRead.lean`。
 -/
 namespace Mixfix.Spec
 
@@ -264,6 +264,29 @@ inductive TermItem (ops : Ops) : Words → Hedge Unit → Prop where
   | lead {item name rest t₀ t} : LeadName ops item name rest → BodyItem ops rest t₀ → Named name t₀ t →
       TermItem ops item t
   | nolead {item t} : (∀ n r, ¬ LeadName ops item n r) → BodyItem ops item t → TermItem ops item t
+
+/-! ## ファイル
+
+項目を前から順に読む。指示は演算子の表を変え、後ろの項目はその表で読む。
+指示の中身（`#op` などの後ろの書き方）は仕様にせず、実装の宣言の関数をそのまま使う。
+`use` は `#use` で別のファイルを読む関数。 -/
+
+/-- 指示 1 つで、表が `ops` から `ops'` になる。 -/
+def DirStep (use : Ops → Pos → String → Except Error Ops) (ops : Ops) (item : Words) (ops' : Ops) : Prop :=
+  ∃ t d args, item = t :: d :: args ∧ t.text = "#" ∧ d.glued = true ∧
+    let eof := ((t :: d :: args).getLast (List.cons_ne_nil _ _)).span.stop
+    ((d.text = "rule" ∧ File.ruleDeclaration ops t.span.start ⟨args, eof⟩ = .ok ops') ∨
+     (d.text = "name" ∧ File.nameDeclaration ops ⟨args, eof⟩ = .ok ops') ∨
+     (d.text = "use" ∧ ∃ n, args = [n] ∧ use ops t.span.start n.text = .ok ops') ∨
+     (d.text = "op" ∧ File.declaration ops t.span.start ⟨args, eof⟩ = .ok ops'))
+
+/-- 項目の列を順に読むと、表は `ops'` になり、指示でない項目は木の列 `ts` になる。 -/
+inductive Process (use : Ops → Pos → String → Except Error Ops) : Ops → List Words → Ops → List (Hedge Unit) → Prop where
+  | nil {ops} : Process use ops [] ops []
+  | dir {ops ops₁ ops' item items ts} : DirStep use ops item ops₁ → Process use ops₁ items ops' ts →
+      Process use ops (item :: items) ops' ts
+  | term {ops ops' t item items c ts} : item.head? = some t → t.text ≠ "#" → TermItem ops item c →
+      Process use ops items ops' ts → Process use ops (item :: items) ops' (c :: ts)
 
 /-! ## 項目の区切り
 
