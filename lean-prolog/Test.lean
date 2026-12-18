@@ -70,6 +70,8 @@ def cases : List (String × String × List (List String)) := [
   ("throw は選択点を捨てる", "p[1]\np[2]\n?- catch[(p[X], throw[X]), E, true]", [["X = G0, E = 1"]]),
   ("合わない catch は外へ", "?- catch[catch[throw[b], a, R = inner], E, R = outer[E]]", [["R = outer[b], E = b"]]),
   ("例外の値", "?- catch[(Y = f[Z], throw[err[Y]]), err[V], true]", [["Y = G0, Z = G1, V = f[G1]"]]),
+  ("規則の assertz", "?- assertz[clause[twice[X, Y], (Y is X * 2)]], twice[4, R]\n?- twice[5, R]", [["X = G0, Y = G1, R = 8"], ["R = 10"]]),
+  ("規則の asserta と本体の連言", "p[1]\n?- asserta[clause[q[X], (p[X], X > 0)]], q[Y]", [["X = G0, Y = 1"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/

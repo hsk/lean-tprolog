@@ -308,6 +308,12 @@ def asClause (t : Term) : Clause :=
   let vs := t.vars.eraseDups
   { name := "", head := t.sub (fun v => .var (vs.idxOf v)), body := [], nvars := vs.length }
 
+/-- `,` でつながったゴールの並び。`true` は空。 -/
+def conjList : Term → List Term
+  | .node _ (.mix "_,_") [a, b] => conjList a ++ conjList b
+  | .node _ (.sym "true") [] => []
+  | t => [t]
+
 /-- 組み込みの述語。節では定義できない。 -/
 def isBuiltin : Term → Bool
   | t@(.node _ (.sym n) as) =>
@@ -320,6 +326,16 @@ def isBuiltin : Term → Bool
 def isCallable : Term → Bool
   | .var _ => false
   | t => !isBuiltin t
+
+/-- `assertz` などに渡された項を節にする。事実はそのまま、規則は `clause[頭, 本体]`。 -/
+def clauseOf? : Term → Option Clause
+  | t@(.node _ (.sym "clause") [h, b]) =>
+    if isCallable h then
+      let vs := t.vars.eraseDups
+      let ren (u : Term) := u.sub (fun v => .var (vs.idxOf v))
+      some { name := "", head := ren h, body := (conjList b).map ren, nvars := vs.length }
+    else none
+  | t => if isCallable t then some (asClause t) else none
 
 /-- 1 歩進める。 -/
 def step (limit : Nat) (m : Machine) : Step :=
@@ -407,13 +423,13 @@ def step (limit : Nat) (m : Machine) : Step :=
       | .node _ (.sym "catch") [goal, c, r] =>
         .more { m.push (.catcher c r rest) with items := [.goal (h + 1) goal, .exitCatch h] ++ rest }
       | .node _ (.sym "assertz") [t] =>
-        if isCallable t then
-          .more { m with items := rest, db := m.db ++ [asClause t], updated := true }
-        else error "assertz できるのは事実だけです"
+        match clauseOf? t with
+        | some c => .more { m with items := rest, db := m.db ++ [c], updated := true }
+        | none => error "assertz できるのは、事実か clause[頭, 本体] だけです"
       | .node _ (.sym "asserta") [t] =>
-        if isCallable t then
-          .more { m with items := rest, db := asClause t :: m.db, updated := true }
-        else error "asserta できるのは事実だけです"
+        match clauseOf? t with
+        | some c => .more { m with items := rest, db := c :: m.db, updated := true }
+        | none => error "asserta できるのは、事実か clause[頭, 本体] だけです"
       | .node _ (.sym "retract") [t] =>
         let fits (c : Clause) : Bool :=
           c.body.isEmpty && sameHead c.head t &&
