@@ -1,6 +1,6 @@
 # 宣言した構文で書く木のスキーマと、型の付く木の変換
 
-状態: 草稿（2026-12-18）。新規性の主張は、関連研究を調べ直すまで保留する。
+状態: 草稿（2026-12-18）。関連研究は §9 で原典の書誌を確かめたが、本文まで読んだのは一部である（§9 の冒頭に記す）。
 
 ## 概要
 
@@ -15,9 +15,16 @@ lean-mixfix では、木は生垣（ラベルの下に子の列がある木）�
 本稿の内容は次の通り。
 
 1. 読んだ項目をそのまま使う木のスキーマ（§3）
-2. その検査器と、健全性の証明（§4）
+2. その検査器と、健全性と完全性（§4）
 3. 静的な出力の型を持つ木の変換器（§5）
-4. 型の保存の証明（§6）
+4. 型の保存（§6）
+5. 証明の構成と、証明で見つかった誤り（§7）
+
+新しい木の言語のクラスや、新しい検査の手法は提案しない。表現力と検査の強さは、§9 で挙げる木オートマトンや XDuce の系統より弱い。主張できるのは次の 3 点である。
+
+- 利用者が宣言した mixfix 表記で、スキーマ、変換、データを 1 つの構文解析器で読む構成
+- 小さな仕様（帰納的な関係）を検査器と別に書き、検査器がそれと同値であること（健全性と完全性）、変換の型の検査が出力の型を保証することを、Lean で証明したこと
+- 完全性の証明を書く過程で、仕様の穴 2 つと、型の検査器の誤り 1 つが見つかったという事例
 
 ## 2. 土台
 
@@ -155,7 +162,81 @@ T ⊢ t ⇒ σ(o)
 
 §3.2 の仕様を直したとき、型の検査器にも同じ穴があったことがわかった。型紙の子の列は、最後の `many[q]` も `many[..]` という 1 本の木として調べていた。そのため `seq[many[lit[x]]]` のような、`ir ::= seq[many[ir]]` の検査器が拒否する出力を通していた。逆に `seq[lit[x], lit[x]]` は拒否していた。古い仕様ではこれも `N ∋ u` を満たしたので、型の保存の定理は成り立っていた。今は、型の検査器も検査器と同じく、最後の `many[q]` に残りの型紙をそれぞれ当てる。
 
-## 7. 実装と確認
+## 7. 証明の構成
+
+証明は Lean 4 で書き、`SchemaProofs/` に置いた（健全性 84 行、完全性 220 行、型の保存 314 行）。どの定理も、仕様（`Matches`、`Run` などの帰納的な関係）と実装（`check`、`run`、`typed` などの燃料付きの関数）を結ぶ形をしている。仕様は検査器より短く、検査器の作り方（選択肢を試す順、展開中の名前の記録、燃料）を含まない。
+
+### 7.1 健全性（`SchemaProofs/Sound.lean`）
+
+`check` と `checkList` は互いに呼び合うので、2 つの性質を組にして燃料について帰納法を使う（`sound_both`）。
+
+```text
+∀ fuel, (∀ seen p t, check g fuel seen p t = true → p ∋ t)
+      ∧ (∀ ps ts, checkList g fuel ps ts = true → ps ∋* ts)
+```
+
+`check` の分岐を `split` で場合分けすると、それぞれが §3.2 の規則 1 つに当たる。`seen`（展開中の名前）は結論に現れないので、健全性には効かない。`same` の但し書きは、分岐に入った条件（名前を定義していない、`int` でも `ident` でもない、など）からそのまま得る。
+
+### 7.2 完全性（`SchemaProofs/Complete.lean`）
+
+完全性では `seen` と燃料が効く。示す順に補題を並べる。
+
+**展開の列（`Chain`）.** 木 `t` を固定して、形 `p` から名前を `path` の順に展開すると、名前でない形に着き、それが `t` に当てはまる、という関係を定める。
+
+```text
+p は定義した名前ではない     p ∋ t               G(n) ∋ a     Chain t a path
+--------------------------------- base       ------------------------------ step
+Chain t p []                                 Chain t n (n :: path)
+```
+
+- `chain_of`: `p ∋ t` なら、ある `path` で `Chain t p path`。導出の先頭の `defined` を数珠つなぎにたどるだけである。
+- `Chain.suffix`: 列の途中の名前 `n` からも、残りの列で着ける。
+- `Chain.nodup`: 同じ名前が 2 度出ない列がある。`step` の帰納法で、`n` が残りの列にすでにあれば、`suffix` でその位置からの列に取り替える。
+- `Chain.length_le`: 同じ名前が 2 度出ない列の長さは、定義の数以下である。列の名前はどれも定義の左辺にあるので、重複のない部分集合の大きさの比較になる。
+
+**列をたどる（`chain_check`）.** 同じ名前が 2 度出ない列 `path` があり、`path` の名前が `seen` に入っていなければ、燃料 `X + |path|` で `check` は `true` を返す。ここで `X` は、着いた先の名前でない形を調べるのに要る燃料である。`step` では `n` を `seen` に足すが、列に重複がないので、残りの列は新しい `seen` とも交わらない。検査器が循環を止めるために捨てる探索の枝は、この列には含まれない。
+
+**子の列（`checkList_of`）.** 子のそれぞれが燃料 `B` で通るなら、子の列は `B + 子の数 + 1` で通る。最後の `many[q]` の場合も含む。`cons` の但し書き（最後の形は `many[q]` でない）は、`checkList` が `many` の分岐に入らないことを示すのに使う。
+
+**深さについての帰納法（`complete_depth`）.** 木の幅の上限 `W` を固定し、深さ `d` についての帰納法で示す。
+
+```text
+depth t ≤ d,  width t ≤ W,  p ∋ t,  d·(|G| + W + 2) + |G| + 1 ≤ F   ならば   check g F [] p t = true
+```
+
+名前でない形（`int`、`ident`、`same`）の場合は、`same` で子に進み、子の深さは `d - 1` 以下なので帰納法の仮定が使える。子の数は `W` 以下なので、`checkList_of` の燃料が収まる。一般の `p` は、`chain_of`、`Chain.nodup`、`chain_check` で名前でない形に帰着する。列の長さは `|G|` 以下なので、燃料の `|G|` の項で賄える。
+
+**仕上げ（`accepts_complete`）.** `accepts` の燃料 `(depth t + 1)·(2|G| + width t + 2)` は、上の下限以上である。掛け算を含む不等式は、`Nat.mul_le_mul_left` で 1 つ示してから `omega` に渡す。
+
+### 7.3 型の保存（`SchemaProofs/Preserve.lean`）
+
+- `EnvOk g env Γ`: 照合で得た値の環境 `env` と、型の環境 `Γ` が、同じ順に対応し、値がそれぞれの型に当てはまる。
+- `sub_sound`: `sub g M fuel p = true`（型 `M` の値を形 `p` の場所に置ける）で、`u` が `M` に当てはまるなら、`u` は `p` に当てはまる。名前の展開をたどる。
+- `typed_both`: 型紙の検査が通れば、`EnvOk` を満たす環境で置き換えた結果は、形に当てはまる。`typed` と `typedList` の組について、燃料の帰納法を使う。
+- `preserve`: `Run`、`MatchPat`、`MatchList` の帰納法の原理 `Run.rec` に 3 つの性質を渡す。照合については「`ctxOf` が返す型の環境に対して `EnvOk`」が性質である。
+- `run_both`: `run` が値を返せば、`Run` が成り立つ（実行の健全性）。`transform_preserves` は `preserve` と `run_both` から従う。
+
+### 7.4 証明で見つかった誤り
+
+健全性と型の保存は、初めの仕様で証明できていた。完全性を証明しようとして、初めの仕様では成り立たないことがわかった（§4）。仕様を直すと、型の保存の証明が通らなくなり、型の検査器の誤りがわかった（§6）。
+
+見つかった順に並べる。
+
+1. `same` が定義した名前に使えた。仕様で `m ∋ m` が成り立ち、検査器は `false` を返す。
+2. 子の列の最後の `many[q]` が、`many[..]` という 1 本の木にも当てはまった。仕様で `block[1, many[x]]` が `block[m, many[s]]` に当てはまり、検査器は `false` を返す。
+3. 型の検査器も、最後の `many[q]` を 1 本の木として調べていた。`ir ::= seq[many[ir]]` に対して、出力 `seq[many[lit[x]]]` を通し、`seq[lit[x], lit[x]]` を拒否していた。前者の出力は検査器が拒否する。
+
+1 と 2 は、仕様が実装より広すぎる誤りで、健全性だけを証明していると見逃す。3 は、広すぎる仕様に対しては型の保存が成り立ってしまうので、型の保存の定理があっても見逃していた。つまり、健全性の定理は、仕様が意図どおりであることまでは保証しない。仕様の誤りを見つけるには、完全性が役に立った。
+
+3 つとも、テスト（`lake test`）に、直す前のコードが失敗する例として加えた。
+
+### 7.5 信じる必要があるもの
+
+- Lean の核と、標準の公理 `propext`、`Classical.choice`、`Quot.sound`（`#print axioms` で確かめた）
+- 仕様 `Matches`、`Run` が意図どおりであること。§7.4 のとおり、ここが一番弱い
+- `ofItems` と `transOfItems`（読んだ木から文法と変換を作る部分）と、土台の構文解析。どちらも証明の範囲外である。土台の式の構文解析については、lean-mixfix 側で別に健全性と完全性を証明した
+
+## 8. 実装と確認
 
 Lean 4（v4.36.0）で書いた。
 
@@ -167,20 +248,108 @@ Lean 4（v4.36.0）で書いた。
 | `SchemaProofs/Complete.lean` | 完全性 |
 | `SchemaProofs/Preserve.lean` | 型の保存 |
 
-3 つの証明に `sorry` はなく、使う公理は Lean の標準の 3 つ（`propext`、`Classical.choice`、`Quot.sound`）だけである。テストは、当てはまりの判定 15 件と変換 13 件で、失敗はない。性能は測っていない。土台の式の構文解析の正しさは、本稿の定理の範囲外で、まだ証明していない。
+3 つの証明に `sorry` はない。テストは、当てはまりの判定 15 件と変換 13 件で、失敗はない。
 
-## 8. 関連研究（要確認）
+**性能.** 検査器は後戻りで選択肢を試し、結果を覚えないので、最悪の場合は木の深さについて指数時間になる。`a ::= f[a, c] | f[a, d] | x` に対して、2 つ目の子がいつも `d` の木 `f[f[…f[x, d]…, d], d]` を調べると、1 つ目の選択肢は最初の子を調べ切ってから 2 つ目の子で失敗する。2 つ目の選択肢は、最初の子を初めから調べ直す。手元で `lake env lean --run`（インタプリタ）で測ると、深さ 10、14、18、20、22 でそれぞれ 6、72、1182、4780、19346 ミリ秒で、深さが 1 増えるごとにほぼ 2 倍になった。（名前、部分木）の組の結果を覚えれば、文法を固定したとき木の大きさについて多項式時間になる。§9.1 の決定性のボトムアップ木オートマトンに直せば線形時間になるが、決定化で文法の大きさについて状態が指数的に増えうる。今は、証明を小さく保つために素朴な形のままにしている。
 
-以下は記憶に基づく挙げ方で、原典とは突き合わせていない。
+## 9. 関連研究
 
-- 木の集合を定める文法と型: 生垣オートマトン、XDuce、CDuce、DTD、RELAX NG
-- 型の付く木の変換: 木トランスデューサー、XDuce と CDuce のパターン照合、XSLT の型検査
-- 抽象構文: McCarthy は、文字列の文法と、表記に依らない抽象構文を区別した
+書誌（著者、題、発表先、年）は原典か出版社の記録で確かめた。本文の主張は、抄録、出版社や著者のページ、手元の知識による部分がある。特に、McCarthy の主張は 1964 年のメモでの本人の要約 [19] による。
 
-XDuce と CDuce は、型の包含を判定する。本稿の型の検査は定義の名前をたどるだけなので、これらより弱い。代わりに、検査器と証明は小さい。
+### 9.1 木の集合と、その検査
 
-## 9. 今後
+木の集合を定める文法は、正則木文法と木オートマトンの理論にまとまっている [1]。子の数が決まっていない木（生垣）については、子の列の上の正規表現を遷移に使う生垣オートマトンがある [2]。Murata らは、正則木文法の制限として局所木文法（DTD に当たる）と単一型木文法（W3C XML Schema に当たる）を定め、RELAX NG は制限のない正則木文法に当たると整理した [3]。JSON については、JSON Schema の構文と意味の形式的な定義がある [4]。
+
+本稿の文法は、この枠組みでは次のように位置づく。
+
+- 選択肢に名前だけを書けるので、正則木文法の連鎖規則（非終端記号から非終端記号への規則）がある。§4 の循環の扱いは、この連鎖規則のためにある。
+- 同じ見出しを持つ選択肢が、別の名前の下にあってよい。局所や単一型の制限はない。
+- 子の列の形は、決まった長さの並びか、最後に `many[q]` が付いた並びに限る。一般の正規表現（`(a b)*` など）は書けない。したがって、正則木文法の一部しか書けない。どの部分かは特徴づけていない。
+
+検査の手法は、これらの研究より素朴である。[1][2][3] は、決定性のボトムアップ木オートマトンなどによる効率のよい検査を扱う。本稿の検査器は後戻りで、最悪の場合は指数時間である（§8）。
+
+### 9.2 型としての木の集合
+
+XDuce は、正則木言語を正規表現型として型に使い、型の包含を部分型とする言語である [5][6][7]。パターン照合も正規表現で書く。CDuce は XDuce を汎用の関数型言語に広げ [8]、関数、和、交わり、否定の型を集合として解釈する意味論的部分型を与えた [9]。木オートマトンによる XML 処理の理論は Hosoya の教科書 [10] にまとまっている。
+
+本稿の型の検査（§5.3）は、型 `M` の値を、定義の選択肢を名前だけたどって `M` が出てくる場所にだけ置く。集合の包含は判定しないので、XDuce や CDuce より弱く、正しい変換を拒否することがある。代わりに、検査器も証明も小さい。
+
+### 9.3 木の変換の型の検査
+
+木の変換の型の検査は、「どの入力に対しても、出力が出力の型に入る」ことを判定する問題として研究されてきた。Milo、Suciu、Vianu は、XML の変換を k-pebble トランスデューサーでモデル化し、型を正則木言語として、この問題が決定可能であることを示した [11]。出力の型から入力の集合を逆に求める（逆型推論）方針による。Martens と Neven は、トップダウンで兄弟の順を区別しない（uniform な）トランスデューサーに制限して、計算量が PTIME から EXPTIME までになることを示した [12]。Maneth らは、マクロ木トランスデューサーの合成で XML の変換を表し、逆型推論で正確な型の検査を行った [13]。
+
+本稿の変換は、規則のパターンで子を照合し、変換した子を型紙に組み込むだけである。条件と計算はない。この変換が、上のトランスデューサーのどのクラスにちょうど当たるかは確かめていない。パターンは深さ 1 より深く見ることができ、先に書いた規則を選ぶ。
+
+型の検査は、[11][12][13] とは違い、正確ではない。出力の側から前向きに、安全側の近似で調べる。その代わり、「検査を通れば、どの入力に対しても、出力は出力の型に入る」ことを、検査器の実装そのものについて証明した（§6）。
+
+### 9.4 言語処理系の抽象構文の記述
+
+McCarthy は、文字列の文法とは別に、式の種類を判定する述語と部分を取り出す関数で抽象構文を定め、具体的な表記はその実現として後で与えることを提案した [18][19]。本稿は逆の向きで、表記を先に宣言し、その表記で書いた木の集合として抽象構文を定める。
+
+抽象構文を宣言して処理系の部品を生成する仕組みは多い。
+
+- **ASDL** は、中間表現の木の型を簡潔に書き、C、C++、Java、ML のデータ型と変換関数を生成する [14]。Python の参照実装が抽象構文木の定義に使っている。
+- **SDF3 と Stratego** では、構文の定義から木の構成子の宣言（シグネチャ）を生成する。Stratego のコンパイラが確かめるのは、構成子の引数の数だけである [15]。
+- **Nanopass** は、中間言語を文法として宣言し、それぞれのパスの入力と出力の言語を明示する。パスの出力が出力の言語の文法に合うことを確かめられる [16][17]（確かめるのが静的か実行時かは、原典で確かめていない）。本稿の「変換 `e : ir`」は、この考え方に近い。違いは、出力の型の検査に証明があることと、変換が子の組み替えに限られることである。
+- **Trees that Grow** は、Haskell の型の仕組みで、抽象構文の型を後から広げる手法である [20]。木の型は宿主言語の型で、本稿のようにデータとして読むスキーマではない。
+
+### 9.5 論文の表記に近い定義
+
+型理論の論文の書き方に近い入力を受ける道具として、PLT Redex と Ott がある。
+
+- **PLT Redex** では、`define-language` で BNF に近い文法を書き、`redex-match` で項がパターンに合うかを調べる [21]。文法の非終端記号はパターンの中で木の集合として働く。この点は本稿のスキーマに近い。検査は実行時で、検査器の正しさの証明はない。
+- **Ott** は、論文に近い表記で書いた文法と推論規則を検査し、Coq、HOL、Isabelle/HOL の定義と LaTeX を生成する [22]。束縛の指定も扱う。定理の証明は、生成した定義の上で証明支援系で行う。
+
+本稿は、Ott のように証明支援系の定義を生成するのではなく、検査器そのものを Lean で書き、仕様との同値を証明した。表記は固定の記法ではなく、利用者が `#op` で宣言した mixfix 演算子である。束縛は扱わない。
+
+### 9.6 検証した検査器
+
+木オートマトンの操作（所属判定、共通部分、和、空かどうか）を Isabelle/HOL で検証し、実行できるコードを取り出したライブラリがある [23]。構文解析では、Coq で書いて正しさを証明した検査器（バリデーター）で、生成した LR(1) オートマトンが文法に合うことを確かめる方法がある [24]。本稿の証明は、これらよりずっと小さい対象に対するものである。RELAX NG や JSON Schema の検査器を証明支援系で検証した研究は、今回探した範囲では見つけられなかった。
+
+### 9.7 まとめ
+
+| | 木の集合 | 表記 | 変換の型の検査 | 機械検証 |
+| --- | --- | --- | --- | --- |
+| 木オートマトン、RELAX NG [1][2][3] | 正則木言語 | 固定 | — | 一部 [23] |
+| XDuce、CDuce [5][8] | 正則木言語（型） | 固定 | 包含の判定（正確） | なし（調べた範囲） |
+| トランスデューサーの型検査 [11][12][13] | 正則木言語 | — | 逆型推論（正確） | なし（調べた範囲） |
+| ASDL、Stratego [14][15] | 構成子の型 | 固定 | なし、または引数の数 | なし |
+| Nanopass [16][17] | 中間言語の文法 | 固定（S 式） | 出力の文法の検査 | なし |
+| PLT Redex [21] | 文法とパターン | BNF に近い固定の記法 | なし | なし |
+| Ott [22] | 文法と規則 | 論文に近い固定の記法 | — | 生成した定義の上で |
+| 本稿 | 正則木言語の一部 | 宣言した mixfix | 名前の展開による近似 | 健全性、完全性、型の保存 |
+
+## 10. 今後
 
 1. 変換の燃料が足りることを示すか、構造的な再帰に書き直す
-2. 網羅性の検査と、パターンの `many[p]`
-3. 条件と計算は、次の段の規則の実行（Prolog）で扱う
+2. 結果を覚える検査器か、決定性の木オートマトンへの変換で、最悪の場合の指数時間をなくす。今の仕様に対する同値の証明はそのまま目標になる
+3. 子の列に一般の正規表現を許すか、今の形で書ける木の集合を特徴づける
+4. 網羅性の検査と、パターンの `many[p]`
+5. 条件と計算は、次の段の規則の実行（Prolog）で扱う
+
+## 参考文献
+
+1. H. Comon, M. Dauchet, R. Gilleron, F. Jacquemard, D. Lugiez, C. Löding, S. Tison, M. Tommasi. *Tree Automata Techniques and Applications*. オンラインの本, 2007/2008. http://tata.gforge.inria.fr
+2. A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
+3. M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.
+4. F. Pezoa, J. L. Reutter, F. Suárez, M. Ugarte, D. Vrgoč. Foundations of JSON Schema. *WWW 2016*, 263–273. doi:10.1145/2872427.2883029
+5. H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195
+6. H. Hosoya, J. Vouillon, B. C. Pierce. Regular Expression Types for XML. *ICFP 2000*.（TOPLAS 27(1), 2005 に拡張版）
+7. H. Hosoya, B. C. Pierce. Regular Expression Pattern Matching for XML. *POPL 2001*.（JFP 13(6), 2003 に拡張版）
+8. V. Benzaken, G. Castagna, A. Frisch. CDuce: An XML-Centric General-Purpose Language. *ICFP 2003*, 51–63. doi:10.1145/944705.944711
+9. A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008. doi:10.1145/1391289.1391293
+10. H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.
+11. T. Milo, D. Suciu, V. Vianu. Typechecking for XML Transformers. *PODS 2000*.（JCSS 66(1), 2003 に雑誌版）
+12. W. Martens, F. Neven. Typechecking Top-Down Uniform Unranked Tree Transducers. *ICDT 2003*.（雑誌版は W. Martens, F. Neven, M. Gyssens, *Information and Computation* 206(7):806–827, 2008）
+13. S. Maneth, A. Berlea, T. Perst, H. Seidl. XML Type Checking with Macro Tree Transducers. *PODS 2005*, 283–294.
+14. D. C. Wang, A. W. Appel, J. L. Korn, C. S. Serra. The Zephyr Abstract Syntax Description Language. *USENIX DSL 1997*.
+15. Spoofax の文書: Stratego のシグネチャと SDF3 からの生成. https://spoofax.readthedocs.io/
+16. D. Sarkar, O. Waddell, R. K. Dybvig. Educational Pearl: A Nanopass Framework for Compiler Education. *JFP* 15(5), 2005.
+17. A. W. Keep, R. K. Dybvig. A Nanopass Framework for Commercial Compiler Development. *ICFP 2013*. doi:10.1145/2500365.2500618
+18. J. McCarthy. Towards a Mathematical Science of Computation. *Information Processing 1962 (IFIP Congress 62)*, 21–28.
+19. J. McCarthy. A Formal Description of a Subset of ALGOL. 1964（[18] の抽象構文の方針を本人が要約している）.
+20. S. Najd, S. Peyton Jones. Trees that Grow. *J. Universal Computer Science* 23(1):42–62, 2017.
+21. M. Felleisen, R. B. Findler, M. Flatt. *Semantics Engineering with PLT Redex*. MIT Press, 2009. および Redex の文書 https://docs.racket-lang.org/redex/
+22. P. Sewell, F. Zappa Nardelli, S. Owens, G. Peskine, T. Ridge, S. Sarkar, R. Strniša. Ott: Effective Tool Support for the Working Semanticist. *JFP* 20(1):71–122, 2010.（ICFP 2007 の拡張版）
+23. P. Lammich. Tree Automata. *Archive of Formal Proofs*, 2009. https://www.isa-afp.org/entries/Tree-Automata.html
+24. J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
