@@ -12,7 +12,7 @@ open Term
 def isExtra : Term → Bool
   | .node _ (.sym n) as =>
     (n, as.length) ∈ [("var", 1), ("nonvar", 1), ("findall", 3), ("write", 1), ("nl", 0),
-      ("atomChars", 2), ("atomLength", 2)] || n == "call" && !as.isEmpty
+      ("atomChars", 2), ("atomLength", 2), ("throw", 1), ("catch", 3)] || n == "call" && !as.isEmpty
   | .node _ (.mix n) [_, _] => n == "_\\==_"
   | _ => false
 
@@ -414,6 +414,7 @@ def Sat (P : Program) (θ : Nat → Term) : Item → Prop
   | .cutTo _ => True
   | .fail => False
   | .collect _ => False
+  | .exitCatch _ => True
 
 /-- `items` がすべて成り立つ置き換えでは、`q` が導ける。 -/
 def Cont (P : Program) (items : List Item) (q : Term) : Prop :=
@@ -424,6 +425,7 @@ def AltOk (P : Program) (q : Term) : Alt → Prop
   | .clauses g cs rest => (∀ c ∈ cs, c ∈ P) ∧
       ∀ θ, Derives P (g.sub θ) → (∀ i ∈ rest, Sat P θ i) → Derives P (q.sub θ)
   | .collected _ _ rest => Cont P rest q
+  | .catcher _ _ rest => Cont P rest q
 
 def EventOk (P : Program) : Event → Prop
   | .answer q _ false => Derives P q
@@ -446,6 +448,7 @@ theorem sat_apply (P : Program) (σ : Subst) (θ : Nat → Term) (i : Item) :
   | cutTo => rfl
   | fail => rfl
   | collect => rfl
+  | exitCatch => rfl
 
 /-- 単一化して置き換えた状態の正しさ。 -/
 theorem cont_unify (P : Program) (fuel : Nat) (s t q : Term) (σ : Subst) (rest : List Item)
@@ -534,6 +537,8 @@ theorem backtrack_ok (P : Program) (m : Machine) (hdb : m.updated = false → �
       refine tryClauses_inv P _ g rest cs hdb (fun h => ?_) (fun h => ?_) hrest hev
       · have := hcp h; rw [ha] at this; exact this.1
       · have := hcp h; rw [ha] at this; exact this.2
+    · refine ⟨hdb, fun h θ hs' => ?_, hrest, hev⟩
+      exact absurd (hs' .fail (by simp)) (by simp [Sat])
     · rename_i barrier l rest ha
       refine ⟨hdb, fun h θ hs' => ?_, hrest, hev⟩
       have := hcp h; rw [ha] at this
@@ -574,6 +579,44 @@ theorem unifyThen_ok {P m} (inv : Inv P m) (s t : Term) (rest : List Item)
   · exact backtrack_ok P m inv.db inv.stack inv.events inv.items
   · exact inv
 
+
+/-- 例外の巻き戻しでも、正しさは保たれる。 -/
+theorem unwind_ok (P : Program) (ball : Term) (active : List Nat) :
+    ∀ (stk : List Choice) (m : Machine),
+      (m.updated = false → ∀ c ∈ m.db, c ∈ P) →
+      (m.updated = false → Cont P m.items m.query) → (∀ e ∈ m.events, EventOk P e) →
+      (m.updated = false → ∀ cp ∈ stk, AltOk P cp.query cp.alt) →
+      StepOk P (m.unwind ball active stk) := by
+  intro stk
+  induction stk with
+  | nil =>
+    intro m hdb hit hev _
+    exact ⟨hdb, hit, fun _ cp hcp => by simp at hcp, hev⟩
+  | cons cp stack ih =>
+    intro m hdb hit hev hst
+    have hcp : m.updated = false → AltOk P cp.query cp.alt :=
+      fun h => hst h cp (List.mem_cons_self ..)
+    have hrest : m.updated = false → ∀ c ∈ stack, AltOk P c.query c.alt :=
+      fun h c hc => hst h c (List.mem_cons_of_mem _ hc)
+    unfold Machine.unwind
+    simp only
+    split
+    · rename_i c r rest ha
+      split
+      · rename_i σ hσ
+        refine ⟨hdb, fun h => ?_, fun u c hc => hrest u c hc, hev⟩
+        have hk := hcp h
+        rw [ha] at hk
+        have hu : unifyList 100000 [(c, ball)] = .ok σ := by
+          unfold unify at *
+          split at hσ <;> first | exact hσ | cases hσ
+        have := cont_unify P 100000 c ball cp.query σ rest hu
+          (fun θ _ hs => hk θ hs)
+        intro θ hs
+        exact this θ fun i hi => hs i (List.mem_cons_of_mem _ hi)
+      · exact ih _ hdb hit hev hrest
+    · exact ih _ hdb hit hev hrest
+
 theorem step_ok (P : Program) (limit : Nat) (m : Machine) (inv : Inv P m) :
     StepOk P (step limit m) := by
   unfold step
@@ -594,6 +637,13 @@ theorem step_ok (P : Program) (limit : Nat) (m : Machine) (inv : Inv P m) :
     · exact ⟨inv.db, inv.items, inv.stack, ev⟩
     · exact backtrack_ok P _ inv.db inv.stack ev inv.items
   · exact backtrack_ok P m inv.db inv.stack inv.events inv.items
+  · rename_i h rest hi
+    refine keep inv rest fun u θ hs => inv.items u θ ?_
+    rw [hi]
+    intro i hm
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact True.intro
+    · exact hs i hm
   · rename_i h rest hi
     refine cutTo_inv inv h rest fun u θ hs => inv.items u θ ?_
     rw [hi]
@@ -771,6 +821,12 @@ theorem step_ok (P : Program) (limit : Nat) (m : Machine) (inv : Inv P m) :
         · refine keep inv _ fun u θ hs => old u θ (.extra ?_) fun i hm => hs i (by simp [hm])
           simp [Term.sub, isExtra]
         · exact inv
+      · split
+        · exact inv
+        · exact unwind_ok P _ _ _ m inv.db inv.items inv.events inv.stack
+      · refine push_inv inv _ _ (fun u θ hs => ?_) fun u θ hs => ?_
+        · exact old u θ (.extra (by simp [Term.sub, isExtra])) hs
+        · exact old u θ (.extra (by simp [Term.sub, isExtra])) fun i hm => hs i (by simp [hm])
       · split
         · exact inv_updated P _ rfl inv.events
         · exact inv

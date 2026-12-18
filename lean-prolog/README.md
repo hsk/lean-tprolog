@@ -34,6 +34,7 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 - 組み込み: `,` `|` `true` `fail` `!` `\+` `=` `!=` `==` `\==` `is` `<` `>` `<=` `>=` `=:=` `=\=`
   `integer` `atom` `var` `nonvar` `findall` `write` `nl` `atomChars` `atomLength`
   `call[F, A, …]` `assertz` `asserta` `retract`（`assertz` と `asserta` は事実だけ）
+  `throw[E]` `catch[G, C, R]`（`G` の実行中に `throw` された `E` が `C` に合えば、選択点を捨てて `R` を実行する。合わなければ外側へ。受ける `catch` がなければ「捕まえられない例外」のエラー）
 - 組み込みと同じ名前の節は定義できない
 - 最初から使える述語: `append` `member` `reverse` `length` `between` `select`
   `forall` `once` `repeat` `maplist`。同じ名前を定義すれば置き換わる

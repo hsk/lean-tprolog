@@ -64,6 +64,12 @@ def cases : List (String × String × List (List String)) := [
   ("深い再帰", "n[0] :- !\nn[K] :- J is K - 1, n[J]\n?- n[50000]", [["はい"]]),
   ("atomChars", "?- atomChars[こんにちは, L], atomLength[こんにちは, N]", [["L = [こ, ん, に, ち, は], N = 5"]]),
   ("det の述語", "len :: in, out\ndet len[_, _]\nlen[[], 0]\nlen[[_ | T], N] :- len[T, M], N is M + 1\nsgn :: in, out\ndet sgn[_, _]\nsgn[X, pos] :- X > 0, !\nsgn[_, nonpos]\n?- len[[a, b], N]\n?- sgn[3, S]\n?- sgn[-1, S]", [["N = 2"], ["S = pos"], ["S = nonpos"]]),
+  ("catch と throw", "?- catch[throw[oops], E, R = got[E]]", [["E = oops, R = got[oops]"]]),
+  ("throw しなければ回復しない", "?- catch[X = 1, _, fail]", [["X = 1"]]),
+  ("catch の中の後戻り", "?- catch[member[X, [1, 2]], _, true]", [["X = 1", "X = 2"]]),
+  ("throw は選択点を捨てる", "p[1]\np[2]\n?- catch[(p[X], throw[X]), E, true]", [["X = G0, E = 1"]]),
+  ("合わない catch は外へ", "?- catch[catch[throw[b], a, R = inner], E, R = outer[E]]", [["R = outer[b], E = b"]]),
+  ("例外の値", "?- catch[(Y = f[Z], throw[err[Y]]), err[V], true]", [["Y = G0, Z = G1, V = f[G1]"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/
@@ -71,6 +77,8 @@ def errors : List (String × String × String) := [
   ("未定義", "?- nope[a]", "定義のない述語"),
   ("計算できない", "?- X is Y + 1", "計算できません"),
   ("打ち切り", "loop :- loop\n?- loop", "打ち切り"),
+  ("捕まえられない例外", "?- throw[oops]", "捕まえられない例外: oops"),
+  ("出た後の catch は受けない", "?- catch[true, _, true], throw[a]", "捕まえられない例外: a"),
   ("組み込みは定義できない", "call[F, A, B]\n?- a == a", "組み込みの述語は定義できません"),
   ("モード: 出力が決まらない", "p :: in, out\np[X, Y]", "出力の値が決まりません"),
   ("det: 入力が重なる", "p :: in, out\ndet p[_, _]\np[a, 1]\np[X, 2]", "同じ入力に合いえます"),

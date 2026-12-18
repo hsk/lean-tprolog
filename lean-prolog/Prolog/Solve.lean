@@ -157,6 +157,8 @@ inductive Item where
   | fail
   /-- `findall` の答えを 1 つ集めて、失敗する。 -/
   | collect (t : Term)
+  /-- `catch` の中を出た印。`h` は `catch` の選択点の位置。残りの仕事にこの印がある間だけ、その `catch` は例外を受ける。 -/
+  | exitCatch (h : Nat)
 
 def Item.map (f : Term → Term) : Item → Item
   | .goal b t => .goal b (f t)
@@ -170,6 +172,8 @@ inductive Alt where
   | clauses (g : Term) (cs : List Clause) (rest : List Item)
   /-- `findall` の中を調べ終えた。集めた答えを `l` にする。 -/
   | collected (barrier : Nat) (l : Term) (rest : List Item)
+  /-- `catch[G, C, R]` の印。戻ってきたら、何もせずさらに戻る。例外が来たら `C` に合うか調べ、合えば `R` を実行する。 -/
+  | catcher (c r : Term) (rest : List Item)
 
 structure Choice where
   alt : Alt
@@ -220,6 +224,7 @@ def backtrack (m : Machine) : Step :=
     match cp.alt with
     | .resume items => .more { m with items }
     | .clauses g cs rest => .more (backtrack.tryClauses m g rest cs)
+    | .catcher .. => .more { m with items := [.fail] }
     | .collected barrier l rest =>
       let found := (m.bags.head?.getD []).reverse
       .more { m with
@@ -246,6 +251,32 @@ where
             height := if more then m.height + 1 else m.height }
         | _ => tryClauses m g rest cs
       else tryClauses m g rest cs
+
+/-- 項の短い表示（エラーの文用）。 -/
+partial def brief : Term → String
+  | .var n => s!"_{n}"
+  | .node _ (.sym s) [] => s
+  | .node _ (.sym s) as => s!"{s}[{", ".intercalate (as.map brief)}]"
+  | .node _ _ _ => "…"
+
+/-- 例外 `ball` を、いちばん近くで合う `catch` まで巻き戻して渡す。途中の選択点は捨てる。 -/
+def unwind (ball : Term) (active : List Nat) (m : Machine) : List Choice → Step
+  | [] => .done { m with stack := [], height := 0 } (some s!"捕まえられない例外: {brief ball}")
+  | cp :: stack =>
+    let m1 := { m with stack, height := m.height - 1,
+                       bags := match cp.alt with | .collected .. => m.bags.tail | _ => m.bags }
+    match cp.alt with
+    | .catcher c r rest =>
+      match (if active.contains m1.height then unify c ball else .fail) with
+      | .ok σ =>
+        let next := ball.vars.foldl (fun k v => max k (v + 1)) cp.next
+        .more { m1 with
+          items := (Item.goal m1.height r :: rest).map (Item.map σ.apply)
+          query := σ.apply cp.query
+          vals := cp.vals.map σ.apply
+          next }
+      | _ => unwind ball active m1 stack
+    | _ => unwind ball active m1 stack
 
 /-- 選択点を積む。 -/
 def push (m : Machine) (alt : Alt) : Machine :=
@@ -281,7 +312,8 @@ def asClause (t : Term) : Clause :=
 def isBuiltin : Term → Bool
   | t@(.node _ (.sym n) as) =>
     (n == "call" && !as.isEmpty) ||
-    (["assertz", "asserta", "retract"].contains n && as.length == 1) ||
+    (["assertz", "asserta", "retract", "throw"].contains n && as.length == 1) ||
+    (n == "catch" && as.length == 3) ||
     (match classify t with | .call => false | _ => true)
   | t => match classify t with | .call => false | _ => true
 
@@ -298,6 +330,7 @@ def step (limit : Nat) (m : Machine) : Step :=
       found := m.found + 1 }
     if m.found ≥ limit then .done m none else m.backtrack
   | .fail :: _ => m.backtrack
+  | .exitCatch _ :: rest => .more { m with items := rest }
   | .cutTo h :: rest => .more { m.cutTo h with items := rest }
   | .collect t :: _ =>
     let bags := match m.bags with
@@ -365,6 +398,14 @@ def step (limit : Nat) (m : Machine) : Step :=
         match addArgs f more with
         | some f => .more { m with items := .goal h f :: rest }
         | none => error "call で引数を足せるのは、名前の項だけです"
+      | .node _ (.sym "throw") [e] =>
+        match e with
+        | .var _ => error "throw の引数が決まっていません"
+        | _ =>
+          let active := rest.filterMap fun | .exitCatch k => some k | _ => none
+          m.unwind e active m.stack
+      | .node _ (.sym "catch") [goal, c, r] =>
+        .more { m.push (.catcher c r rest) with items := [.goal (h + 1) goal, .exitCatch h] ++ rest }
       | .node _ (.sym "assertz") [t] =>
         if isCallable t then
           .more { m with items := rest, db := m.db ++ [asClause t], updated := true }
