@@ -10,6 +10,17 @@
 - △ Elaborating Intersection and Union Types（Dunfield、arXiv:1206.5386）: 交差型と union 型を、通常の型へ翻訳して意味を与える
 - △ 交差型と union 型の両方があると、型の保存（subject reduction）などの性質が壊れやすい（Pfenning 周辺の論文の注意）
 
+## 1b. CDuce と集合論的な型（2026-12-19）
+
+- ◎ Frisch、Castagna、Benzaken, "Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types"（JACM 2008、`papers/frisch-2008-semantic-subtyping.pdf`）: 序論と結びを読んだ。**型を値の集合に解釈し、部分型を集合の包含として定義する**（型は union、交差、否定、関数型）。完全な部分型判定のアルゴリズムを導く。論文の終わりの説明（結びの節）に、次の記述がある:
+  - Dezani-Ciancaglini らが、この系の部分型（関数型、union、交差型。否定は含めない）が、**B+ 論理の関連含意（relevant entailment）と一致する**ことを示した。**論理との関係の唯一の記述**（本文の記述。細部は未読）
+  - 多相の拡張の判定には、型が「単一の値だけを持つか」を判定する必要があり、難しい
+  - 命題としての型、Curry–Howard、依存型、機械検証についての記述は、検索した範囲で見つからなかった（語の検索）
+- ○ CDuce のマニュアル（cduce.org）: 型は値の集合、union（`|`）、交差（`&`）、差（`\`）、`Empty`、`Any`。値と型とパターンが同じ構文で、型がパターンになる。**依存型の記述なし**。リテラルの単一型（値が型）はある
+- ○ CDuce の状態: 公式の最終版は 2014 年の 0.6.0。2021 年の注意書きに「大きく書き直し中、新しい OCaml でコンパイルできないことがある」とある。ソースは GitLab（ライセンス名は未確認）
+- △ Castagna ほかの論文（多相、段階的型付け、共変・反変）は、irif.fr が 403 で読めず、題名だけ。`papers/castagna-2014-polymorphic-set-theoretic-types-part1.pdf` が手元にあり、未読
+- 評価: CDuce は XML 変換のための型の言語で、**依存型にも定理証明支援系にもなっていない**（利用者の見立て、2026-12-19）。ただし、**「型 = 値の集合、部分型 = 包含」の意味論と、完全な判定のアルゴリズムは、`lean-union-dependent` の土台になる**
+
 ## 2. 依存型と union 型・交差型
 
 - △ LF∆（Honsell ら、arXiv:1808.04193）: 依存型 + 強い交差 + 関連含意 + 強い union
@@ -42,7 +53,8 @@
 
 ## 5. まだ調べていないこと
 
-- 集合論的な型（CDuce、Castagna の semantic subtyping）と論理の対応
+- Dezani-Ciancaglini らの B+ 論理との対応（Frisch 論文が引く 2002 年の論文）の本文
+- Castagna 2014（`papers/` に PDF あり）の本文
 - Cedille（依存交差型）、Kopylov の依存交差型
 - 「または」を 2 種類（タグのない union と、`Σ` による tagged）持つ設計の先例
 - 強い union の論理（LF∆ のメタ理論）の本文
