@@ -9,11 +9,20 @@ import Dep.Check
 -/
 namespace Dep
 
-/-- 位置の選び方。1 つ、なし、2 つ以上の和の順。 -/
+/-- `0 .. width-1` から `k` 個選ぶ組み合わせ。 -/
+def combos (width : Nat) : Nat → List (List Nat)
+  | 0 => [[]]
+  | k + 1 =>
+    (combos width k).flatMap fun c =>
+      (List.range width).filterMap fun i => if c.all (· < i) then some (c ++ [i]) else none
+
+/-- 位置の選び方。1 つ、なし、2 つ以上の和の順。
+和は 4 つまで全部の組を試す。5 つ以上の和は、全部の引数の和だけ（組み合わせが増えすぎないように）。 -/
 def choices (width : Nat) : List (List Nat) :=
-  let all := (List.range width).foldl (fun acc i => acc ++ acc.map (· ++ [i])) [[]]
-  (List.range (min width 4 + 1)).flatMap (fun k =>
-    all.filter (·.length == (if k == 0 then 1 else if k == 1 then 0 else k)))
+  let small := min width 4
+  let one := combos width 1
+  let sums := (List.range (small - 1)).flatMap fun k => combos width (k + 2)
+  one ++ [[]] ++ sums ++ (if 4 < width then [List.range width] else [])
 
 /-- 呼び出し `(呼ぶ側, 記録)` が循環しなければ、順位を返す。 -/
 def rankOf (n : Nat) (edges : List (Nat × Rec)) : Option (List Nat) :=

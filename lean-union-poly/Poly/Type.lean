@@ -159,4 +159,24 @@ def subtype (g : Grammar) (A B : Pat) : Bool :=
     | some R => inR R A B && closed g R
     | none => false
 
+/-- 共通の値がありうるか。`false` なら、2 つの型に共通の値はない（証明はしない。検査の説明用）。
+分からないときは `true`。`depth` は型の中を見る深さの上限。 -/
+def mayOverlap (g : Grammar) : Nat → Pat → Pat → Bool
+  | 0, _, _ => true
+  | d + 1, a, b =>
+    match shapesOf g a, shapesOf g b with
+    | some S, some U =>
+      S.any fun s => U.any fun u =>
+        match s, u with
+        | .tvar _, _ | _, .tvar _ => true
+        | .int, .int => true
+        | .atom, .atom => true
+        | .int, .node _ _ | .node _ _, .int => false
+        | .atom, .node _ cs | .node _ cs, .atom => cs.isEmpty
+        | .int, .atom | .atom, .int => false
+        | .node l xs, .node l' ys =>
+          decide (l = l') && xs.length == ys.length &&
+            (xs.zip ys).all fun p => mayOverlap g d p.1 p.2
+    | _, _ => true
+
 end Poly
