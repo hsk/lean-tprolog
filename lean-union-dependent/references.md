@@ -23,7 +23,11 @@
 - △ `given` / `using` は証明探索に当たる、という解説（DrMark のブログ。非公式）。Scala 3 の型レベルのプログラミング（match type）
 - △ Chymyst の curryhoward（単純型の項を探索して Scala の式にする）
 - △ "First-Class Refinement Types for Scala"（arXiv:2605.08369）: 精密化の証明は、Scala の暗黙解決で解ける範囲に限られる
-- 動作確認: 処理系が入っていないので未実施
+- **動作確認済み**（`experiments/scala3-proof.scala`、Scala 3.5.2、`scala-cli run`）:
+  - match type で書いた足し算について、`Add[Two, Two] =:= Four` の証拠が `summon` で見つかった（`2 + 2 = 4` の証明）
+  - 偽の `2 + 2 = 5` は型検査で落ちた（`typeCheckErrors` が 1 件）
+  - union は「または」の導入、交差型は「かつ」の除去、パターン照合は場合分けとして書けた
+  - **全称（型変数 `N` に対する `Add[N, Z] =:= N`）は証明できなかった**。TypeScript と同じ結果
 
 ## 4. TypeScript
 
@@ -34,12 +38,11 @@
   - 偽の等式 `2 + 2 = 5` は、検査で落ちた
   - union は「または」の導入、交差型は「かつ」の除去、`switch` は場合分けとして書けた
   - **全称（`∀n. n + 0 = n`）は、型変数に対して条件型が畳めず、証明できなかった**
-- 分かったこと: TypeScript や Scala の型は、具体的な値についての計算には使えるが、帰納法による全称の証明は書けない。ここが `lean-union-dependent` の狙う部分
+- 分かったこと: TypeScript や Scala 3 の型は、具体的な値についての計算には使えるが、帰納法による全称の証明は書けない。ここが `lean-union-dependent` の狙う部分
 
 ## 5. まだ調べていないこと
 
 - 集合論的な型（CDuce、Castagna の semantic subtyping）と論理の対応
 - Cedille（依存交差型）、Kopylov の依存交差型
-- Scala 3 の match type と暗黙解決の実験
 - 「または」を 2 種類（タグのない union と、`Σ` による tagged）持つ設計の先例
 - 強い union の論理（LF∆ のメタ理論）の本文
