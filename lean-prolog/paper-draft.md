@@ -109,7 +109,9 @@ Prolog 風の実行では変換がない。解いているのは書かれた規�
 - ○ 型エラーの説明とデバッグ: [Chameleon](https://arxiv.org/html/cs/0311023) は、型の理由をソースの位置の集まりで示す。○ [Chitil の構成的な説明](https://kar.kent.ac.uk/13568/1/compositional_explanation_of_types_chitil.pdf)は、型の説明のグラフをたどり、質問に答えながら原因を絞る（algorithmic debugging）。これらは特定の型システムが対象である
 - ○ [Yorgey らの対話的な説明](http://ozark.hendrix.edu/~yorgey/pub/explaining-errors-slides.pdf)は、エラーの説明を構成的な証拠として扱う
 - ○ 解集合プログラミングでは、ある解釈が[解集合にならない理由](https://arxiv.org/pdf/1007.4986)を、変数のあるプログラムについて説明する研究がある（Oetsch、Pührer、Tompits。説明自体も解集合プログラムで計算する）
-- まだ調べていないもの: Shapiro の宣言的デバッグ、Statix、Makam
+- ○ [Drabent の論文](https://arxiv.org/abs/1906.04765)（Shapiro の algorithmic debugging を含む宣言的デバッグの議論。Shapiro 本人の論文ではない）によると、宣言的デバッグは利用者が仕様を与え、質問に答える（oracle）ことが前提で、Prolog 処理系に実用の道具はない。oracle なしに失敗を自動で説明する話は、読んだ範囲にはなかった
+- ○ [Statix](https://spoofax.dev/howtos/statix/debugging) の失敗した制約のメッセージには追跡を付けられるが、どの規則が選ばれたかは出ず、原因探しは手作業（注釈を書く）である（公式の手引きのページだけを読んだ）
+- ○ [Makam](https://astampoulis.github.io/makam/technical) は λProlog 系の、実行できる仕様のためのメタ言語である。読んだページには失敗の説明の話はなかった（技術概説の PDF は未読）
 
 本稿の位置は、特定の型システムではなく、利用者が書く任意の規則を対象にすること、表記も利用者が宣言することにある。
 
