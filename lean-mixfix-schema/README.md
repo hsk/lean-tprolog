@@ -40,6 +40,7 @@ e : ir ::= x:int => lit[x] | x:ident => var[x] | a:e + b:e => add[a, b]
 ## 中身
 
 - `MixfixSchema.lean`: 仕様（`Matches`）と検査器（`check`）
-- `SchemaProofs/Sound.lean`: 健全性（`true` なら仕様でも当てはまる）。逆向きは未証明
+- `SchemaProofs/Sound.lean`: 健全性（`true` なら仕様でも当てはまる）
+- `SchemaProofs/Complete.lean`: 完全性（仕様で当てはまるなら `true`）。合わせて `accepts_iff`
 - `MixfixTransform.lean`: 変換の仕様（`Run`）、実行（`run`）、実行前の型の検査（`wellTyped`）
 - `SchemaProofs/Preserve.lean`: 型の検査を通った変換を実行して出力が得られれば、宣言した型に当てはまる（`transform_preserves`）。出力が必ず得られること（燃料が足りること）は未証明

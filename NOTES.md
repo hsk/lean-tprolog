@@ -38,11 +38,10 @@
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
 - 確かめ方（`lean-mixfix-schema`）: `lake build`、`lake test`、`lake build SchemaProofs`。
-- 証明したもの: スキーマの検査器の健全性、変換の型の保存（`transform_preserves`）。
+- 証明したもの: スキーマの検査器の健全性と完全性（`accepts_iff`）、変換の型の保存（`transform_preserves`）。
 - 未証明: `run` の燃料が足りること。
-- 見つかった穴: `Matches` の `same` が定義した名前にも使えるので、仕様では `m` そのものが `m` に当てはまる。検査器は `false` なので、今の仕様では完全性が成り立たない。
+- 完全性のために仕様を 2 か所直した。`same` は定義した名前と `int`、`ident` に使えない。子の列の最後の `many[q]` は `many[..]` という木として読まない。後者は型の検査器（`typedList`）にもあり、`seq[many[lit[x]]]` のような、検査器が断る出力を通していた。今は `checkList` と同じ扱い。
 - 次の候補:
-  - `same` を定義していない見出しに限り、検査器の完全性を示す
   - 横線の規則と項目の区切りの仕様（今あるのは式の仕様だけ）
   - 2 段目（Prolog）。変換の条件と計算はここで扱う
 - ほかの残り: `[ ]` の中の `|` に括弧が要る、位置の終わりのテスト、数と名前の区別、文字列、変換のパターンの `many[p]`。

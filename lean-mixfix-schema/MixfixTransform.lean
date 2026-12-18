@@ -134,9 +134,15 @@ def typed (g : Grammar) (Γ : Ctx) : Nat → Pat → Pat → Bool
 
 def typedList (g : Grammar) (Γ : Ctx) : Nat → List Pat → List Pat → Bool
   | 0, _, _ => false
-  | _ + 1, [], [] => true
-  | fuel + 1, p :: ps, t :: ts => typed g Γ fuel p t && typedList g Γ fuel ps ts
-  | _ + 1, _, _ => false
+  | _ + 1, [], ts => ts.isEmpty
+  | fuel + 1, p :: ps, ts =>
+    match ps, asMany p with
+    -- 最後の `many[q]` は、残りの型紙を全部受ける（`checkList` と同じ）
+    | [], some q => ts.all fun t => typed g Γ fuel q t
+    | _, _ =>
+      match ts with
+      | t :: ts => typed g Γ fuel p t && typedList g Γ fuel ps ts
+      | [] => false
 end
 
 /-- パターンの変数を左から集める。知らない変換の名前があれば `none`。 -/

@@ -14,7 +14,9 @@ def main : IO UInt32 := do
   let cases := [("m", "1*2+(3+4)*5", true), ("m", "a", false), ("m", "1-2", false),
       ("s", "x | y", true), ("s", "i", true), ("s", "x | 1", false),
       ("b", "block[1]", true), ("b", "block[1+2, x, y]", true), ("b", "block[x]", false), ("b", "block[]", false),
-      ("c", "leaf", true), ("c", "- - leaf", true), ("c", "other", false)]
+      ("c", "leaf", true), ("c", "- - leaf", true), ("c", "other", false),
+      -- 定義した名前そのもの、`many[..]` という木は当てはまらない
+      ("m", "m", false), ("b", "block[1, many[x]]", false)]
   let mut failures := 0
   for (start, src, want) in cases do
     match parse ops src with
@@ -46,6 +48,15 @@ def main : IO UInt32 := do
     let .ok g := Schema.ofItems d | failures := failures + 1; continue
     let .ok tr := Schema.transOfItems d | failures := failures + 1; continue
     if Schema.wellTyped g tr then failures := failures + 1; IO.println s!"NG 通ってしまった: {bad}"
+  -- 最後の `many[q]` は、残りの型紙がそれぞれ `q` に当てはまる
+  let header2 := "#use std\n#use schema\nir ::= lit[int] | seq[many[ir]]\n"
+  for (rule, want) in [("e : ir ::= x:int => seq[lit[x], lit[x]]", true), ("e : ir ::= x:int => seq[]", true),
+      ("e : ir ::= x:int => seq[many[lit[x]]]", false)] do
+    extra := extra + 1
+    let .ok (_, d) := parseProgram (header2 ++ rule) [] files | failures := failures + 1; continue
+    let .ok g := Schema.ofItems d | failures := failures + 1; continue
+    let .ok tr := Schema.transOfItems d | failures := failures + 1; continue
+    if Schema.wellTyped g tr != want then failures := failures + 1; IO.println s!"NG 型の検査 {rule}（期待 {want}）"
   IO.println s!"変換 {extra} 件"
   IO.println s!"{cases.length} 件中 {failures} 件が失敗"
   return if failures == 0 then 0 else 1

@@ -47,6 +47,16 @@ def isIdent (s : String) : Bool :=
 
 /-! ## 仕様 -/
 
+/-- 形 `l[ps]` は、同じ見出しの木だけに当てはまる。名前 1 つの形なら、定義した名前でも
+組み込みの `int`、`ident` でもない（それらは選択肢や組み込みの規則で調べる）。 -/
+def Plain (g : Grammar) (l : Label) (ps : List Pat) : Prop :=
+  ps = [] → ∀ n, l = .sym n → g.lookup n = none ∧ n ≠ "int" ∧ n ≠ "ident"
+
+/-- `many[q]` の形なら `q`。 -/
+def asMany : Pat → Option Pat
+  | .node _ (.sym "many") [q] => some q
+  | _ => none
+
 mutual
 /-- `Matches g p t`: 木 `t` は、形 `p` に当てはまる。 -/
 inductive Matches (g : Grammar) : Pat → Pat → Prop where
@@ -56,19 +66,15 @@ inductive Matches (g : Grammar) : Pat → Pat → Prop where
       Matches g (.node () (.sym "int") []) (.node () (.sym s) [])
   | ident {s} : g.lookup "ident" = none → isIdent s = true →
       Matches g (.node () (.sym "ident") []) (.node () (.sym s) [])
-  | same {l ps ts} : MatchesList g ps ts → Matches g (.node () l ps) (.node () l ts)
+  | same {l ps ts} : Plain g l ps → MatchesList g ps ts → Matches g (.node () l ps) (.node () l ts)
 
 /-- 子の列どうし。 -/
 inductive MatchesList (g : Grammar) : List Pat → List Pat → Prop where
   | nil : MatchesList g [] []
   | many {p ts} : (∀ t ∈ ts, Matches g p t) → MatchesList g [.node () (.sym "many") [p]] ts
-  | cons {p ps t ts} : Matches g p t → MatchesList g ps ts → MatchesList g (p :: ps) (t :: ts)
+  | cons {p ps t ts} : (ps = [] → asMany p = none) → Matches g p t → MatchesList g ps ts →
+      MatchesList g (p :: ps) (t :: ts)
 end
-
-/-- `many[q]` の形なら `q`。 -/
-def asMany : Pat → Option Pat
-  | .node _ (.sym "many") [q] => some q
-  | _ => none
 
 /-! ## 検査器
 

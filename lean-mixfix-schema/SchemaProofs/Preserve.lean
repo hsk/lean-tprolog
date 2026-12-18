@@ -122,7 +122,9 @@ theorem typed_both (g : Grammar) (Γ : Ctx) (env : Env) (ok : EnvOk g env Γ)
               · rename_i e; subst e; exact .int hn h
               · split at h
                 · rename_i e; subst e; exact .ident hn h
-                · simp at h; subst h; exact .same .nil
+                · rename_i hd
+                  simp at h; subst h
+                  exact .same (fun _ m e => by cases e; exact ⟨hn, by assumption, hd⟩) .nil
             · simp at h
         · -- 同じ見出し
           rename_i hshape
@@ -136,20 +138,34 @@ theorem typed_both (g : Grammar) (Γ : Ctx) (env : Env) (ok : EnvOk g env Γ)
             have hs : subst env (.node () (.sym x) []) = .node () (.sym x) [] := by
               simp [subst, nobody x hx]
             rw [hs]
-            exact .same (by simpa using ihl _ _ hc)
+            exact .same (fun hp m e => absurd hp (hshape m e)) (by simpa using ihl _ _ hc)
           · rw [subst_node env l ts hleaf]
-            exact .same (ihl _ _ hc)
+            exact .same (fun hp m e => absurd hp (hshape m e)) (ihl _ _ hc)
     · intro ps ts h
-      unfold typedList at h
-      split at h
-      · contradiction
-      · exact .nil
-      · rename_i f _ _ p ps' t ts' e
-        injection e with e
-        subst e
-        simp only [Bool.and_eq_true] at h
-        exact .cons (ihc _ _ h.1) (ihl _ _ h.2)
-      · simp at h
+      cases ps with
+      | nil =>
+        simp [typedList] at h
+        subst h; exact .nil
+      | cons p ps =>
+        unfold typedList at h
+        split at h
+        · -- 最後の `many[q]`
+          rename_i q hm
+          simp only [List.all_eq_true] at h
+          rw [asMany_eq hm]
+          exact .many fun u hu => by
+            obtain ⟨t, ht, e⟩ := List.mem_map.1 hu
+            subst e; exact ihc _ _ (h t ht)
+        · rename_i ps _ _ hm
+          cases ts with
+          | nil => simp at h
+          | cons t ts =>
+            simp only [Bool.and_eq_true] at h
+            have hn : ps = [] → asMany p = none := fun e => by
+              cases hq : asMany p with
+              | none => rfl
+              | some q => exact absurd hq (hm q e)
+            exact .cons hn (ihc _ _ h.1) (ihl _ _ h.2)
 
 theorem EnvOk.none {g e Γ} (h : EnvOk g e Γ) (x : String) (hx : Γ.lookup x = .none) :
     e.lookup x = .none := by

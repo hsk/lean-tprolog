@@ -4,7 +4,7 @@ import MixfixSchema
 # 検査器の健全性
 
 「検査器が `true` を返したら、仕様の意味でも当てはまる」。燃料についての帰納法。
-逆（当てはまるなら `true`）は、燃料が足りることを示す必要があり、まだ証明していない。
+逆（完全性）は `SchemaProofs/Complete.lean`。
 -/
 namespace Mixfix.Schema
 
@@ -40,15 +40,19 @@ theorem sound_both (g : Grammar) : ∀ fuel,
           · rename_i s
             split at h
             · rename_i e; subst e; exact .int hn h
-            · split at h
+            · rename_i hi
+              split at h
               · rename_i e; subst e; exact .ident hn h
-              · simp at h; subst h; exact .same .nil
+              · rename_i hd
+                simp at h; subst h
+                exact .same (fun _ m e => by cases e; exact ⟨hn, hi, hd⟩) .nil
           · simp at h
       · -- 見出しが同じで、子が当てはまる
+        rename_i hshape
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨e, hc⟩ := h
         subst e
-        exact .same (ihl _ _ hc)
+        exact .same (fun hp m e => absurd hp (hshape m e)) (ihl _ _ hc)
     · intro ps ts h
       cases ps with
       | nil =>
@@ -62,11 +66,16 @@ theorem sound_both (g : Grammar) : ∀ fuel,
           simp only [List.all_eq_true] at h
           rw [asMany_eq hm]
           exact .many fun t ht => ihc _ _ _ (h t ht)
-        · cases ts with
+        · rename_i ps _ _ hm
+          cases ts with
           | nil => simp at h
           | cons t ts =>
             simp only [Bool.and_eq_true] at h
-            exact .cons (ihc _ _ _ h.1) (ihl _ _ h.2)
+            have hn : ps = [] → asMany p = none := fun e => by
+              cases hq : asMany p with
+              | none => rfl
+              | some q => exact absurd hq (hm q e)
+            exact .cons hn (ihc _ _ _ h.1) (ihl _ _ h.2)
 
 theorem accepts_sound (g : Grammar) (start : String) (t : Pat) (h : accepts g start t = true) :
     Matches g (.node () (.sym start) []) t :=
