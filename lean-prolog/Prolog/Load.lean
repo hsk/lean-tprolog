@@ -24,6 +24,8 @@ structure Source where
   program : Program := []
   modes : Modes := []
   queries : List Query := []
+  /-- `det` と宣言した述語。 -/
+  dets : List (Label × Nat) := []
 
 def isVarName (s : String) : Bool :=
   match s.toList with
@@ -84,6 +86,8 @@ def addItem (src : Source) : Tree → Except Error Source
         if cs.length = modes.length then pure (l, cs.length)
         else throw ⟨sp.start, "引数の数とモードの数が合いません"⟩
     return { src with modes := src.modes ++ [(key, modes)] }
+  | .node _ (.mix "det_") [.node _ l cs] =>
+    return { src with dets := src.dets ++ [(l, cs.length)] }
   | .node _ (.rule name) cs => do
     let some head := cs.getLast? | return src
     let c ← mkClause name head cs.dropLast

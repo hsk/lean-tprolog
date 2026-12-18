@@ -4,3 +4,4 @@
 #op 1 none _::_                -- モードの宣言  add :: in, in, out
 -- 条件分岐。判断の演算子（5 くらい）より弱く、`,`（3）より強い
 #op 4 none when_then_else_
+#op 1 none det_                -- 決定性の宣言  det add[_, _, _]

@@ -1,0 +1,17 @@
+-- 決定性の宣言: det と書いた述語は、入力が決まっていれば答えが 1 つ以下であることを実行前に調べる
+#use prolog
+
+len :: in, out
+det len[_, _]
+len[[], 0]
+len[[_ | T], N] :- len[T, M], N is M + 1
+
+-- 前の節に ! があれば、後ろの節とは同時に選ばれない
+sgn :: in, out
+det sgn[_, _]
+sgn[X, pos] :- X > 0, !
+sgn[_, nonpos]
+
+?- len[[a, b, c], N]
+?- sgn[3, S]
+?- sgn[-1, S]

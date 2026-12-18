@@ -14,6 +14,7 @@ def run (body : String) : IO (Except String (List (List String))) := do
   | .ok src, .ok (ops, _) =>
     for c in src.program do
       if let .error e := checkClause src.modes c then return .error e
+    if let e :: _ := checkDet src.modes src.dets src.program then return .error e
     let mut db := src.program
     let mut out := []
     for q in src.queries do
@@ -62,6 +63,7 @@ def cases : List (String × String × List (List String)) := [
   ("assertz と後戻り", "p[1]\n?- p[X], assertz[p[2]]\n?- p[Y]", [["X = 1"], ["Y = 1", "Y = 2"]]),
   ("深い再帰", "n[0] :- !\nn[K] :- J is K - 1, n[J]\n?- n[50000]", [["はい"]]),
   ("atomChars", "?- atomChars[こんにちは, L], atomLength[こんにちは, N]", [["L = [こ, ん, に, ち, は], N = 5"]]),
+  ("det の述語", "len :: in, out\ndet len[_, _]\nlen[[], 0]\nlen[[_ | T], N] :- len[T, M], N is M + 1\nsgn :: in, out\ndet sgn[_, _]\nsgn[X, pos] :- X > 0, !\nsgn[_, nonpos]\n?- len[[a, b], N]\n?- sgn[3, S]\n?- sgn[-1, S]", [["N = 2"], ["S = pos"], ["S = nonpos"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/
@@ -71,6 +73,9 @@ def errors : List (String × String × String) := [
   ("打ち切り", "loop :- loop\n?- loop", "打ち切り"),
   ("組み込みは定義できない", "call[F, A, B]\n?- a == a", "組み込みの述語は定義できません"),
   ("モード: 出力が決まらない", "p :: in, out\np[X, Y]", "出力の値が決まりません"),
+  ("det: 入力が重なる", "p :: in, out\ndet p[_, _]\np[a, 1]\np[X, 2]", "同じ入力に合いえます"),
+  ("det: 非決定的なゴール", "p :: in, out\ndet p[_, _]\np[a, X] :- (X = 1 | X = 2)", "決定的でないゴール"),
+  ("det: モードがない", "det p[_, _]\np[a, 1]", "モードの宣言"),
   ("モード: 未束縛", "p :: in\nq :: in\nq[a]\np[X] :- q[Y]", "値が決まる前")]
 
 def has (s sub : String) : Bool := (s.splitOn sub).length > 1

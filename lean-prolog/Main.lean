@@ -12,6 +12,8 @@ def main (args : List String) : IO UInt32 := do
     for c in src.program do
       if let .error e := checkClause src.modes c then
         IO.eprintln s!"{path}:{e}"; bad := true
+    for e in checkDet src.modes src.dets src.program do
+      IO.eprintln s!"{path}:{e}"; bad := true
     if bad then return 1
     -- 答えの表示には、このファイルで使える演算子の表が要る
     let text ← IO.FS.readFile path
