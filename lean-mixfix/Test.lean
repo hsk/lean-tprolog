@@ -103,6 +103,18 @@ def gen (ops : Ops) : Nat → List (Hedge Unit)
             ((List.range k).map fun m => if m == j then c else pick (i + m))
     sub ++ nodes ++ [.node () (.sym "f") (sub.take 3)]
 
+/-- 範囲を `行:列-行:列 名前[子…]` の形で表示する。 -/
+partial def spanDump : Tree → String
+  | .node a l cs =>
+    let n := match l with | .sym n => n | .mix p => p | .rule n => s!"#{n}"
+    s!"{a.start}-{a.stop} {n}[{String.intercalate "; " (cs.map spanDump)}]"
+
+/-- 入力と、期待する範囲（`stop` は範囲の次の位置）。 -/
+def spans : List (String × String) :=
+  [ ("a + b * c", "1:1-1:10 _+_[1:1-1:2 a[]; 1:5-1:10 _*_[1:5-1:6 b[]; 1:9-1:10 c[]]]"),
+    ("f[x, y]", "1:1-1:8 f[1:3-1:4 x[]; 1:6-1:7 y[]]"),
+    ("a +\n b", "1:1-2:3 _+_[1:1-1:2 a[]; 2:2-2:3 b[]]") ]
+
 def main : IO UInt32 := do
   let mut failures := 0
   let mut count := 0
@@ -112,6 +124,13 @@ def main : IO UInt32 := do
     | .ok t =>
       if t.dump != want then
         failures := failures + 1; IO.println s!"NG {src}: {t.dump}（期待 {want}）"
+    | .error e => failures := failures + 1; IO.println s!"NG {src}: {e}"
+  for (src, want) in spans do
+    count := count + 1
+    match parse table src with
+    | .ok t =>
+      if spanDump t != want then
+        failures := failures + 1; IO.println s!"NG 範囲 {src}: {spanDump t}（期待 {want}）"
     | .error e => failures := failures + 1; IO.println s!"NG {src}: {e}"
   for (src, line, col) in bad do
     count := count + 1
