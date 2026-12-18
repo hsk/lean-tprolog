@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | [lean-mixfix](lean-mixfix/) | 90% | 90% | 60% |
 | 1 | [lean-mixfix-schema](lean-mixfix-schema/) | 95% | 90% | 70% |
-| 2 | [lean-prolog](lean-prolog/) | 100%（範囲内） | 範囲内は完了 | 30% |
+| 2 | [lean-prolog](lean-prolog/) | 70% | 40% | 30% |
 | 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
 | 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
 | 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 80% | 75% | 80% |
@@ -51,9 +51,9 @@
 ## 2. lean-prolog
 
 - **実装**: gdis_prolog の形の機械で動く。失敗の説明（`Explain.lean`）もある。
-  - 範囲を絞って閉じた。決定性の宣言、文字列、例外、ファイルの入出力は対象外（[README](lean-prolog/README.md) の「範囲」）。
+  - 残り: 決定性の宣言、文字列、例外、ファイルの入出力。
 - **証明**: 答えの健全性（`solve_sound`）だけ。
-  - 範囲内はこれで完了。否定、`findall`、`call` の中身、`assertz` の後の答え、モードの検査、読み込みは保証の対象外。
+  - 残り: 否定、`findall`、`call` の中身。`assertz` の後の答え。モードの検査。読み込み。
   - 失敗の説明は証明していない。
 - **論文**（[paper-draft.md](lean-prolog/paper-draft.md)）: 短い。失敗の説明が主題になる予定。関連研究はまだ読んでいない。
 
@@ -86,14 +86,18 @@
 
 | 優先 | 場所 | 内容 | 理由 |
 | --- | --- | --- | --- |
-| 1 | lean-union-poly-dependent `Dep/Check.lean` | 核の完全性 | 検査器と仕様の対応が大きい |
-| 2 | lean-union-poly-dependent `Dep/Compile.lean` | 節から木への変換が意味を保つこと | 信じなくてよい作りだが、証明できれば信じる量が減る |
-| 3 | lean-union | 部分型の判定と型の推測の完全性 | 型の形が多い |
-| 4 | lean-mixfix | `#op` などの指示の後ろの書き方の仕様、印（`para`、`ruled`）を消しても読み方が変わらないこと | 1 段目の証明を閉じる。仕様を書いてから実装と合わせる |
+| 1 | lean-prolog `PrologProofs/Sound.lean` | `\+`、`forall`、`findall` の健全性 | `Derives` に否定を入れる仕様の置き方（有限失敗の意味）から決める必要がある。論文の主張にも効く |
+| 2 | lean-prolog | `assertz` `retract` の後の答えの健全性 | データベースが変わる。今の `solve_sound` は書き換えなしだけ |
+| 3 | lean-prolog | モードの検査の健全性 | 「入力が決まっていれば出力が決まる」の仕様を新しく書く |
+| 4 | lean-union-poly-dependent `Dep/Check.lean` | 核の完全性 | 検査器と仕様の対応が大きい |
+| 5 | lean-union-poly-dependent `Dep/Compile.lean` | 節から木への変換が意味を保つこと | 信じなくてよい作りだが、証明できれば信じる量が減る |
+| 6 | lean-union | 部分型の判定と型の推測の完全性 | 型の形が多い |
+| 7 | lean-mixfix | `#op` などの指示の後ろの書き方の仕様、印（`para`、`ruled`）を消しても読み方が変わらないこと | 1 段目の証明を閉じる。仕様を書いてから実装と合わせる |
 
-Opus に向かないもの（人か Sonnet で足りる）: 論文の詰まった回数の測定（人が書く）、文字列などの小さな実装、例の追加。
+Opus に向かないもの（人か Sonnet で足りる）: 論文の詰まった回数の測定（人が書く）、文字列や例外などの小さな実装、例の追加。
 
 ## 次の候補
 
 1. lean-union-poly-dependent の論文: 詰まった回数を測る（人の作業）。主張を確定する。
-2. lean-mixfix の残り（指示の書き方の仕様、印を消しても同じこと）。
+2. 2 段目（Prolog）の証明を広げる（否定と `findall`）。
+3. lean-mixfix の残り（指示の書き方の仕様、印を消しても同じこと）。
