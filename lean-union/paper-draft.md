@@ -335,6 +335,8 @@ theorem derives_post (hd : declOk g sigs = true)
 
 書誌（著者、題、発表先、年）は、出版社の記録、著者のページ、書誌データベースで確かめた。どこまで読んだかは、参考文献の印で示す（◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録だけ）。○ の文献は、要旨と、本文で述べた主張に関わる節を読んだ。
 
+論理型言語の型の見方は、Pfenning の概説 [28] にならって 2 つに分けられる。記述的（descriptive）な型は、型のないプログラムの性質を述べる。典型は、述語が成り立ちうる項の集合を、エルブラン宇宙の部分集合として近似することである。規範的（prescriptive）な型は、プログラムの意味に欠かせないもので、誤りを早く見つけることや、述語の正しい使い方を書き残すことに役立つ。記述的な見方の中心の問題は型の推論（型のないプログラムの解析）、規範的な見方の中心の問題は型の再構成（省いた型の情報を補う。型の検査を一般にしたもの）である [28]。本稿の型は宣言して検査するので規範的な側に近いが、意味は型のない `Derives` について述べる（§6）。
+
 ### 8.1 型のある論理型言語
 
 Mycroft と O'Keefe は、Prolog に ML 風の多相型を入れた [1]。型は `type list(α) => nil, cons(α, list(α))` のような構成子の宣言で決まり、型の定義どうしに包含はない。健全性は「型の付いたプログラムは誤らない」の形で、SLD 導出の 1 段ごとに、型の付いた導出の途中の形（resolvent）が型の付いたまま保たれることを紙の上で示している。そこでの「誤らない」は、成功、失敗、停止しないことのどれとも関係しない（型だけについての主張である）と明記されている。モードは、型とは別の情報として扱っている。同論文は、型の宣言の代わりに、型を正則木文法の生成する項の集合とみる Mishra の考え（[26]、未入手）にも触れ、多相の型をそれで表すのは難しいと述べている。Typed Prolog [2] は、Hindley–Milner の型推論を Prolog に入れ、型のある部分とない部分の境界で検査を行う。Gödel [3] と Mercury [4] は、最初から型のある論理型言語として設計された。Mercury は型、モード、決定性の 3 つを実行前に検査し、その情報で効率のよいコードを作る。Mercury の型の体系は Mycroft–O'Keefe のものとほぼ同じで、和の型は構成子で区別する（タグのある）型である。モードは別の宣言で、1 つの述語に複数書ける（`append(in, in, out)` と `append(out, out, in)`）。モードの検査は、本体のゴールを並べ替えてよい（モードの宣言を満たす並べ方が 1 つあればよい）。
@@ -442,3 +444,4 @@ Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、�
 25. ○ L. Lu, J. G. Cleary. On Dart-Zobel Algorithm for Testing Regular Type Inclusion. arXiv:cs/9810001, 1998.
 26. △ P. Mishra. Towards a Theory of Types in Prolog. *IEEE International Symposium on Logic Programming*, 1984.（[1] の参考文献による）
 27. ○ L. Lu, J. G. Cleary. A Regular Type Analysis of Logic Programs（ポスター）. *ICLP 1999*, MIT Press, 613.
+28. ○ F. Pfenning. Types in Logic Programming（チュートリアルの要旨）. *ICLP 1990*.（読んだのは 1 頁の要旨。同名の論文集 [8] の編者による）

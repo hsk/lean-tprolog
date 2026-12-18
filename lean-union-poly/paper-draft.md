@@ -300,7 +300,7 @@ Mycroft と O'Keefe は、Prolog に ML 風の多相の型を入れた [1]。Lak
 
 これらの体系の型は、構成子で区別する型で、部分型はない。本稿は、タグのない木の集合の型に多相を足した。
 
-Lakshman と Reddy は、型の意味の与え方を 2 つに分けている [2]。記述的（descriptive）な見方では、型のない意味が先にあり、型はその性質を述べる。規範的（prescriptive）な見方では、型が言語の意味そのものを決める。Mycroft と O'Keefe が示したのは、型のない意味について型の検査器が誤りのないことを保証する「意味的な健全性」（semantic soundness）だけで、彼らはこれを、型の体系の定義の根拠としては足りないと批判し、規範的な意味と型の再構成を与えた。本稿の `call_sound` は、型のない `Derives` についての主張なので、Mycroft と O'Keefe の側の「意味的な健全性」に当たる。ただし本稿では、その主張を検査器そのものについて Lean で示し、型の意味は仕様 `HasType`（§2.2）として検査器とは別に書いた。
+Lakshman と Reddy は、型の意味の与え方を 2 つに分けている [2]（同じ区別は Pfenning の概説 [12] にもある）。記述的（descriptive）な見方では、型のない意味が先にあり、型はその性質を述べる。規範的（prescriptive）な見方では、型が言語の意味そのものを決める。Mycroft と O'Keefe が示したのは、型のない意味について型の検査器が誤りのないことを保証する「意味的な健全性」（semantic soundness）だけで、彼らはこれを、型の体系の定義の根拠としては足りないと批判し、規範的な意味と型の再構成を与えた。本稿の `call_sound` は、型のない `Derives` についての主張なので、Mycroft と O'Keefe の側の「意味的な健全性」に当たる。ただし本稿では、その主張を検査器そのものについて Lean で示し、型の意味は仕様 `HasType`（§2.2）として検査器とは別に書いた。
 
 型の定義の右辺に型変数を書かない（定義の引数だけを書く）という本稿の条件（§6.1）は、Mercury の「透明性」の条件（定義の右辺の型変数は左辺にも現れること）と同じ趣旨である（前稿 [4]）。Mercury はこれを、実行時の型の検査が要らないようにするための条件として置いている。本稿では、型変数の置き換えと解釈の置き換えが一致すること（§6.2）の証明に要る。
 
@@ -357,3 +357,4 @@ ML と Haskell のパターン照合の網羅性と、不要な節の検査に�
 9. △ J. C. Reynolds. Types, Abstraction and Parametric Polymorphism. *Information Processing 83 (IFIP Congress)*, North-Holland, 513–523, 1983.（papers にあるが画像だけの PDF で、まだ読んでいない）
 10. ○ P. Wadler. Theorems for Free! *FPCA 1989*, 347–359.
 11. ○ L. Maranget. Warnings for Pattern Matching. *J. Functional Programming* 17(3):387–421, 2007. doi:10.1017/S0956796807006223
+12. ○ F. Pfenning. Types in Logic Programming（チュートリアルの要旨）. *ICLP 1990*.（読んだのは 1 頁の要旨）
