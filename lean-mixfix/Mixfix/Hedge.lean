@@ -34,9 +34,16 @@ namespace Hedge
 def ann : Hedge α → α
   | node a _ _ => a
 
+/-- 一番上の注釈だけを取り替える。 -/
+def setAnn (a : α) : Hedge α → Hedge α
+  | node _ l cs => node a l cs
+
 /-- 注釈を捨てる。比較や往復はこの結果について述べる。 -/
 def erase : Hedge α → Hedge Unit
   | node _ l cs => node () l (cs.map erase)
+
+@[simp] theorem erase_setAnn (a : α) (e : Hedge α) : (e.setAnn a).erase = e.erase := by
+  cases e; simp [setAnn, erase]
 
 def beq : Hedge Unit → Hedge Unit → Bool
   | node _ l cs, node _ l' cs' => l == l' && beqList cs cs'

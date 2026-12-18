@@ -54,7 +54,9 @@ def expr (ops : Lookup) : Nat → Nat → State → Except Error (Tree × State)
       | none =>
         if t.text == "(" then do
           let (e, s') ← expr ops fuel 0 s'
-          let (_, s') ← s'.expect ")" "括弧"
+          let (sp, s') ← s'.expect ")" "括弧"
+          -- 括弧も範囲に含める
+          let e := e.setAnn ⟨t.span.start, sp.stop⟩
           loop ops fuel minPrec e atomLevel s'
         else if t.text == "_" then
           -- 無名の穴。名前の一部には書けない（`_x` は 2 語に切れてしまうので断る）

@@ -155,7 +155,7 @@ theorem reads_paren {ops : Ops} (ht : Table ops) {h : Hedge Unit} {ps : List Pie
   obtain ⟨g, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   obtain ⟨e, he, hh⟩ := hr.done (f := g) hA (Nat.zero_le _) (R := c :: R) eof (next_close ht (.inl h2))
     (next_close ht (.inl h2)) (below_none _) (by omega)
-  refine ⟨e, atomLevel, g, ?_, hh, hmp, by simp⟩
+  refine ⟨e.setAnn ⟨t.span.start, c.span.stop⟩, atomLevel, g, ?_, by simpa using hh, hmp, by simp⟩
   have := expr_paren (R := R) (m := m) ht h1 h2 he
   simpa using this
 

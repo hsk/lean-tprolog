@@ -307,7 +307,7 @@ theorem sExpr {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) (hc 
       obtain ⟨b, eb, hb⟩ := expect_ok e2
       dsimp only at eT eb
       rw [eb] at r eT
-      exact next h (W := a :: ws ++ [b]) (by rw [eT]; simp) (.paren (by simpa using hc1) hb r)
+      exact next h (W := a :: ws ++ [b]) (by rw [eT]; simp) (.paren (by simpa using hc1) hb (by simpa using r))
     rcases ite_cases h with ⟨hc1, h⟩ | ⟨_, h⟩
     · rcases ite_cases h with ⟨_, h⟩ | ⟨hg, h⟩
       · exact (fail_ok h).elim

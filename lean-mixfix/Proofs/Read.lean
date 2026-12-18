@@ -317,7 +317,8 @@ theorem expr_args {ops : Ops} (ht : Table ops) {f m eof} {t b : Token} {T R cs s
 theorem expr_paren {ops : Ops} (ht : Table ops) {f m eof} {t b : Token} {T R} {e : Tree}
     (hw : t.text = "(") (hb : b.text = ")")
     (he : expr ops f 0 ⟨T ++ b :: R, eof⟩ = .ok (e, ⟨b :: R, eof⟩)) :
-    expr ops (f + 1) m ⟨t :: T ++ b :: R, eof⟩ = loop ops f m e atomLevel ⟨R, eof⟩ := by
+    expr ops (f + 1) m ⟨t :: T ++ b :: R, eof⟩ =
+      loop ops f m (e.setAnn ⟨t.span.start, b.span.stop⟩) atomLevel ⟨R, eof⟩ := by
   have h1 := prefixOf_bad ht (w := "(") (.inl (by decide))
   unfold expr
   simp [hw, h1, he, bind, Except.bind, State.expect, hb, pure, Except.pure]

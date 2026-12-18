@@ -217,7 +217,7 @@ theorem cExpr (ht : Table ops) : ∀ {m next ws t level}, Expr ops m next ws t l
     rw [e0]
     obtain ⟨t', e, h1⟩ := (cExpr ht he).done (stops_of_stop (stop_close ht (.inl hb))) (R := b :: R)
       (eof := eof) (f := g) rfl (by omega)
-    exact ⟨t', g, expr_paren ht ha hb e, h1, by simp only [List.length_append, List.length_cons]; omega⟩
+    exact ⟨t'.setAnn ⟨a.span.start, b.span.stop⟩, g, expr_paren ht ha hb e, by simpa using h1, by simp only [List.length_append, List.length_cons]; omega⟩
   | m, _, _, _, _, .anon (x := x) hw hg => by
     intro R eof f hR hf
     obtain ⟨g, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
