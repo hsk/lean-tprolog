@@ -95,17 +95,17 @@ theorem prefixOf_bad {w : String} (hw : w ∈ badNames ∨ w = ",") : ops.prefix
 theorem stop_close {w : String} (hw : w = ")" ∨ w = "]") : Stop ops w := by
   have hb : w ∈ badNames := by rcases hw with h | h <;> subst h <;> decide
   refine ⟨infixOf_bad ht hb, fun app => ?_⟩
-  unfold startsArg
+  unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]
   rw [prefixOf_bad ht (.inl hb)]
   rcases hw with h | h <;> subst h <;> simp [isName]
 
 theorem not_arg_open (app : Op) : startsArg ops app "[" = false := by
-  unfold startsArg
+  unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]
   rw [prefixOf_bad ht (.inl (by decide))]
   simp [isName]
 
 theorem not_arg_comma (app : Op) : startsArg ops app "," = false := by
-  unfold startsArg
+  unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]
   rw [prefixOf_bad ht (.inr rfl)]
   simp [isName]
 
@@ -124,11 +124,11 @@ theorem stop_inner {o : Op} (ho : o ∈ ops) (hk : o.isOp) {n : String} (hn : n 
       obtain ⟨h1, h2, h3, h4⟩ := infixOf_some e
       exact absurd (h4 ▸ hn) (ht.inner o ho hk p h1 h2 h3)
   · intro app
-    unfold startsArg
+    unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]
     cases e : ops.prefixOf n with
     | some p =>
-      have : (ops.any fun p => p.kind == .op && p.names.tail.contains n) = true := by
-        rw [List.any_eq_true]
+      have : ops.inner n = true := by
+        unfold Ops.inner; rw [List.any_eq_true]
         exact ⟨o, ho, by rw [Bool.and_eq_true]; exact ⟨hk, by simpa using hn⟩⟩
       simp only [this]; simp
     | none =>
@@ -188,7 +188,7 @@ def Below (follow : Option Nat) (m : Nat) : Prop := ∀ p, follow = some p → p
 theorem loop_stop {ops : Ops} {follow : Option Nat} {m : Nat} {R : List Token} {eof : Pos}
     (hn : Next ops follow R) (hb : Below follow m) (f : Nat) (t : Tree) (lvl : Nat) :
     loop ops (f + 1) m t lvl ⟨R, eof⟩ = .ok (t, ⟨R, eof⟩) := by
-  unfold loop
+  unfold loop; simp only [Ops.lookup_infixOf, Ops.lookup_juxta]
   cases R with
   | nil => rfl
   | cons a as =>

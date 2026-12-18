@@ -1,4 +1,5 @@
 import Proofs.Lex
+import Proofs.Index
 
 /-!
 # 検査を通った演算子の表が満たすこと

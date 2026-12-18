@@ -541,7 +541,7 @@ theorem node_ok {ops : Ops} (ht : Table ops) : ∀ (h : Hedge Unit),
                 | false => rfl
                 | true => exact absurd (h2 hg) (by simp)
               · rw [h1]; exact infixOf_bad ht (by decide)
-              · rw [h1]; unfold startsArg; rw [prefixOf_bad ht (.inl (by decide))]; simp
+              · rw [h1]; unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]; rw [prefixOf_bad ht (.inl (by decide))]; simp
             | false =>
               rw [hn] at hB
               cases b with

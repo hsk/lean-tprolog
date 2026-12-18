@@ -24,7 +24,7 @@ theorem isName_iff {ops : Ops} {w : String} :
 theorem startsArg_iff {ops : Ops} {app : Op} {t : Token} :
     StartsArg ops app t ↔ startsArg ops app t.text = true ∧ ¬ (t.text = "_" ∧ t.glued = true) := by
   have hk : ∀ p : Op, p.kind = .op ↔ (p.kind == .op) = true := fun p => isOp_iff.symm
-  unfold StartsArg startsArg
+  unfold StartsArg startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]; unfold Ops.inner
   cases ops.prefixOf t.text with
   | some o =>
     simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, Bool.not_eq_true',
@@ -92,7 +92,7 @@ variable {ops : Ops}
 
 theorem sLoop {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) : SLoop ops (f + 1) := by
   intro m left level ⟨T, eof⟩ t s' h hj W hW
-  unfold loop at h
+  unfold loop at h; simp only [Ops.lookup_infixOf, Ops.lookup_juxta] at h
   cases T with
   | nil =>
     cases h
@@ -491,6 +491,7 @@ theorem sound (ops : Ops) (src : String) (toks : List Token) (t : Tree)
   obtain ⟨toks', h1, hp⟩ := bind_ok hp
   rw [hl] at h1; cases h1
   obtain ⟨⟨e, s⟩, h2, hp⟩ := bind_ok hp
+  rw [index_eq] at h2
   rcases ite_cases hp with ⟨he, hp⟩ | ⟨_, hp⟩
   · cases hp
     obtain ⟨ws, level, eT, r, _⟩ := (sound_all _).1 _ _ _ _ h2 (lex_joined hl)

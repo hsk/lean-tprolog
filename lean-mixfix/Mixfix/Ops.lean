@@ -1,4 +1,6 @@
 import Mixfix.Lexer
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-! 演算子の表。曖昧になる宣言は、入力を読む前にここで断る。 -/
 namespace Mixfix
@@ -70,6 +72,10 @@ def juxta (ops : Ops) : Option Op := ops.infixOf ""
 def reserved (ops : Ops) (t : String) : Bool :=
   ops.any fun o => o.kind != .name && o.names.contains t
 
+/-- 演算子の途中や終わりに出る語か。 -/
+def inner (ops : Ops) (t : String) : Bool :=
+  ops.any fun o => o.kind == .op && o.names.tail.contains t
+
 def add (ops : Ops) (o : Op) : Except String Ops := do
   if ops.contains o then return ops
   if o.names.isEmpty then throw "名前の部分がありません"
@@ -127,6 +133,60 @@ def addRule (ops : Ops) (word sep : String) : Except String Ops := do
                    names := [word, sep], kind := .rule }]
 
 end Ops
+
+/-- 読むときに表を引く関数。仕様は `Ops.lookup`（表を先頭から探す）、
+実際に使うのは `Ops.index`（連想配列で引く）。2 つが等しいことは `Proofs/Index.lean`。 -/
+structure Lookup where
+  prefixOf : String → Option Op
+  infixOf : String → Option Op
+  juxta : Option Op
+  reserved : String → Bool
+  inner : String → Bool
+  ruleOf : String → Option Op
+  isRuleName : String → Bool
+
+/-- 表を先頭から探す版。証明はこちらについて書く。 -/
+def Ops.lookup (ops : Ops) : Lookup where
+  prefixOf := ops.prefixOf
+  infixOf := ops.infixOf
+  juxta := ops.juxta
+  reserved := ops.reserved
+  inner := ops.inner
+  ruleOf := ops.ruleOf
+  isRuleName := ops.isRuleName
+
+instance : Coe Ops Lookup := ⟨Ops.lookup⟩
+
+@[simp] theorem Ops.lookup_prefixOf (ops : Ops) : ops.lookup.prefixOf = ops.prefixOf := rfl
+@[simp] theorem Ops.lookup_infixOf (ops : Ops) : ops.lookup.infixOf = ops.infixOf := rfl
+@[simp] theorem Ops.lookup_juxta (ops : Ops) : ops.lookup.juxta = ops.juxta := rfl
+@[simp] theorem Ops.lookup_reserved (ops : Ops) : ops.lookup.reserved = ops.reserved := rfl
+@[simp] theorem Ops.lookup_inner (ops : Ops) : ops.lookup.inner = ops.inner := rfl
+@[simp] theorem Ops.lookup_ruleOf (ops : Ops) : ops.lookup.ruleOf = ops.ruleOf := rfl
+@[simp] theorem Ops.lookup_isRuleName (ops : Ops) : ops.lookup.isRuleName = ops.isRuleName := rfl
+
+/-- 条件 `p` に合う演算子を、`key` で引く連想配列。先に宣言したものが勝つ。 -/
+def Ops.keyed (ops : Ops) (p : Op → Bool) (key : Op → String) : Std.HashMap String Op :=
+  ops.foldr (fun o m => if p o then m.insert (key o) o else m) {}
+
+/-- 条件 `p` に合う演算子の、`words` に出る語の集合。 -/
+def Ops.wordSet (ops : Ops) (p : Op → Bool) (words : Op → List String) : Std.HashSet String :=
+  ops.foldr (fun o s => if p o then (words o).foldr (fun n s => s.insert n) s else s) {}
+
+/-- 連想配列で引く版。表が変わるたびに作り直す。 -/
+def Ops.index (ops : Ops) : Lookup :=
+  let pre := ops.keyed (fun o => o.kind == .op && !o.leftOpen) Op.lead
+  let inf := ops.keyed (fun o => o.kind == .op && o.leftOpen) Op.lead
+  let rul := ops.keyed (fun o => o.kind == .rule) Op.lead
+  let res := ops.wordSet (fun o => o.kind != .name) Op.names
+  let inn := ops.wordSet (fun o => o.kind == .op) (·.names.tail)
+  { prefixOf := fun t => pre[t]?
+    infixOf := fun t => inf[t]?
+    juxta := inf[""]?
+    reserved := res.contains
+    inner := inn.contains
+    ruleOf := fun t => rul[t]?
+    isRuleName := ops.isRuleName }
 
 /-- `_::=_` のような形を、穴の有無と名前の列に分ける。 -/
 def parsePattern (s : String) : Except String (Bool × Bool × List String) := do

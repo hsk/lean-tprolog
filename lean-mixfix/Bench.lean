@@ -67,18 +67,19 @@ def main : IO Unit := do
       "#op 50 none _=_\n#op 65 left _+_\n#op 65 left _-_\n#op 70 left _*_\n#op 70 left _/_"
     | throw (IO.userError "宣言が読めません")
   IO.println "1 つの長い式（ミリ秒）。字句解析は別に測る"
-  IO.println "語の数\t字句解析\t固定\t表(演算子5)\t表(std)"
+  IO.println "語の数\t字句解析\t固定\t表(演算子5)\t表(std)\t表(std、List で探す)"
   for k in [1000, 2000, 4000, 8000, 16000] do
     let src := " + ".intercalate (List.replicate k "a * (b - c)")
     let .ok toks := lex src | throw (IO.userError "字句解析の失敗")
     let eof : Pos := ⟨1, src.length + 1⟩
     let l ← time fun _ => match lex src with | .ok t => t.length | .error _ => 0
     let f ← time fun _ => match Fixed.expr 0 toks with | some (t, []) => size t | _ => 0
-    let run (ops : Ops) : Nat :=
+    let run (ops : Lookup) : Nat :=
       match expr ops (fuelFor toks) 0 ⟨toks, eof⟩ with | .ok (t, _) => size t | .error _ => 0
-    let a ← time fun _ => run tiny
-    let b ← time fun _ => run table
-    IO.println s!"{toks.length}\t{ms l}\t\t{ms f}\t{ms a}\t\t{ms b}"
+    let a ← time fun _ => run tiny.index
+    let b ← time fun _ => run table.index
+    let c ← time fun _ => run table.lookup
+    IO.println s!"{toks.length}\t{ms l}\t\t{ms f}\t{ms a}\t\t{ms b}\t\t{ms c}"
   IO.println "\nたくさんの項目を持つファイル全体（ミリ秒、std の表）"
   IO.println "項目の数\t空行なし\t空行あり"
   for k in [500, 1000, 2000, 4000] do

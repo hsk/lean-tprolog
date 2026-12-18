@@ -67,3 +67,4 @@ a ;; b                           -- 1 行に複数書くときは ;;
 
 - 往復: 表示できたら、必ず読み直せて同じ木になる。式は `roundtrip`、横線の規則は `roundtrip_rule`（`Proofs/Roundtrip.lean`）。
 - 式の構文解析は、仕様に対して健全（`Proofs/Sound.lean`）で完全（`Proofs/Complete.lean`）。読み方は 1 つに決まる（`reads_unique`）。
+- 演算子の表を連想配列で引く版（`Ops.index`）は、先頭から探す版（`Ops.lookup`）と同じ関数（`index_eq`、`Proofs/Index.lean`）。ほかの証明は `Ops.lookup` について書いてある。

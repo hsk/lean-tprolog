@@ -25,7 +25,7 @@ theorem stops_of_stop {m level : Nat} {t : Token} (h : Stop ops t.text) : Stops 
 /-- 切ってよい所で、`loop` は止まる。 -/
 theorem loop_stops {m level : Nat} {T : List Token} {eof : Pos} (h : Stops ops m level T.head?)
     (f : Nat) (t : Tree) : loop ops (f + 1) m t level ⟨T, eof⟩ = .ok (t, ⟨T, eof⟩) := by
-  unfold loop
+  unfold loop; simp only [Ops.lookup_infixOf, Ops.lookup_juxta]
   cases T with
   | nil => rfl
   | cons a T =>
@@ -279,7 +279,7 @@ theorem cExpr (ht : Table ops) : ∀ {m next ws t level}, Expr ops m next ws t l
       rw [← Bool.not_eq_true, Bool.and_eq_true, beq_iff_eq]; exact s2
     rw [List.cons_append] at e2 ⊢
     conv => lhs; unfold loop
-    simp only [hi, hx, hd, s3, s1, e2, Nat.not_lt.2 hm, Nat.not_lt.2 hl, bind, Except.bind]
+    simp only [Ops.lookup_infixOf, Ops.lookup_juxta, hi, hx, hd, s3, s1, e2, Nat.not_lt.2 hm, Nat.not_lt.2 hl, bind, Except.bind]
     simp
 
 theorem cInner (ht : Table ops) : ∀ {ns ws cs}, Inner ops ns ws cs → CInner ops ns ws cs
@@ -391,7 +391,7 @@ theorem complete (ops : Ops) (hops : Declared ops) (src : String) (toks : List T
   refine ⟨t', ?_, h1⟩
   rw [List.append_nil] at e
   unfold parse
-  simp [hl, e, bind, Except.bind, pure, Except.pure]
+  simp [index_eq, hl, e, bind, Except.bind, pure, Except.pure]
 
 /-- 読み方は 1 つに決まる。仕様の `Stops` などの条件が、曖昧さを残していないことを表す。 -/
 theorem reads_unique (ops : Ops) (hops : Declared ops) (src : String) (toks : List Token) (t u : Hedge Unit)

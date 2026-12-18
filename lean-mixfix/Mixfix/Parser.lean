@@ -31,15 +31,15 @@ def isName (t : String) : Bool :=
 
 /-- 並置の右側を、`t` から読み始められるか。
 どれかの演算子の途中や終わりに出る語（`|_|` の閉じる `|` など）からは始めない。 -/
-def startsArg (ops : Ops) (app : Op) (t : String) : Bool :=
+def startsArg (ops : Lookup) (app : Op) (t : String) : Bool :=
   t != "|" &&      -- リストの `[h | t]` の区切り
   match ops.prefixOf t with
-  | some o => o.level ≥ app.rightMin && !ops.any (fun p => p.kind == .op && p.names.tail.contains t)
+  | some o => o.level ≥ app.rightMin && !ops.inner t
   | none => t == "(" || t == "_" || (isName t && !ops.reserved t)
 
 mutual
 /-- 優先順位が `minPrec` 以上の式を読む。 -/
-def expr (ops : Ops) : Nat → Nat → State → Except Error (Tree × State)
+def expr (ops : Lookup) : Nat → Nat → State → Except Error (Tree × State)
   | 0, _, s => s.fail "入力が深すぎます"
   | fuel + 1, minPrec, s =>
     match s.toks with
@@ -77,7 +77,7 @@ def expr (ops : Ops) : Nat → Nat → State → Except Error (Tree × State)
           | [] => loop ops fuel minPrec (.node t.span (.sym t.text) []) atomLevel s'
 
 /-- `left` の後ろに中置・後置の演算子が続く限り読む。`leftPrec` は `left` の優先順位。 -/
-def loop (ops : Ops) : Nat → Nat → Tree → Nat → State → Except Error (Tree × State)
+def loop (ops : Lookup) : Nat → Nat → Tree → Nat → State → Except Error (Tree × State)
   | 0, _, _, _, s => s.fail "入力が深すぎます"
   | fuel + 1, minPrec, left, leftPrec, s =>
     match s.toks with
@@ -102,7 +102,7 @@ def loop (ops : Ops) : Nat → Nat → Tree → Nat → State → Except Error (
           loop ops fuel minPrec node o.prec s'
 
 /-- 最初の名前より後ろ（内側の穴と名前、右端の穴）を読む。 -/
-def holes (ops : Ops) : Nat → Op → List String → Pos → State →
+def holes (ops : Lookup) : Nat → Op → List String → Pos → State →
     Except Error (List Tree × Pos × State)
   | 0, _, _, _, s => s.fail "入力が深すぎます"
   | fuel + 1, o, [], stop, s =>
@@ -117,7 +117,7 @@ def holes (ops : Ops) : Nat → Op → List String → Pos → State →
     return (e :: es, stop, s)
 
 /-- `[` の後ろの、`,` で区切った子の列。 -/
-def children (ops : Ops) : Nat → State → Except Error (List Tree × Pos × State)
+def children (ops : Lookup) : Nat → State → Except Error (List Tree × Pos × State)
   | 0, s => s.fail "入力が深すぎます"
   | fuel + 1, s =>
     match s.toks with
@@ -127,7 +127,7 @@ def children (ops : Ops) : Nat → State → Except Error (List Tree × Pos × S
     | [] => s.fail "']' が必要です"
 
 /-- `[` の後ろの、リストの残り。`[a, b | t]` は `[_|_]` の入れ子にする。 -/
-def listTail (ops : Ops) : Nat → Pos → State → Except Error (Tree × State)
+def listTail (ops : Lookup) : Nat → Pos → State → Except Error (Tree × State)
   | 0, _, s => s.fail "入力が深すぎます"
   | fuel + 1, start, s =>
     match s.toks with
@@ -154,7 +154,7 @@ def listTail (ops : Ops) : Nat → Pos → State → Except Error (Tree × State
           else s.fail "','、'|'、']' のどれかが必要です"
         | [] => s.fail "']' が必要です"
 
-def items (ops : Ops) : Nat → State → Except Error (List Tree × Pos × State)
+def items (ops : Lookup) : Nat → State → Except Error (List Tree × Pos × State)
   | 0, s => s.fail "入力が深すぎます"
   | fuel + 1, s => do
     let (e, s) ← expr ops fuel argLevel s
@@ -174,7 +174,7 @@ def fuelFor (toks : List Token) : Nat := 4 * toks.length + 8
 def parse (ops : Ops) (src : String) : Except Error Tree := do
   let toks ← lex src
   let eof := (toks.getLast?.map (·.span.stop)).getD ⟨1, 1⟩
-  let (e, s) ← expr ops (fuelFor toks) 0 ⟨toks, eof⟩
+  let (e, s) ← expr ops.index (fuelFor toks) 0 ⟨toks, eof⟩
   if s.toks.isEmpty then return e else s.fail "式の後ろに余分な入力があります"
 
 /-! ## ファイル全体
@@ -295,7 +295,7 @@ def declaration (ops : Ops) (start : Pos) (s : State) : Except Error Ops := do
   | .error m => throw ⟨start, s!"'{pattern}': {m}"⟩
 
 /-- 前提を、トークンがなくなるまで並べて読む。 -/
-def premises (ops : Ops) (eof : Pos) : Nat → List Token → Except Error (List Tree)
+def premises (ops : Lookup) (eof : Pos) : Nat → List Token → Except Error (List Tree)
   | _, [] => return []
   | 0, toks => State.fail ⟨toks, eof⟩ "前提が多すぎます"
   | fuel + 1, toks => do
@@ -342,7 +342,7 @@ def ruleName (eof : Pos) (bar : Token) (after : List Token) :
     return (name, rest)
 
 /-- 項目の末尾が `#name` で宣言した形の `(名前)` なら、切り離す。 -/
-def trailingName (ops : Ops) (item : List Token) : String × List Token :=
+def trailingName (ops : Lookup) (item : List Token) : String × List Token :=
   match item.reverse with
   | close :: rev =>
     if close.text != ")" then ("", item) else
@@ -355,7 +355,7 @@ def trailingName (ops : Ops) (item : List Token) : String × List Token :=
   | [] => ("", item)
 
 /-- 項目の先頭が `#name` で宣言した形の `(名前)` なら、名前と残りに分ける。 -/
-def leadingName (ops : Ops) (item : List Token) : Option (String × List Token) :=
+def leadingName (ops : Lookup) (item : List Token) : Option (String × List Token) :=
   match item with
   | openParen :: rest =>
     if openParen.text != "(" then none else
@@ -368,7 +368,7 @@ def leadingName (ops : Ops) (item : List Token) : Option (String × List Token) 
   | [] => none
 
 /-- 先頭の名前を除いた項目を読む。 -/
-def body (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
+def body (ops : Lookup) (eof : Pos) (item : List Token) : Except Error Tree := do
   let whole (toks : List Token) : Except Error Tree := do
     let (e, s) ← expr ops (fuelFor toks) 0 ⟨toks, eof⟩
     if !s.toks.isEmpty then s.fail "項目の終わり（';;' か改行）が必要です"
@@ -430,7 +430,7 @@ def nameDeclaration (ops : Ops) (s : State) : Except Error Ops := do
   return ops.addName start
 
 /-- 指示でない項目を 1 つ読む。名前は先頭にも末尾にも書けるが、両方は書けない。 -/
-def term (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
+def term (ops : Lookup) (eof : Pos) (item : List Token) : Except Error Tree := do
   let (name, rest) := (leadingName ops item).getD ("", item)
   let tree ← body ops eof rest
   if name.isEmpty then return tree
@@ -440,7 +440,8 @@ def term (ops : Ops) (eof : Pos) (item : List Token) : Except Error Tree := do
   | .node _ (.rule other) _ => State.fail ⟨item, eof⟩ s!"規則の名前が 2 つあります: {name} と {other}"
   | c => return .node ⟨start, c.ann.stop⟩ (.rule name) [c]
 
-def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (acc : Array Tree) (toks : List Token) :
+def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (tbl : Lookup)
+    (acc : Array Tree) (toks : List Token) :
     Except Error (Ops × List Tree) := do
   match fuel with
   | 0 => State.fail ⟨toks, ⟨1, 1⟩⟩ "項目が多すぎます"
@@ -458,24 +459,24 @@ def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops
           | d :: args =>
             if d.text == "rule" && d.glued then
               let ops ← ruleDeclaration ops t.span.start ⟨args, eof⟩
-              items' use fuel ops acc rest
+              items' use fuel ops ops.index acc rest
             else if d.text == "name" && d.glued then
               let ops ← nameDeclaration ops ⟨args, eof⟩
-              items' use fuel ops acc rest
+              items' use fuel ops ops.index acc rest
             else if d.text == "use" && d.glued then
               match args with
               | [name] =>
                 let ops ← use ops t.span.start name.text
-                items' use fuel ops acc rest
+                items' use fuel ops ops.index acc rest
               | _ => State.fail ⟨args, eof⟩ "#use の後ろには、ファイル名を 1 語で書きます"
             else if d.text == "op" && d.glued then
               let ops ← declaration ops t.span.start ⟨args, eof⟩
-              items' use fuel ops acc rest
+              items' use fuel ops ops.index acc rest
             else State.fail ⟨body, eof⟩ "知らない指示です"
           | [] => State.fail ⟨[], eof⟩ "'#' の後ろに指示の名前が必要です"
         else
-          let e ← term ops eof item
-          items' use fuel ops (acc.push e) rest
+          let e ← term tbl eof item
+          items' use fuel ops tbl (acc.push e) rest
 
 /-- `#use` を `depth` 段まで辿って読む。読み込むファイルに書けるのは指示だけ。 -/
 def file (files : String → Option String) : Nat → Ops → String →
@@ -491,7 +492,7 @@ def file (files : String → Option String) : Nat → Ops → String →
     let toks ← lex src
     let blank := (src.splitOn "\n").zipIdx.filterMap fun (l, i) =>
       if l.toList.all Char.isWhitespace then some (i + 1) else none
-    items' use (toks.length + 1) ops #[] (markRuled (markPara blank [] toks))
+    items' use (toks.length + 1) ops ops.index #[] (markRuled (markPara blank [] toks))
 
 end File
 

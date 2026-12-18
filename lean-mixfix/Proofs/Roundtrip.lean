@@ -57,7 +57,7 @@ theorem parse_pieces {ops : Ops} (ht : Table ops) {h : Hedge Unit} {ps : List Pi
   refine ⟨t, ?_, herase⟩
   rw [List.append_nil] at ht
   unfold parse
-  simp [hlex, ht, bind, Except.bind, pure, Except.pure]
+  simp [index_eq, hlex, ht, bind, Except.bind, pure, Except.pure]
 
 /-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。 -/
 theorem roundtrip (ops : Ops) (hops : Declared ops) (h : Hedge Unit) (s : String)
@@ -162,7 +162,7 @@ theorem RuleToks.body {ops name hs c A bar N C} (h : RuleToks ops name hs c A ba
 theorem RuleToks.items {ops name hs c A bar N C} (h : RuleToks ops name hs c A bar N C)
     (hl : (leadingName ops (A ++ bar :: (N ++ C))).isSome = false)
     (use : Ops → Pos → String → Except Error Ops) (blank : List Nat) (fuel : Nat) :
-    ∃ t, items' use (fuel + 2) ops #[] (markRuled (markPara blank [] (A ++ bar :: (N ++ C)))) = .ok (ops, [t]) ∧
+    ∃ t, items' use (fuel + 2) ops ops.index #[] (markRuled (markPara blank [] (A ++ bar :: (N ++ C)))) = .ok (ops, [t]) ∧
       t.erase = .node () (.rule name) (hs ++ [c]) := by
   rw [markPara_id h.near]
   -- 先頭の語には、横線のある塊の印が付く（横線で始まるときは、それ自身が印になる）
@@ -209,7 +209,7 @@ theorem RuleToks.items {ops name hs c A bar N C} (h : RuleToks ops name hs c A b
     have : leadingName ops (a :: T) = none := by simpa using hl'
     rw [this]
     simp [e1, bind, Except.bind]; rfl
-  rw [e]
+  rw [e, index_eq]
   unfold items'
   simp only [hcut]
   obtain ⟨t, e1, e2⟩ := hterm (((a :: T).getLast?.map (·.span.stop)).getD a.span.start)
