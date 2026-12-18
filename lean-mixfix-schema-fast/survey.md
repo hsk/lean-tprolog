@@ -156,7 +156,7 @@ simdjson は、SIMD 命令を使って、1 コアで毎秒ギガバイトの JSO
 スキーマの検査
 
 - [S1] ○ H. Comon ほか. *Tree Automata Techniques and Applications*. 2007/2008. http://tata.gforge.inria.fr
-- [S2] △ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
+- [S2] ○ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
 - [S3] △ J. Clark. An Algorithm for RELAX NG Validation. 2002. https://relaxng.org/jclark/derivative.html
 - [S4] ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.
 - [S5] ○ H. Hosoya. *Foundations of XML Processing: The Tree-Automata Approach*. Cambridge University Press, 2010.

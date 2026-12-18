@@ -296,7 +296,7 @@ Lean 4（v4.36.0）で書いた。
 
 ### 9.1 木の集合と、その検査
 
-木の集合を定める文法は、正則木文法と木オートマトンの理論にまとまっている [1]。子の数が決まっていない木（生垣）については、子の列の上の正規表現を遷移に使う生垣オートマトンがある [2]。Murata らは、正則木文法の制限として局所木文法（DTD に当たる）と単一型木文法（W3C XML Schema に当たる）を定め、RELAX NG は制限のない正則木文法に当たると整理した [3]。同論文は、局所と単一型の間に、制限された競合（restrained-competition）の木文法も挙げている。JSON については、JSON Schema の構文と意味の形式的な定義がある [4]。
+木の集合を定める文法は、正則木文法と木オートマトンの理論にまとまっている [1]。子の数が決まっていない木（生垣）については、子の列の上の正規表現を遷移に使う生垣オートマトンがある [2]。Murata らは、正則木文法の制限として局所木文法（DTD に当たる）と単一型木文法（W3C XML Schema に当たる）を定め、RELAX NG は制限のない正則木文法に当たると整理した [3]。同論文は、単一型より広く、解釈が 1 つに決まる、制限された競合（restrained-competition）の木文法も挙げている。JSON については、JSON Schema の構文と意味の形式的な定義がある [4]。
 
 本稿の文法は、この枠組みでは次のように位置づく。
 
@@ -370,7 +370,7 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
 
 1. △ H. Comon, M. Dauchet, R. Gilleron, F. Jacquemard, D. Lugiez, C. Löding, S. Tison, M. Tommasi. *Tree Automata Techniques and Applications*. オンラインの本, 2007/2008. http://tata.gforge.inria.fr
-2. △ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
+2. ○ A. Brüggemann-Klein, M. Murata, D. Wood. Regular Tree and Regular Hedge Languages over Unranked Alphabets. HKUST-TCSC-2001-05, 2001.
 3. ○ M. Murata, D. Lee, M. Mani, K. Kawaguchi. Taxonomy of XML Schema Languages Using Formal Language Theory. *ACM TOIT* 5(4):660–704, 2005.（前版は Extreme Markup Languages 2001）
 4. ○ F. Pezoa, J. L. Reutter, F. Suárez, M. Ugarte, D. Vrgoč. Foundations of JSON Schema. *WWW 2016*, 263–273. doi:10.1145/2872427.2883029
 5. ○ H. Hosoya, B. C. Pierce. XDuce: A Statically Typed XML Processing Language. *ACM TOIT* 3(2):117–148, 2003. doi:10.1145/767193.767195

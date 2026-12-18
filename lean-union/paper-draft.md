@@ -347,7 +347,7 @@ Barbosa、Florido、Santos Costa の TSLD [5] は、単一化に型の検査を�
 
 論理型言語の型を正則木言語（木の集合）として扱う研究は多い。Yardeni と Shapiro は、型を「タプル分配的な、基底の原子式の帰納的可算集合」と定め、型の付いたプログラムを、抽象化した直接帰結の作用素の不動点として定義した [6]。正則型（根から葉への道で決まる型。決定的な、根から下る木オートマトンと同じ）については、型が付いているかどうかが決定可能である。和については閉じていない（正則型の和は正則型とは限らない）。彼らはモードを使わないので、`plus(0, Y, Y)` のような節は、宣言した型の外の原子式（`plus(0, a, a)`）も導いてしまう。そのため、プログラムが型の中の原子式だけを導くように、節の変数を制限する形をとっている。本稿は同じ問題をモードで扱う。`call_sound` は「入力が型に合えば出力も型に合う」という形なので、`add(zero, a, a)` が導けることは健全性に反しない。Frühwirth、Shapiro、Vardi、Yardeni は、記述的な型（述語が成功しうる項の集合を安全側に近似したもの）を、1 引数の述語からなる論理プログラムで書くことを提案した [7]。Dart と Zobel は正則型の言語と、包含の判定の算法を与えた [8]。Lu と Cleary は、この算法が一般の正則型では正しくなく、タプル分配的な正則型でだけ正しいことを示した [25]。タプル分配的な閉包とは、同じ見出しを持つ項どうしで、引数の位置ごとに中身を入れ替えてできる項をすべて加えることである [25]。Lu と Cleary は、変数ごとに非決定的な正則型を付けた型付けの「選言」で代入の集合を表す型解析も提案した [27]。本稿の `join`（§4.4）は変数ごとに `S | T` へまとめるので、`X` と `Y` の型の組の対応（`X` が `a` なら `Y` も `a`）は失われる。選言を保てば精度は上がるが、組み合わせの数が増える、というのが [27] の指摘でもある。
 
-型を推論する（記述的な）研究としては、Gallagher と de Waal によるプログラムの正則近似 [9]、型の宣言のない述語に、データ型に当たる型を推論する Barbosa らの方法 [10]、Erlang で、関数が成功するなら引数と結果がどの型に入るかを推論する Lindahl と Sagonas の成功型付け [11] がある。Ciao の表明言語 [12] は、正則型を含む性質を述語の表明として書き、実行前と実行時の両方で確かめる。
+型を推論する（記述的な）研究としては、Gallagher と de Waal によるプログラムの正則近似（最小エルブラン模型を含む正則なプログラムを、ボトムアップの抽象解釈で速く求める）[9]、型の宣言のない述語に、データ型に当たる型を推論する Barbosa らの方法 [10]、Erlang で、関数が成功するなら引数と結果がどの型に入るかを推論する Lindahl と Sagonas の成功型付け [11] がある。Ciao の表明言語 [12] は、正則型を含む性質を述語の表明として書き、実行前と実行時の両方で確かめる。
 
 本稿の型は、規定的な（宣言して検査する）正則型の一部である。型の定義は lean-mixfix-schema の形（子の列は決まった長さ、最後に `many` が付くもの）に限られ、部分型はタプル分配的な判定に当たる（§5.3）。新しいのは、型の付いた結果の性質を検査器そのものについて機械で証明したことで、型の言語ではない。
 
@@ -423,7 +423,7 @@ Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、�
 6. ○ E. Yardeni, E. Shapiro. A Type System for Logic Programs. *J. Logic Programming* 10:125–153, 1991. doi:10.1016/0743-1066(91)80002-U
 7. ○ T. Frühwirth, E. Shapiro, M. Y. Vardi, E. Yardeni. Logic Programs as Types for Logic Programs. *LICS 1991*.
 8. △ P. W. Dart, J. Zobel. A Regular Type Language for Logic Programs. In F. Pfenning (ed.), *Types in Logic Programming*, MIT Press, 1992, 157–189.
-9. △ J. P. Gallagher, D. A. de Waal. Fast and Precise Regular Approximations of Logic Programs. *ICLP 1994*, 599–613.
+9. ○ J. P. Gallagher, D. A. de Waal. Fast and Precise Regular Approximations of Logic Programs. *ICLP 1994*, 599–613.
 10. ○ J. Barbosa, M. Florido, V. Santos Costa. Data Type Inference for Logic Programming. *LOPSTR 2021*, LNCS 13290, 16–37.
 11. ○ T. Lindahl, K. Sagonas. Practical Type Inference Based on Success Typings. *PPDP 2006*, 167–178.
 12. ○ G. Puebla, F. Bueno, M. Hermenegildo. An Assertion Language for Constraint Logic Programs. In *Analysis and Visualization Tools for Constraint Programming*, LNCS 1870, 2000. doi:10.1007/10722311_2

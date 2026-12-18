@@ -322,7 +322,7 @@ proof plusZero[succ[M]] by apply plusS
 
 ### 9.1 LF と Twelf
 
-LF は、依存型のある型付きラムダ計算で論理を定義する枠組みで、判断をその証明の型と同一視する（judgements as types）[1]。Twelf は LF の実装で、演繹系の仕様、実装、メタ理論を扱う [2]。Twelf では、メタ定理を型の族と、それを満たす論理プログラムとして書く。その論理プログラムがモードの検査、停止性の検査 [3]、網羅性の検査 [4] を通れば、定理が成り立つ。LF の網羅性は、空の型があるため一般には決定できない [4]。
+LF は、依存型のある型付きラムダ計算で論理を定義する枠組みで、判断をその証明の型と同一視する（judgements as types）[1]。Twelf は LF の実装で、演繹系の仕様、実装、メタ理論を扱う [2]。Twelf では、メタ定理を型の族（導出どうしの関係）と、それを満たす論理プログラムとして書く。1999 年の System Description は、この関係に型が付くだけでは、正しく証明を実装しているとは限らないと述べている [2]。その論理プログラムがモードの検査、停止性の検査 [3]、網羅性の検査 [4] を通れば、定理が成り立つ。Rohwedder と Pfenning は、Elf のプログラムのモード（入力と出力）と停止性の検査を与えた [3]。LF の網羅性は一般には決定できない。どんなパターンの集合も空の型のすべての項を覆い、型が空かどうかは決定できないからである [4]。
 
 本稿の定理の形（値と導出を受け取り、導出を返す関数）と 3 つの検査は、この方法を、束縛のない木とタグのない union 型の上で、小さく作り直したものである。違いは次の通り。
 
@@ -332,13 +332,13 @@ LF は、依存型のある型付きラムダ計算で論理を定義する枠�
 
 ### 9.2 依存型のパターン照合と、場合分けの木
 
-依存型でのパターン照合による定義は Coquand に始まる [5]。Cockx と Abel は、(余)パターン照合による定義を、核の言語の場合分けの木に直す算法を与え、直した木が利用者の書いた節の意味（最初に合った節を使う）を保つことを証明した。これに基づいて Agda の実装を作り直している [6]。人には読みにくい核の言語に直したとき、正しいものを証明したと言えるのか、という問いが動機である。本稿の `Compile.lean` は同じ位置にあるが、意味を保つことは証明していない。証明は値を計算に使わないので、核が木を検査して定理の文が成り立てば足り、木が節と同じ意味かは問わない（§6.2）。
+依存型でのパターン照合による定義は Coquand に始まる [5]。Coquand は、Martin-Löf の型理論に、パターン照合による定義を、新しい定数と計算規則として入れることを試みた。Cockx と Abel は、(余)パターン照合による定義を、核の言語の場合分けの木に直す算法を与え、直した木が利用者の書いた節の意味（最初に合った節を使う）を保つことを証明した。これに基づいて Agda の実装を作り直している [6]。人には読みにくい核の言語に直したとき、正しいものを証明したと言えるのか、という問いが動機である。本稿の `Compile.lean` は同じ位置にあるが、意味を保つことは証明していない。証明は値を計算に使わないので、核が木を検査して定理の文が成り立てば足り、木が節と同じ意味かは問わない（§6.2）。
 
 本稿も、節を場合分けの木に直してから核で検査する。違いは、直す側を証明していないことである。本稿の木は証明で、計算に使わない。定理の意味は木の中身によらないので、直す側が節の意味を保つ必要はなく、核が木を確かめれば足りる（§4.2）。
 
 ### 9.3 停止性
 
-Lee、Jones、Ben-Amram の大きさの変化の原理 [7] は、呼び出しごとの引数の大きさの関係のグラフから停止性を判定する。本稿の辞書式順序の検査より一般的である。Bulwahn、Krauss、Nipkow は、Isabelle/HOL で、引数の大きさの測り方の辞書式の組み合わせを自動で探す方法を与えた [8]。探した順序は、定理証明系の中で証明として確かめられる。本稿も、測り方を探す側を信用せず、核が確かめる。測り方に引数の和を許す点と、仮定の導出の高さを大きさに使う点が加わる。
+Lee、Jones、Ben-Amram の大きさの変化の原理 [7] は、呼び出しごとの引数の大きさの関係のグラフから停止性を判定する。辞書式順序も引数の入れ替えも特別な扱いなしに扱え、問題は PSPACE 完全である。本稿の、引数の和を使う測り方との関係は調べていない。Bulwahn、Krauss、Nipkow は、Isabelle/HOL で、引数の大きさの測り方の辞書式の組み合わせを自動で探す方法を与えた [8]。呼び出しごと、測り方ごとに減ることを証明してみて、その結果の表から、組み合わせを多項式時間で探す（Abel と Altenkirch の算法）。見つかった順序から停止性の証明を作るので、探す側を信じる必要はない。相互再帰も扱う。本稿も、測り方を探す側を信用せず、核が確かめる。測り方に引数の和を許す点と、仮定の導出の高さを大きさに使う点が加わる。
 
 ### 9.4 小さな核と書き方
 
@@ -360,13 +360,13 @@ Isabelle の `apply` を並べる書き方に対して、Wenzel の Isar は、�
 
 印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
 
-1. △ R. Harper, F. Honsell, G. Plotkin. A Framework for Defining Logics. *J. ACM* 40(1):143–184, 1993. doi:10.1145/138027.138060
-2. △ F. Pfenning, C. Schürmann. System Description: Twelf — A Meta-Logical Framework for Deductive Systems. *CADE-16*, LNCS 1632, 202–206, 1999. doi:10.1007/3-540-48660-7_14
-3. △ E. Rohwedder, F. Pfenning. Mode and Termination Checking for Higher-Order Logic Programs. *ESOP 1996*, LNCS 1058, 296–310. doi:10.1007/3-540-61055-3_44
-4. △ C. Schürmann, F. Pfenning. A Coverage Checking Algorithm for LF. *TPHOLs 2003*, LNCS 2758, 120–135. doi:10.1007/10930755_8
-5. △ T. Coquand. Pattern Matching with Dependent Types. *Informal Proceedings of the Workshop on Types for Proofs and Programs*, 1992.
+1. ○ R. Harper, F. Honsell, G. Plotkin. A Framework for Defining Logics. *J. ACM* 40(1):143–184, 1993. doi:10.1145/138027.138060
+2. ○ F. Pfenning, C. Schürmann. System Description: Twelf — A Meta-Logical Framework for Deductive Systems. *CADE-16*, LNCS 1632, 202–206, 1999. doi:10.1007/3-540-48660-7_14
+3. ○ E. Rohwedder, F. Pfenning. Mode and Termination Checking for Higher-Order Logic Programs. *ESOP 1996*, LNCS 1058, 296–310. doi:10.1007/3-540-61055-3_44
+4. ○ C. Schürmann, F. Pfenning. A Coverage Checking Algorithm for LF. *TPHOLs 2003*, LNCS 2758, 120–135. doi:10.1007/10930755_8
+5. ○ T. Coquand. Pattern Matching with Dependent Types. *Informal Proceedings of the Workshop on Types for Proofs and Programs*, 1992.
 6. ○ J. Cockx, A. Abel. Elaborating Dependent (Co)pattern Matching. *Proc. ACM Program. Lang.* 2(ICFP), 75, 2018. doi:10.1145/3236770
-7. △ C. S. Lee, N. D. Jones, A. M. Ben-Amram. The Size-Change Principle for Program Termination. *POPL 2001*, 81–92.
-8. △ L. Bulwahn, A. Krauss, T. Nipkow. Finding Lexicographic Orders for Termination Proofs in Isabelle/HOL. *TPHOLs 2007*, LNCS 4732, 38–53.
+7. ○ C. S. Lee, N. D. Jones, A. M. Ben-Amram. The Size-Change Principle for Program Termination. *POPL 2001*, 81–92.
+8. ○ L. Bulwahn, A. Krauss, T. Nipkow. Finding Lexicographic Orders for Termination Proofs in Isabelle/HOL. *TPHOLs 2007*, LNCS 4732, 38–53.
 9. ○ H. Barendregt, F. Wiedijk. The Challenge of Computer Mathematics. *Phil. Trans. R. Soc. A* 363(1835):2351–2375, 2005.
 10. ○ M. Wenzel. Isar — A Generic Interpretative Approach to Readable Formal Proof Documents. *TPHOLs 1999*, LNCS 1690, 167–183. doi:10.1007/3-540-48256-3_12
