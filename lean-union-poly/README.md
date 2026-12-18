@@ -70,3 +70,7 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 
 - `findall` `call` `forall` `maplist` `assertz` などの型検査
 - 1 つの述語に型の宣言を 2 つ以上書くこと
+
+## 論文の草稿
+
+[paper-draft.md](paper-draft.md)（[lean-union の草稿](../lean-union/paper-draft.md)の続き）

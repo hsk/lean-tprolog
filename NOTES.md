@@ -13,11 +13,11 @@
   - 条件分岐は `when C then T else E`。`->` だと判断の演算子より強くて、黙って取り違えた。
   - GC は参照カウントで足りる。普通の Prolog の機能があれば十分、UTF-8 は使いたい。
 - `lean-prolog-fast/`: 高速化のメモ。参考にしたい言語は ron（場所は未確認）。
-- `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。論文の草稿は `lean-union/paper-draft.md`（poly は別の草稿にする予定）。
+- `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。論文の草稿は `lean-union/paper-draft.md`。
   - 型の検査は実行前だけ。実行は lean-prolog のまま。述語の型は `add :: nat, nat -> nat`。
   - 証明したもの: 部分型の健全性、型の付いた節から導けた述語の出力は型に合う（`call_sound`）。
   - まだ: `findall` などの型検査。網羅性は lean-union-poly にある。
-- `lean-union-poly/`: lean-union に型の引数と多相を足した。`lake test`、`lake build PolyProofs`、`lake exe lpoly examples/list.mf`。
+- `lean-union-poly/`: lean-union に型の引数と多相を足した。`lake test`、`lake build PolyProofs`、`lake exe lpoly examples/list.mf`。論文の草稿は `lean-union-poly/paper-draft.md`（lean-union の草稿の続き）。
   - 述語の型の中の、定義していない 1 文字の名前が型変数。
   - 仕様 `HasType` は検査器と別に書いた。型変数の意味を引数に取る。
   - `total p` と書いた述語は網羅性を調べる（`Poly/Cover.lean`、`total_sound` を証明）。dependent でも使える。
