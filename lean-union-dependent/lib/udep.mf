@@ -1,0 +1,14 @@
+-- union と依存型の論理型言語の宣言。`#use udep` で読む。
+-- 優先順位は Lean と同じで、大きいほど強い。
+#rule _:-_ _,_                 -- 証明の節   p[In, Out] :- q[In, X], r[X, Out]
+#name (E-_)
+#op 1 none ?-_                 -- 問い合わせ
+#op 1 none _::_                -- 述語の型   plusZero :: N : nat -> plus[N, zero, N]
+#op 1 none _::=_               -- 値の型     nat ::= zero | succ[nat]
+#op 1 none type_               -- 判断の型   type plus[nat, nat, nat]
+#op 2 none _->_                -- 入力 -> 出力（入力が Π、出力が Σ）
+#op 3 right _,_
+#op 5 none _:_                 -- 名前 : 型
+#op 10 right _|_               -- union（または）
+#op 11 right _&_               -- 交差型（かつ）
+#op 1024 left __               -- 横線より上は、改行か空白 3 つ以上で別の前提

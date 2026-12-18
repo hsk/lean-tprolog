@@ -38,7 +38,11 @@
   - 往復の定理は、`|` と区切り `,` の扱いのせいで偽だった。直して fuzz 20000 表で失敗 0 件。`|` は名前にならない。証明のときにさらに 2 つ見つけて直した（`print` が `#rule` の形も演算子として表示していた。定理の `Declared` が 1 語でない名前を許していた）。
   - 仕組みの説明は `docs/walkthrough.md`。まず作って、後から細かく確かめる進め方。
   - 論文の草稿は仕上げ中（例と検査の時間は §8 に入れた）。決まっていないのは 2 つ: §1 の主張 4 つのどれを前に出すか、詰まった回数（§9 の手順）を人が測るかどうか。
-- `lean-union-dependent/`: 未着手。union 型・交差型・部分型で命題を証明する、型レベルの定理証明支援系（Curry–Howard）。README に方針だけある。
+- `lean-union-dependent/`: 試作（2026-12-19）。union 型と依存型を Prolog の型にし、証明を Prolog の述語として書く（Curry–Howard）。`lake test`、`lake exe ludep examples/arith.mf`。
+  - 判断は型（`type plus[nat, nat, nat]`）、横線の規則は構成子、導出は項。述語の入力が Π、出力が Σ。
+  - 検査は 3 つ: 節の型（頭の索引を単一化で決めてから固定）、網羅性（索引の合わない構成子は除く。`-> bot` は節なしで通る）、停止性（真部分項）。正しさは未証明。
+  - タグのない union も、構成子で場合分けすれば除去できた。索引は項に残らないので、Σ の証人は入力から計算する。
+  - まだ: 相互再帰、索引の型の検査、高階の述語。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - `lean-mixfix` の演算子の表は、連想配列で引く（`Ops.index`）。証明は先頭から探す `Ops.lookup` について書き、2 つが等しいこと（`index_eq`）で実装につなぐ。式の構文解析は std で約 2 倍速くなった（固定のパーサの 4.4 倍 → 2.4 倍）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

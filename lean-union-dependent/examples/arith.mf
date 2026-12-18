@@ -1,0 +1,48 @@
+-- 仮定のある定理: 導出を入力にとって、場合分けする
+#use udep
+
+nat ::= zero | succ[nat]
+
+type plus[nat, nat, nat]
+
+---------------- plusZ
+plus[zero, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[succ[M], N, succ[R]]
+
+plusZero :: N : nat -> plus[N, zero, N]
+plusZero[zero, plusZ]
+plusZero[succ[M], plusS[D]] :- plusZero[M, D]
+
+-- M + N = R ならば M + (N+1) = R+1
+plusSucc :: D : plus[M, N, R] -> plus[M, succ[N], succ[R]]
+plusSucc[plusZ, plusZ]
+plusSucc[plusS[D], plusS[E]] :- plusSucc[D, E]
+
+-- 交換法則
+plusComm :: N : nat, D : plus[M, N, R] -> plus[N, M, R]
+plusComm[N, plusZ, E] :- plusZero[N, E]
+plusComm[N, plusS[D], F] :- plusComm[N, D, E], plusSucc[E, F]
+
+-- 足し算は関数: 答えが「ある」(Σ)
+plusTotal :: M : nat, N : nat -> R : nat, plus[M, N, R]
+plusTotal[zero, N, N, plusZ]
+plusTotal[succ[M], N, succ[R], plusS[D]] :- plusTotal[M, N, R, D]
+
+-- 答えは 1 つ
+type eq[nat, nat]
+
+---------------- refl
+eq[N, N]
+
+-- 等しさの場合分けで、索引が 1 つにまとまる
+eqSucc :: eq[A, B] -> eq[succ[A], succ[B]]
+eqSucc[refl, refl]
+
+plusUnique :: D : plus[M, N, R], E : plus[M, N, S] -> eq[R, S]
+plusUnique[plusZ, plusZ, refl]
+plusUnique[plusS[D], plusS[E], Q] :- plusUnique[D, E, P], eqSucc[P, Q]
+
+?- plusTotal[succ[succ[zero]], succ[zero], R, D]

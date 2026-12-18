@@ -20,7 +20,7 @@
 | 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
 | 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
-| 5 | [lean-union-dependent](lean-union-dependent/)（未着手。方針のみ） | 0% | 0% | 0% |
+| 5 | [lean-union-dependent](lean-union-dependent/)（試作） | 30% | 0% | 0% |
 | 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
 
 4 つの段は、どれも README の「終わりの条件」を満たしている。

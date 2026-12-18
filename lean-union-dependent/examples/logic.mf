@@ -1,0 +1,44 @@
+-- union は「または」、bot は「偽」
+#use udep
+
+nat ::= zero | succ[nat]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[zero]
+
+odd[N]
+---------------- evS
+even[succ[N]]
+
+even[N]
+---------------- odS
+odd[succ[N]]
+
+-- 「または」の除去は、構成子での場合分け（値に頭の名前があるので、タグがなくても分けられる）
+flip :: D : even[N] | odd[N] -> even[succ[N]] | odd[succ[N]]
+flip[evZ, odS[evZ]]
+flip[evS[D], odS[evS[D]]]
+flip[odS[D], evS[odS[D]]]
+
+-- すべての N は偶数か奇数
+evenOrOdd :: N : nat -> even[N] | odd[N]
+evenOrOdd[zero, evZ]
+evenOrOdd[succ[M], P] :- evenOrOdd[M, D], flip[D, P]
+
+-- 否定は bot への関数。索引の合う構成子がないので、節がなくても覆えている
+type eq[nat, nat]
+
+---------------- refl
+eq[N, N]
+
+zeroNotSucc :: eq[zero, succ[N]] -> bot
+
+oddNotZero :: odd[zero] -> bot
+
+-- 偽からは何でも出る
+exFalso :: bot -> eq[zero, succ[zero]]
+
+?- evenOrOdd[succ[succ[succ[zero]]], P]

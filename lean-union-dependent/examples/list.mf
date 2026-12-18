@@ -1,0 +1,45 @@
+-- 型の引数のある値の型と、値の型の部分型
+#use udep
+
+nat ::= zero | succ[nat]
+list[T] ::= nil | cons[T, list[T]]
+
+type append[list[T], list[T], list[T]]
+
+---------------- appNil
+append[nil, L, L]
+
+append[A, B, C]
+---------------- appCons
+append[cons[X, A], B, cons[X, C]]
+
+appendNil :: L : list[T] -> append[L, nil, L]
+appendNil[nil, appNil]
+appendNil[cons[X, L], appCons[D]] :- appendNil[L, D]
+
+appendTotal :: A : list[T], B : list[T] -> C : list[T], append[A, B, C]
+appendTotal[nil, B, B, appNil]
+appendTotal[cons[X, A], B, cons[X, C], appCons[D]] :- appendTotal[A, B, C, D]
+
+-- 結合法則: (A ++ B) ++ C = A ++ (B ++ C)。
+-- 索引は Prolog の項に残らないので、「ある」の値は入力の値から計算して返す
+appendAssoc :: A : list[T], B : list[T], C : list[T] ->
+    AB : list[T], BC : list[T], R : list[T],
+    append[A, B, AB], append[AB, C, R], append[B, C, BC], append[A, BC, R]
+appendAssoc[nil, B, C, B, BC, BC, appNil, F, F, appNil] :- appendTotal[B, C, BC, F]
+appendAssoc[cons[X, A], B, C, cons[X, AB], BC, cons[X, R], appCons[D], appCons[E], F, appCons[G]] :-
+  appendAssoc[A, B, C, AB, BC, R, D, E, F, G]
+
+-- 偶数と奇数の値の型。even は nat の部分型（再帰する型どうしの部分型は、仮定を置いて調べる）
+even ::= zero | succ[odd]
+odd ::= succ[even]
+
+double :: N : nat -> M : even
+double[zero, zero]
+double[succ[N], succ[succ[M]]] :- double[N, M]
+
+forget :: N : even -> nat
+forget[N, N]
+
+?- appendAssoc[cons[zero, nil], cons[succ[zero], nil], nil, AB, BC, R, D, E, F, G]
+?- double[succ[succ[zero]], M]

@@ -1,0 +1,22 @@
+name = "union-dependent"
+defaultTargets = ["UDep", "ludep"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[lean_lib]]
+name = "UDep"
+
+[[lean_exe]]
+name = "ludep"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"
