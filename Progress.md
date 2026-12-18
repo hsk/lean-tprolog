@@ -19,7 +19,7 @@
 | 2 | [lean-prolog](lean-prolog/) | 70% | 40% | 30% |
 | 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
 | 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
-| 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 80% | 75% | 65% |
+| 4 | [lean-union-poly-dependent](lean-union-poly-dependent/) | 80% | 75% | 80% |
 | 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
 
 4 つの段は、どれも README の「終わりの条件」を満たしている。
@@ -76,12 +76,12 @@
   - 核の健全性（`errors_sound`）。
   - 1 段目の往復（`roundtrip`、`roundtrip_rule`）と、構文解析の健全性と完全性。
   - 残り: 節を木に直す部分（`Compile.lean`。信じなくてよい作りにしてある）。核の完全性。
-- **論文**（[paper-draft.md](lean-union-poly-dependent/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。
-  - 足りないもの: 項の書き方と `apply` の書き方の比較の数字。「詰まった回数」は人が書いて測る必要がある。
-  - 新規性の主張もまだ決めていない。
+- **論文**（[paper-draft.md](lean-union-poly-dependent/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。例と検査の時間（§8）を測って入れた。
+  - 足りないもの: 項と `apply` の比較での「詰まった回数」。人が書いて測る必要がある（測り方は §9 に書いた）。
+  - 主張は §1 に 4 つ並べた。これでよいかは未確認。
 
 ## 次の候補
 
-1. lean-union-poly-dependent の論文を仕上げる（比較の数字を測り、新規性を決める）。
+1. lean-union-poly-dependent の論文: 詰まった回数を測る（人の作業）。主張を確定する。
 2. 2 段目（Prolog）の証明を広げる（否定と `findall`）。
 3. lean-mixfix の残り（指示の書き方の仕様、印を消しても同じこと）。
