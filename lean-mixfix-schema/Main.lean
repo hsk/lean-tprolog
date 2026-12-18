@@ -8,7 +8,7 @@ open Mixfix
 partial def collect (dirs : List System.FilePath) (found : List (String × String))
     (src : String) : IO (List (String × String)) := do
   let mut found := found
-  for name in usedNames src do
+  for name in usedNamesText src do
     if found.any (·.1 == name) then continue
     for dir in dirs do
       let path := dir / s!"{name}.mf"
@@ -22,7 +22,7 @@ def load (path : String) (ops : Ops) : IO (Ops × List Tree) := do
   let src ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
   let files ← collect [dir, "lib", "../lean-mixfix/lib"] [] src
-  match parseProgram src ops (fun n => List.lookup n files) with
+  match readProgram src ops (fun n => List.lookup n files) with
   | .ok r => return r
   | .error e => throw (IO.userError s!"{path}:{e}")
 

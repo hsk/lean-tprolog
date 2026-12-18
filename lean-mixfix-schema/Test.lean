@@ -8,7 +8,7 @@ def main : IO UInt32 := do
   let std ← IO.FS.readFile "../lean-mixfix/lib/std.mf"
   let own ← IO.FS.readFile "lib/schema.mf"
   let files : String → Option String := fun n => [("std", std), ("schema", own)].lookup n
-  let .ok (ops, defs) := parseProgram
+  let .ok (ops, defs) := readProgram
       "#use std\n#use schema\nm ::= int | m + m | m * m\ns ::= ident | (s | s) | i\nb ::= block[m, many[s]]\nc ::= d\nd ::= c | leaf | - d" [] files
     | IO.println "NG スキーマが読めません"; return 1
   let .ok g := Schema.ofItems defs | IO.println "NG 文法にできません"; return 1
@@ -32,7 +32,7 @@ def main : IO UInt32 := do
     | .error e => failures := failures + 1; IO.println s!"NG {src}: {e}"
   -- 変換
   let header := "#use std\n#use schema\nir ::= lit[int] | add[ir, ir] | mul[ir, ir]\n"
-  let .ok (ops2, d2) := parseProgram (header ++
+  let .ok (ops2, d2) := readProgram (header ++
       "e : ir ::= x:int => lit[x] | a:e + b:e => add[a, b] | a:e * b:e => mul[a, b] | - a:e => mul[lit[0], a]") [] files
     | IO.println "NG 変換が読めません"; return 1
   let .ok g2 := Schema.ofItems d2 | IO.println "NG 文法"; return 1
@@ -50,7 +50,7 @@ def main : IO UInt32 := do
   for bad in ["e : ir ::= x:int => x", "e : ir ::= x:int => lit[y]", "e : ir ::= a:e + b:e => add[a]",
       "e : ir ::= x:ident => lit[x]", "e : ir ::= x:nothing => lit[0]"] do
     extra := extra + 1
-    let .ok (_, d) := parseProgram (header ++ bad) [] files | failures := failures + 1; continue
+    let .ok (_, d) := readProgram (header ++ bad) [] files | failures := failures + 1; continue
     let .ok g := Schema.ofItems d | failures := failures + 1; continue
     let .ok tr := Schema.transOfItems d | failures := failures + 1; continue
     if Schema.wellTyped g tr then failures := failures + 1; IO.println s!"NG 通ってしまった: {bad}"
@@ -59,7 +59,7 @@ def main : IO UInt32 := do
   for (rule, want) in [("e : ir ::= x:int => seq[lit[x], lit[x]]", true), ("e : ir ::= x:int => seq[]", true),
       ("e : ir ::= x:int => seq[many[lit[x]]]", false)] do
     extra := extra + 1
-    let .ok (_, d) := parseProgram (header2 ++ rule) [] files | failures := failures + 1; continue
+    let .ok (_, d) := readProgram (header2 ++ rule) [] files | failures := failures + 1; continue
     let .ok g := Schema.ofItems d | failures := failures + 1; continue
     let .ok tr := Schema.transOfItems d | failures := failures + 1; continue
     if Schema.wellTyped g tr != want then failures := failures + 1; IO.println s!"NG 型の検査 {rule}（期待 {want}）"

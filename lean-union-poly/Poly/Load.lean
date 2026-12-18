@@ -141,8 +141,8 @@ def readItems (ops : Ops) (trees : List Tree) (known : Grammar := []) : Except E
   return { grammar, sigs, program := src.program, queries := src.queries, ops, names, totals }
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (_, ptrees) ← parseProgram prelude' [] (fun n => List.lookup n files)
-  let (ops, trees) ← parseProgram text [] (fun n => List.lookup n files)
+  let (_, ptrees) ← readProgram prelude' [] (fun n => List.lookup n files)
+  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
   let builtinDefs ← readItems ops (ptrees.filter fun
     | .node _ (.mix "_::=_") _ => true
     | _ => false)
@@ -170,7 +170,7 @@ partial def showable : Pat → Pat
 
 def showType (ops : Ops) (T : Pat) : String :=
   match print ops (showable T) with
-  | .ok s => s
+  | .ok s => pretty s
   | .error _ => (showable T).dump
 
 def showErr (ops : Ops) (names : List String) (e : Err) : String :=

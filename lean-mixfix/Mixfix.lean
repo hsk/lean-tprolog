@@ -3,3 +3,4 @@ import Mixfix.Lexer
 import Mixfix.Ops
 import Mixfix.Parser
 import Mixfix.Printer
+import Mixfix.Literal

@@ -159,7 +159,7 @@ def checkClause (m : Modes) (c : Clause) : Except String Unit := do
 partial def collectUsed (dirs : List System.FilePath) (found : List (String × String))
     (src : String) : IO (List (String × String)) := do
   let mut found := found
-  for name in usedNames src do
+  for name in usedNamesText src do
     if found.any (·.1 == name) then continue
     for dir in dirs do
       let path := dir / s!"{name}.mf"
@@ -196,9 +196,9 @@ maplist[F, [X | Xs], [Y | Ys]] :- call[F, X, Y], maplist[F, Xs, Ys]
 "
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (_, trees) ← parseProgram text [] (fun n => List.lookup n files)
+  let (_, trees) ← readProgram text [] (fun n => List.lookup n files)
   let src ← trees.foldlM addItem {}
-  let (_, lib) ← parseProgram prelude' [] (fun n => List.lookup n files)
+  let (_, lib) ← readProgram prelude' [] (fun n => List.lookup n files)
   let lib ← lib.foldlM addItem {}
   -- 組み込みの節は、位置を持たない
   let extra := (lib.program.filter fun c => !src.program.any fun d => sameHead c.head d.head).map
@@ -222,7 +222,7 @@ partial def toHedge (names : List String) : Term → Hedge Unit
 
 def show' (ops : Ops) (t : Term) (names : List String := []) : String :=
   match print ops (toHedge names t) with
-  | .ok s => s
+  | .ok s => pretty s
   | .error _ => (toHedge names t).dump
 
 def runQuery (p : Program) (q : Query) (limit : Nat := 10) (fuel : Nat := 1000000)

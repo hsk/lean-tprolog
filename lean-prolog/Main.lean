@@ -19,7 +19,7 @@ def main (args : List String) : IO UInt32 := do
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
     let files ← collectUsed [dir, "lib", "../lean-mixfix/lib"] [] text
-    let ops := match parseProgram text [] (fun n => List.lookup n files) with
+    let ops := match readProgram text [] (fun n => List.lookup n files) with
       | .ok (ops, _) => ops
       | .error _ => []
     let mut failed := false

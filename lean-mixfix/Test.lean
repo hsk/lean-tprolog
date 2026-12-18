@@ -254,5 +254,35 @@ def main : IO UInt32 := do
     if !ok then
       failures := failures + 1
       if failures ≤ 10 then IO.println s!"NG 下限の往復 {h.dump}: {(print weird h).toOption}"
+  -- 文字列と数
+  let litCases : List (String × Option String) := [
+    ("f[\"a b\", x]", some "f[\"a b\", x]"), ("x = \"q\\\"\\\\\\n\"", some "x = \"q\\\"\\\\\\n\""),
+    ("-- \"x\n y", some "y"), ("/- \" -/ y = \"z\"", some "y = \"z\""), ("\"abc", none),
+    ("a = 1a", none), ("a = 12", some "a = 12"), ("f[\"\", \"日本語 :: ()\"]", some "f[\"\", \"日本語 :: ()\"]")]
+  for (src, want) in litCases do
+    count := count + 1
+    match readExpr table src, want with
+    | .ok t, some w =>
+      match printPretty table t.erase with
+      | .ok p =>
+        if p != w && !(p.replace " " "" == w.replace " " "") then
+          failures := failures + 1; IO.println s!"NG 文字列の表示 {src}: {p}（期待 {w}）"
+        else if (readExpr table p).toOption.map (·.erase) != some t.erase then
+          failures := failures + 1; IO.println s!"NG 文字列の往復 {src}: {p}"
+      | .error e => failures := failures + 1; IO.println s!"NG 文字列の表示 {src}: {e}"
+    | .error _, none => pure ()
+    | .ok t, none => failures := failures + 1; IO.println s!"NG 読めてしまった {src}: {t.dump}"
+    | .error e, some _ => failures := failures + 1; IO.println s!"NG {src}: {e}"
+  -- 文字列の位置は変わらない（変換は長さを保つ）
+  count := count + 1
+  match readExpr table "f[\"a\\nb\", x]" with
+  | .ok (.node _ _ [_, .node sp _ _]) =>
+    if sp.start != ⟨1, 11⟩ then failures := failures + 1; IO.println s!"NG 文字列の後の位置 {sp.start}"
+  | _ => failures := failures + 1; IO.println "NG 文字列の後の位置が読めません"
+  -- 文字列の値
+  for v in ["", "abc", "a b\n\"\\", "日本語"] do
+    count := count + 1
+    if (strName? v).bind strValue? != some v then
+      failures := failures + 1; IO.println s!"NG 文字列の値 {repr v}"
   IO.println s!"{count} 件中 {failures} 件が失敗（往復は {trees.length} 件）"
   return if failures == 0 then 0 else 1

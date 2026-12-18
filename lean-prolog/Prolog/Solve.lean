@@ -9,7 +9,7 @@ import Prolog.Term
 再帰しないので、深い再帰でも Lean のスタックは伸びない。
 -/
 namespace Prolog
-open Mixfix (Label Span)
+open Mixfix (Label Span strValue? strName? isWordChar)
 
 structure Clause where
   name : String
@@ -136,12 +136,21 @@ def nil : Term := .node none (.sym "[]") []
 def cons (h t : Term) : Term := .node none (.mix "[_|_]") [h, t]
 def list (ts : List Term) : Term := ts.foldr cons nil
 
-/-- 1 文字の名前を並べたリストなら、つないだ文字列。 -/
+/-- 1 文字の名前（か、1 文字の文字列）を並べたリストなら、つないだ文字列。 -/
 partial def charsOf : Term → Option String
   | .node _ (.sym "[]") [] => some ""
   | .node _ (.mix "[_|_]") [.node _ (.sym c) [], t] =>
+    let c := (strValue? c).getD c
     if c.length = 1 then (charsOf t).map (c ++ ·) else none
   | _ => none
+
+/-- 1 文字を項にする。語の文字なら名前、それ以外は 1 文字の文字列。 -/
+def charTerm (c : Char) : Term :=
+  .node none (.sym (if isWordChar c then c.toString else (strName? c.toString).getD c.toString)) []
+
+/-- 文字列にする。語の文字だけなら名前、それ以外は文字列の語。 -/
+def textTerm (s : String) : Term :=
+  .node none (.sym (if s.toList.all isWordChar then s else (strName? s).getD s)) []
 
 /-- 置き換えに出てくる変数と重ならない、次の番号。 -/
 def freshAfter (next : Nat) (σ : Subst) : Nat :=
@@ -311,7 +320,7 @@ def addArgs : Term → List Term → Option Term
 
 /-- 名前（`.sym`）なら、その文字列。 -/
 def name? : Term → Option String
-  | .node _ (.sym s) [] => some s
+  | .node _ (.sym s) [] => some ((strValue? s).getD s)
   | _ => none
 
 /-- 新しい節にするために、変数を 0 から振り直す。 -/
@@ -410,14 +419,14 @@ def step (limit : Nat) (m : Machine) : Step :=
     | .atomChars a l =>
       match a with
       | .node _ (.sym s) [] =>
-        m.unifyThen l (list (s.toList.map fun c => .node none (.sym c.toString) [])) rest
+        m.unifyThen l (list ((strValue? s).getD s |>.toList.map charTerm)) rest
       | _ =>
         match charsOf l with
-        | some s => m.unifyThen a (.node none (.sym s) []) rest
+        | some s => m.unifyThen a (textTerm s) rest
         | none => error "atomChars の両側とも値が決まっていません"
     | .atomLength a n =>
       match a with
-      | .node _ (.sym s) [] => m.unifyThen n (int s.length) rest
+      | .node _ (.sym s) [] => m.unifyThen n (int ((strValue? s).getD s).length) rest
       | _ => error "atomLength の第 1 引数は名前か数です"
     | .call =>
       match g with
@@ -439,7 +448,7 @@ def step (limit : Nat) (m : Machine) : Step :=
         | none => error "readFile の第 1 引数は、ファイル名（名前）です"
         | some path =>
           match m.files.lookup path with
-          | some text => m.unifyThen c (.node none (.sym text) []) rest
+          | some text => m.unifyThen c (textTerm text) rest
           | none => .done { m with need := some path } none
       | .node _ (.sym "writeFile") [p, c] | .node _ (.sym "appendFile") [p, c] =>
         let append := match g with | .node _ (.sym "appendFile") _ => true | _ => false

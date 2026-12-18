@@ -6,7 +6,7 @@ open Mixfix
 partial def collect (dirs : List System.FilePath) (found : List (String × String))
     (src : String) : IO (List (String × String)) := do
   let mut found := found
-  for name in usedNames src do
+  for name in usedNamesText src do
     if found.any (·.1 == name) then continue
     for dir in dirs do
       let path := dir / s!"{name}.mf"
@@ -22,7 +22,7 @@ def main (args : List String) : IO UInt32 := do
   -- ファイルと同じ場所、次に `lib/`
   let dir := (System.FilePath.mk path).parent.getD "."
   let files ← collect [dir, "lib"] [] src
-  match parseProgram src [] (fun n => List.lookup n files) with
+  match readProgram src [] (fun n => List.lookup n files) with
   | .error e => IO.eprintln s!"{path}:{e}"; return 1
   | .ok (_, trees) =>
     for t in trees do

@@ -28,13 +28,13 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 
 - 節は横線、`:-`、`where` のどれでもよい。事実はそのまま書く
 - 大文字（ギリシャ大文字を含む）で始まる名前は変数。`_` は無名変数
-- 項は名前、`f[a, b]`、宣言した演算子、リスト `[a, b]` `[H | T]` `[]`
+- 項は名前、数（`12`）、文字列（`"a b\n"`。`atomChars` と `atomLength` が使える。[examples/string.mf](examples/string.mf)）、`f[a, b]`、宣言した演算子、リスト `[a, b]` `[H | T]` `[]`
 - 名前には日本語などの UTF-8 が使える。名前に `_` は使えない（`atomChars` のように書く）
 - 条件分岐は `when C then T else E`。条件は最初の答えだけを使う
 - 組み込み: `,` `|` `true` `fail` `!` `\+` `=` `!=` `==` `\==` `is` `<` `>` `<=` `>=` `=:=` `=\=`
   `integer` `atom` `var` `nonvar` `findall` `write` `nl` `atomChars` `atomLength`
   `call[F, A, …]` `assertz` `asserta` `retract`（`assertz` と `asserta` は事実か、規則 `clause[頭, 本体]`。本体は `,` でつなぐ）
-  `readFile[パス, 中身]` `writeFile[パス, 中身]` `appendFile[パス, 中身]`（パスと中身は名前。読み書きは `lprolog` を実行したディレクトリから。書き込みは実行が終わってから反映する。名前に `.` は書けないので、今のところ拡張子付きのファイル名は使えない）
+  `readFile[パス, 中身]` `writeFile[パス, 中身]` `appendFile[パス, 中身]`（パスと中身は名前。読み書きは `lprolog` を実行したディレクトリから。書き込みは実行が終わってから反映する。拡張子付きのファイル名は文字列で書く（`readFile["in.txt", C]`）。読んだ中身は文字列）
   `throw[E]` `catch[G, C, R]`（`G` の実行中に `throw` された `E` が `C` に合えば、選択点を捨てて `R` を実行する。合わなければ外側へ。受ける `catch` がなければ「捕まえられない例外」のエラー）
 - 組み込みと同じ名前の節は定義できない
 - 最初から使える述語: `append` `member` `reverse` `length` `between` `select`
@@ -100,4 +100,4 @@ det add[_, _, _]
 
 ## まだないもの
 
-型、文字列。メモリは Lean の参照カウントで回収される。
+型。メモリは Lean の参照カウントで回収される。

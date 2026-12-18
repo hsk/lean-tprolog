@@ -29,12 +29,14 @@
 ## 1. lean-mixfix（構文）
 
 - **実装**: 読み書き、演算子・規則・名前の宣言、`#use`、エラーの位置。演算子の表は連想配列で引く。
-  - 残り: `[ ]` の中の `|` に括弧が要ること、数と名前の区別、文字列。括弧で始まる式の範囲が `(` を含まない件（README に記録、仕様の決定待ち）。
+  - 文字列と、数と名前の区別（`Literal.lean`）を足した。括弧で囲んだ式の範囲に括弧を含めた。
+  - 残り: `[ ]` の中の `|` に括弧が要ること。
 - **証明**:
   - 往復（`roundtrip`、`roundtrip_rule`）。
   - 式の構文解析の健全性と完全性（`reads_unique`）。
   - 横線の規則（`RuleItem`）、`#rule` と `#name`（`TermItem`）、項目の区切り（`Items`）。
   - ファイル全体（`file_iff`）。
+  - 文字列の変換は、`"` のない入力を変えないこと（`expandSrc_of_noQuote`）を証明した。変換そのものの正しさはテストで確かめた。
   - 残り: `#op` などの指示の後ろの書き方の仕様（今は実装の関数をそのまま使っている）。もう 1 つは、項目を切るための印（`para`、`ruled`）を消しても読み方が変わらないこと。
 - **論文**（[docs/paper-draft.md](lean-mixfix/docs/paper-draft.md)）: 全部の節がある。新規性の主張は保留中で、要確認が 2 か所ある。
 
@@ -51,7 +53,7 @@
 ## 2. lean-prolog
 
 - **実装**: gdis_prolog の形の機械で動く。失敗の説明（`Explain.lean`）もある。
-  - 決定性の宣言（`det`）を足した。例外（`throw` と `catch`、健全性の証明も直した）も足した。規則の `assertz`（`clause[頭, 本体]`）も足した。ファイルの入出力（`readFile` `writeFile` `appendFile`）も足した。残り: 文字列（lean-mixfix の側で作る）。
+  - 決定性の宣言（`det`）を足した。例外（`throw` と `catch`、健全性の証明も直した）も足した。規則の `assertz`（`clause[頭, 本体]`）も足した。ファイルの入出力（`readFile` `writeFile` `appendFile`）も足した。文字列も使える（lean-mixfix の `Literal.lean`）。
 - **証明**: 答えの健全性（`solve_sound`）だけ。
   - 残り: 否定、`findall`、`call` の中身。`assertz` の後の答え。モードの検査。読み込み。
   - 失敗の説明は証明していない。

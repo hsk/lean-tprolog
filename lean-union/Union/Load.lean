@@ -52,7 +52,7 @@ def sigOf (g : Grammar) (sp : Span) (head types : Tree) : Except Error Sig := do
     return ⟨l, ins, outs⟩
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (ops, trees) ← parseProgram text [] (fun n => List.lookup n files)
+  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
   let grammar ← Schema.ofItems trees
   let mut sigs : List Sig := []
   let mut src : Prolog.Source := {}
@@ -70,7 +70,7 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
 /-- 型の表示。 -/
 def showType (ops : Ops) (T : Pat) : String :=
   match print ops T with
-  | .ok s => s
+  | .ok s => pretty s
   | .error _ => T.dump
 
 def showErr (ops : Ops) (names : List String) (e : Err) : String :=

@@ -10,7 +10,7 @@ def lib : IO (List (String × String)) := do
 def run (body : String) : IO (Except String (List (List String))) := do
   let files ← lib
   let text := "#use prolog\n" ++ body
-  match parseSource text files, parseProgram text [] (fun n => List.lookup n files) with
+  match parseSource text files, readProgram text [] (fun n => List.lookup n files) with
   | .ok src, .ok (ops, _) =>
     for c in src.program do
       if let .error e := checkClause src.modes c then return .error e
@@ -72,6 +72,11 @@ def cases : List (String × String × List (List String)) := [
   ("例外の値", "?- catch[(Y = f[Z], throw[err[Y]]), err[V], true]", [["Y = G0, Z = G1, V = f[G1]"]]),
   ("規則の assertz", "?- assertz[clause[twice[X, Y], (Y is X * 2)]], twice[4, R]\n?- twice[5, R]", [["X = G0, Y = G1, R = 8"], ["R = 10"]]),
   ("規則の asserta と本体の連言", "p[1]\n?- asserta[clause[q[X], (p[X], X > 0)]], q[Y]", [["X = G0, Y = 1"]]),
+  ("文字列の長さと文字", "?- atomLength[\"a b\", N], atomChars[\"a b\", L]", [["N = 3, L = [a, \" \", b]"]]),
+  ("文字列は同じ値と単一化できる", "p[\"x y\"]\n?- p[S], S == \"x y\"\n?- p[\"x z\"]", [["S = \"x y\""], ["いいえ"]]),
+  ("write は文字列を戻す", "?- write[\"a\\n\"], nl", [["\"a\\n\"", "はい"]]),
+  ("文字から文字列", "?- atomChars[A, [h, \" \", i]]", [["A = \"h i\""]]),
+  ("数と名前", "p[12]\n?- p[X], integer[X]\n?- atom[abc], \\+ atom[12]", [["X = 12"], ["はい"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/
@@ -106,7 +111,7 @@ def main : IO UInt32 := do
   -- 失敗の説明
   let files ← lib
   let typing := "#use prolog\n#op 5 none _⊢_:_\n#op 15 right _=>_\n\ninteger[I]\n------ T-Int\nG ⊢ I : int\n\nG ⊢ E1 : (S => T)   G ⊢ E2 : S\n------ T-App\nG ⊢ app[E1, E2] : T\n\n?- empty ⊢ app[1, 2] : T\n?- empty ⊢ foo[1] : T"
-  match parseSource typing files, parseProgram typing [] (fun n => List.lookup n files) with
+  match parseSource typing files, readProgram typing [] (fun n => List.lookup n files) with
   | .ok src, .ok (ops, _) =>
     let texts := src.queries.map fun q => "\n".intercalate (whyNot ops src.program q)
     match parseSource "#use prolog\np[1]\np[2]\neven[2]\n?- forall[p[X], even[X]]" files with

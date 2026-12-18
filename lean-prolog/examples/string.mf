@@ -1,0 +1,8 @@
+-- 文字列と数: "…" は 1 つの値。\n \t \" \\ が使える
+#use prolog
+
+?- atomLength["こんにちは", N]
+?- atomChars["a b", L]
+?- atomChars[A, [h, " ", i]]
+?- write["改行\n入り"], nl
+?- X = 12, integer[X]
