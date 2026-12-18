@@ -122,6 +122,7 @@ def cases : List (String × String × Option String) := [
   ("相互再帰", "even :: nat\nodd :: nat\n\n---------------- evenZ\neven[zero]\n\nodd[N]\n---------------- evenS\neven[succ[N]]\n\neven[N]\n---------------- oddS\nodd[succ[N]]\n\ntheorem pe[D : even[N]] shows even[succ[succ[N]]]\nproof pe[evenZ] by evenS[oddS[evenZ]]\nproof pe[evenS[E]] by evenS[po[E]]\n\ntheorem po[D : odd[N]] shows odd[succ[succ[N]]]\nproof po[oddS[E]] by oddS[pe[E]]", none),
   ("相互の循環", "theorem f[N : nat] shows plus[zero, zero, succ[zero]]\nproof f[N] by g[N]\ntheorem g[N : nat] shows plus[zero, zero, succ[zero]]\nproof g[N] by f[N]", some "停止"),
   ("和で小さくなる", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], N] by f[N, M]", none),
+  ("4 つの和で小さくなる", "theorem f[M : nat, N : nat, P : nat, Q : nat] shows plus[zero, zero, zero]\nproof f[zero, N, P, Q] by plusZ\nproof f[succ[M], N, P, Q] by f[N, P, Q, M]", none),
   ("和が小さくならない", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], N] by f[succ[N], M]", some "停止"),
   ("同じ引数を 2 回使うと和は使えない", "theorem f[M : nat, N : nat] shows plus[zero, zero, zero]\nproof f[zero, N] by plusZ\nproof f[succ[M], zero] by plusZ\nproof f[succ[M], succ[N]] by f[succ[M], succ[M]]", some "停止"),
   ("規則の引数の中の cases", "theorem f[N : nat] shows le[succ[N], succ[N]]\nproof f[N] by leS[(cases N with (zero => leZ | succ[M] => leS[(cases M with (zero => leZ | succ[K] => f[K]))]))]", none),

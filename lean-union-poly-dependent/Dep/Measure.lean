@@ -12,7 +12,7 @@ namespace Dep
 /-- 位置の選び方。1 つ、なし、2 つ以上の和の順。 -/
 def choices (width : Nat) : List (List Nat) :=
   let all := (List.range width).foldl (fun acc i => acc ++ acc.map (· ++ [i])) [[]]
-  (List.range (min width 3 + 1)).flatMap (fun k =>
+  (List.range (min width 4 + 1)).flatMap (fun k =>
     all.filter (·.length == (if k == 0 then 1 else if k == 1 then 0 else k)))
 
 /-- 呼び出し `(呼ぶ側, 記録)` が循環しなければ、順位を返す。 -/
