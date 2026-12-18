@@ -22,9 +22,10 @@ theorem isName_iff {ops : Ops} {w : String} :
 
 /-- 引数の始まりの判定は、仕様と実装で同じ。 -/
 theorem startsArg_iff {ops : Ops} {app : Op} {t : Token} :
-    StartsArg ops app t ↔ startsArg ops app t.text = true ∧ ¬ (t.text = "_" ∧ t.glued = true) := by
+    StartsArg ops app t ↔ t.detached = false ∧ startsArg ops app t.text = true ∧ ¬ (t.text = "_" ∧ t.glued = true) := by
   have hk : ∀ p : Op, p.kind = .op ↔ (p.kind == .op) = true := fun p => isOp_iff.symm
-  unfold StartsArg startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]; unfold Ops.inner
+  unfold StartsArg; apply and_congr_right; intro _
+  unfold startsArg; simp only [Ops.lookup_prefixOf, Ops.lookup_reserved, Ops.lookup_inner]; unfold Ops.inner
   cases ops.prefixOf t.text with
   | some o =>
     simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, Bool.not_eq_true',
@@ -59,26 +60,26 @@ theorem fail_ok {α : Type} {s : State} {m : String} {r : α} (h : s.fail m = .o
 section
 variable (ops : Ops)
 
-def SExpr (f : Nat) : Prop := ∀ m s t s', expr ops f m s = .ok (t, s') → Joined s.toks →
+def SExpr (f : Nat) : Prop := ∀ m s t s', expr ops f m s = .ok (t, s') →
   ∃ ws level, s.toks = ws ++ s'.toks ∧ Expr ops m s'.toks.head? ws t.erase level ∧
     Stops ops m level s'.toks.head?
 
-def SLoop (f : Nat) : Prop := ∀ m left level s t s', loop ops f m left level s = .ok (t, s') → Joined s.toks →
+def SLoop (f : Nat) : Prop := ∀ m left level s t s', loop ops f m left level s = .ok (t, s') →
   ∀ W, Expr ops m s.toks.head? W left.erase level →
   ∃ ws level', s.toks = ws ++ s'.toks ∧ Expr ops m s'.toks.head? (W ++ ws) t.erase level' ∧
     Stops ops m level' s'.toks.head?
 
-def SHoles (f : Nat) : Prop := ∀ o ns stop s es p s', holes ops f o ns stop s = .ok (es, p, s') → Joined s.toks →
+def SHoles (f : Nat) : Prop := ∀ o ns stop s es p s', holes ops f o ns stop s = .ok (es, p, s') →
   ∃ ws₁ cs₁ ws₂ cs₂, s.toks = ws₁ ++ ws₂ ++ s'.toks ∧ es.map Hedge.erase = cs₁ ++ cs₂ ∧
     Inner ops ns ws₁ cs₁ ∧ RightEnd ops o s'.toks.head? ws₂ cs₂
 
-def SChildren (f : Nat) : Prop := ∀ s es p s', children ops f s = .ok (es, p, s') → Joined s.toks →
+def SChildren (f : Nat) : Prop := ∀ s es p s', children ops f s = .ok (es, p, s') →
   ∃ ws, s.toks = ws ++ s'.toks ∧ Args ops ws (es.map Hedge.erase)
 
-def STail (f : Nat) : Prop := ∀ start s t s', listTail ops f start s = .ok (t, s') → Joined s.toks →
+def STail (f : Nat) : Prop := ∀ start s t s', listTail ops f start s = .ok (t, s') →
   ∃ ws, s.toks = ws ++ s'.toks ∧ ListTail ops ws t.erase
 
-def SItems (f : Nat) : Prop := ∀ s es p s', items ops f s = .ok (es, p, s') → Joined s.toks →
+def SItems (f : Nat) : Prop := ∀ s es p s', items ops f s = .ok (es, p, s') →
   ∃ ws, s.toks = ws ++ s'.toks ∧ Args ops ws (es.map Hedge.erase) ∧ es ≠ []
 end
 
@@ -91,14 +92,14 @@ theorem Joined.tail {a : Token} {b : List Token} (h : Joined (a :: b)) : Joined 
 variable {ops : Ops}
 
 theorem sLoop {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) : SLoop ops (f + 1) := by
-  intro m left level ⟨T, eof⟩ t s' h hj W hW
+  intro m left level ⟨T, eof⟩ t s' h W hW
   unfold loop at h; simp only [Ops.lookup_infixOf, Ops.lookup_juxta] at h
   cases T with
   | nil =>
     cases h
     exact ⟨[], level, rfl, by simpa using hW, by rintro ⟨t, h, _⟩; cases h⟩
   | cons a T =>
-    dsimp only at h hj hW
+    dsimp only at h hW
     cases hi : ops.infixOf a.text with
     | none =>
       rw [hi] at h
@@ -125,26 +126,25 @@ theorem sLoop {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) : SL
           rw [hx] at h; cases h
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at hc
           rcases hc with (((hc | hc) | hc) | hc) | hc
-          · rw [hj a (by simp)] at hc; cases hc
-          · rw [h1.2.1 hc.1] at hc; cases hc.2
           · rw [(startsArg_iff.1 h1).1] at hc; cases hc
+          · rw [h1.2.2.1 hc.1] at hc; cases hc.2
+          · rw [(startsArg_iff.1 h1).2.1] at hc; cases hc
           · omega
           · omega
         · simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq,
             not_or, Nat.not_lt, Bool.not_eq_false] at hc
-          obtain ⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩ := hc
+          obtain ⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩ := hc
           obtain ⟨⟨arg, s1⟩, e1, h⟩ := bind_ok h
-          obtain ⟨wa, la, eT, ha, hs⟩ := he _ _ _ _ e1 hj
+          obtain ⟨wa, la, eT, ha, hs⟩ := he _ _ _ _ e1
           dsimp only at eT
-          have hj1 : Joined s1.toks := by rw [eT] at hj; exact hj.right
           cases wa with
           | nil => exact (expr_nonempty ha rfl).elim
           | cons a' wa =>
             rw [List.cons_append, List.cons.injEq] at eT
             obtain ⟨rfl, eT⟩ := eT
-            obtain ⟨w2, l2, e2, r2, st⟩ := hl _ _ _ _ _ _ h hj1 (W ++ a :: wa) (by
+            obtain ⟨w2, l2, e2, r2, st⟩ := hl _ _ _ _ _ _ h (W ++ a :: wa) (by
               rw [erase_node]
-              exact .app hx hW hi (startsArg_iff.2 ⟨h2, by simpa using h1⟩) h3 h4 ha hs)
+              exact .app hx hW hi (startsArg_iff.2 ⟨by simpa using h0, h2, by simpa using h1⟩) h3 h4 ha hs)
             refine ⟨a :: wa ++ w2, l2, ?_, by simpa using r2, st⟩
             show a :: T = _
             rw [eT, e2]; simp
@@ -161,10 +161,9 @@ theorem sLoop {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) : SL
         have := h'.1; have := h'.2; omega
       · simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt] at hc
         obtain ⟨⟨args, p, s1⟩, e1, h⟩ := bind_ok h
-        obtain ⟨w1, c1, w2, c2, eT, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e1 hj.tail
+        obtain ⟨w1, c1, w2, c2, eT, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e1
         dsimp only at eT
-        have hj1 : Joined s1.toks := by have := hj.tail; rw [eT] at this; exact this.right
-        obtain ⟨w3, l3, e3, r3, st⟩ := hl _ _ _ _ _ _ h hj1 (W ++ a :: w1 ++ w2) (by
+        obtain ⟨w3, l3, e3, r3, st⟩ := hl _ _ _ _ _ _ h (W ++ a :: w1 ++ w2) (by
           rw [erase_node, List.map_cons, ec]
           exact .infixOp hi hW hc.1 hc.2 hin hre)
         refine ⟨a :: w1 ++ w2 ++ w3, l3, ?_, by simpa using r3, st⟩
@@ -175,14 +174,14 @@ where
     cases h <;> simp at e
 
 theorem sHoles {f} (he : SExpr ops f) (hh : SHoles ops f) : SHoles ops (f + 1) := by
-  intro o ns stop s es p s' h hj
+  intro o ns stop s es p s' h
   cases ns with
   | nil =>
     unfold holes at h
     rcases ite_cases h with ⟨hc, h⟩ | ⟨hc, h⟩
     · obtain ⟨⟨e, s1⟩, e1, h⟩ := bind_ok h
       cases h
-      obtain ⟨ws, l, eT, r, st⟩ := he _ _ _ _ e1 hj
+      obtain ⟨ws, l, eT, r, st⟩ := he _ _ _ _ e1
       exact ⟨[], [], ws, [e.erase], by simpa using eT, rfl, .nil, .opened hc r st⟩
     · cases h
       exact ⟨[], [], [], [], rfl, rfl, .nil, .closed (by simpa using hc)⟩
@@ -192,20 +191,19 @@ theorem sHoles {f} (he : SExpr ops f) (hh : SHoles ops f) : SHoles ops (f + 1) :
     obtain ⟨⟨sp, s2⟩, e2, h⟩ := bind_ok h
     obtain ⟨⟨es', p', s3⟩, e3, h⟩ := bind_ok h
     cases h
-    obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1 hj
+    obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1
     obtain ⟨x, ex, hx⟩ := expect_ok e2
-    have hj1 : Joined s2.toks := by rw [eT, ex] at hj; exact hj.right.tail
-    obtain ⟨w1, c1, w2, c2, e4, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e3 hj1
+    obtain ⟨w1, c1, w2, c2, e4, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e3
     subst hx
     rw [ex] at r
     refine ⟨ws ++ x :: w1, e.erase :: c1, w2, c2, ?_, by rw [List.map_cons, ec]; rfl, .cons r hin, hre⟩
     rw [eT, ex, e4]; simp
 
 theorem sItems {f} (he : SExpr ops f) (hi : SItems ops f) : SItems ops (f + 1) := by
-  intro s es p s' h hj
+  intro s es p s' h
   unfold items at h
   obtain ⟨⟨e, s1⟩, e1, h⟩ := bind_ok h
-  obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1 hj
+  obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1
   dsimp only at h
   split at h
   · rename_i x rest ex
@@ -213,7 +211,7 @@ theorem sItems {f} (he : SExpr ops f) (hi : SItems ops f) : SItems ops (f + 1) :
     rcases ite_cases h with ⟨hc, h⟩ | ⟨_, h⟩
     · obtain ⟨⟨es', p', s3⟩, e3, h⟩ := bind_ok h
       cases h
-      obtain ⟨w2, e4, ha, hne⟩ := hi _ _ _ _ e3 (by rw [eT] at hj; exact hj.right.tail)
+      obtain ⟨w2, e4, ha, hne⟩ := hi _ _ _ _ e3
       dsimp only at e4
       refine ⟨ws ++ x :: w2, by rw [eT, e4]; simp, ?_, by simp⟩
       exact .more (by simpa using hc) r ha (by simpa using hne)
@@ -224,19 +222,19 @@ theorem sItems {f} (he : SExpr ops f) (hi : SItems ops f) : SItems ops (f + 1) :
   · exact (fail_ok h).elim
 
 theorem sChildren {f} (hi : SItems ops f) : SChildren ops (f + 1) := by
-  intro s es p s' h hj
+  intro s es p s' h
   unfold children at h
   split at h
   · rename_i x rest ex
     rcases ite_cases h with ⟨hc, h⟩ | ⟨_, h⟩
     · cases h
       exact ⟨[x], ex, .empty (by simpa using hc)⟩
-    · obtain ⟨ws, e, ha, _⟩ := hi _ _ _ _ h hj
+    · obtain ⟨ws, e, ha, _⟩ := hi _ _ _ _ h
       exact ⟨ws, e, ha⟩
   · exact (fail_ok h).elim
 
 theorem sTail {f} (he : SExpr ops f) (ht : STail ops f) : STail ops (f + 1) := by
-  intro start s t s' h hj
+  intro start s t s' h
   unfold listTail at h
   split at h
   · exact (fail_ok h).elim
@@ -245,7 +243,7 @@ theorem sTail {f} (he : SExpr ops f) (ht : STail ops f) : STail ops (f + 1) := b
   · cases h
     exact ⟨[x], ex, by rw [erase_node]; exact .nil (by simpa using hc)⟩
   obtain ⟨⟨e, s1⟩, e1, h⟩ := bind_ok h
-  obtain ⟨ws, l, eT, r, st⟩ := he _ _ _ _ e1 hj
+  obtain ⟨ws, l, eT, r, st⟩ := he _ _ _ _ e1
   dsimp only at h eT
   split at h
   · rename_i c more ec
@@ -255,7 +253,7 @@ theorem sTail {f} (he : SExpr ops f) (ht : STail ops f) : STail ops (f + 1) := b
       · exact (fail_ok h).elim
       obtain ⟨⟨t', s2⟩, e2, h⟩ := bind_ok h
       cases h
-      obtain ⟨w2, e3, ha⟩ := ht _ _ _ _ e2 (by rw [eT] at hj; exact hj.right.tail)
+      obtain ⟨w2, e3, ha⟩ := ht _ _ _ _ e2
       dsimp only at e3
       cases w2 with
       | nil => cases ha_nil ha
@@ -267,7 +265,7 @@ theorem sTail {f} (he : SExpr ops f) (ht : STail ops f) : STail ops (f + 1) := b
       · obtain ⟨⟨t', s2⟩, e2, h⟩ := bind_ok h
         obtain ⟨⟨sp, s3⟩, e3, h⟩ := bind_ok h
         cases h
-        obtain ⟨w2, l2, e4, r2, st2⟩ := he _ _ _ _ e2 (by rw [eT] at hj; exact hj.right.tail)
+        obtain ⟨w2, l2, e4, r2, st2⟩ := he _ _ _ _ e2
         obtain ⟨z, ez, hz⟩ := expect_ok e3
         dsimp only at e4 ez
         rw [ez] at e4 r2 st2
@@ -288,25 +286,25 @@ where
 
 theorem sExpr {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) (hc : SChildren ops f)
     (ht : STail ops f) : SExpr ops (f + 1) := by
-  intro m ⟨T, eof⟩ t s' h hj
+  intro m ⟨T, eof⟩ t s' h
   unfold expr at h
   cases T with
   | nil => exact (fail_ok h).elim
   | cons a T =>
-    dsimp only at h hj
+    dsimp only at h
     have next : ∀ {W left level s1}, loop ops f m left level s1 = .ok (t, s') → a :: T = W ++ s1.toks →
         Expr ops m s1.toks.head? W left.erase level →
         ∃ ws level, a :: T = ws ++ s'.toks ∧ Expr ops m s'.toks.head? ws t.erase level ∧
           Stops ops m level s'.toks.head? := by
       intro W left level s1 h e r
-      obtain ⟨w, l, e2, r2, st⟩ := hl _ _ _ _ _ _ h (by rw [e] at hj; exact hj.right) W r
+      obtain ⟨w, l, e2, r2, st⟩ := hl _ _ _ _ _ _ h W r
       exact ⟨W ++ w, l, by rw [e, e2]; simp, r2, st⟩
     split at h
     · rename_i o ho
       rcases ite_cases h with ⟨_, h⟩ | ⟨hm, h⟩
       · obtain ⟨_, h1, _⟩ := bind_ok h; exact (fail_ok h1).elim
       obtain ⟨⟨args, p, s1⟩, e1, h⟩ := bind_ok h
-      obtain ⟨w1, c1, w2, c2, eT, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e1 hj.tail
+      obtain ⟨w1, c1, w2, c2, eT, ec, hin, hre⟩ := hh _ _ _ _ _ _ _ e1
       dsimp only at eT
       refine next h (W := a :: w1 ++ w2) (by rw [eT]; simp) ?_
       rw [erase_node, ec]
@@ -314,7 +312,7 @@ theorem sExpr {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) (hc 
     rcases ite_cases h with ⟨hc1, h⟩ | ⟨_, h⟩
     · obtain ⟨⟨e, s1⟩, e1, h⟩ := bind_ok h
       obtain ⟨⟨sp, s2⟩, e2, h⟩ := bind_ok h
-      obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1 hj.tail
+      obtain ⟨ws, l, eT, r, _⟩ := he _ _ _ _ e1
       obtain ⟨b, eb, hb⟩ := expect_ok e2
       dsimp only at eT eb
       rw [eb] at r eT
@@ -331,7 +329,7 @@ theorem sExpr {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) (hc 
       simp [h1, h2, h3, h4]
     rcases ite_cases h with ⟨hc1, h⟩ | ⟨_, h⟩
     · obtain ⟨⟨e, s1⟩, e1, h⟩ := bind_ok h
-      obtain ⟨ws, eT, r⟩ := ht _ _ _ _ e1 hj.tail
+      obtain ⟨ws, eT, r⟩ := ht _ _ _ _ e1
       exact next h (W := a :: ws) (by rw [List.cons_append, ← eT]) (.list (by simpa using hc1) r)
     rcases ite_cases h with ⟨_, h⟩ | ⟨hn, h⟩
     · exact (fail_ok h).elim
@@ -343,19 +341,18 @@ theorem sExpr {f} (hl : SLoop ops f) (he : SExpr ops f) (hh : SHoles ops f) (hc 
       dsimp only at h
       rcases ite_cases h with ⟨hb, h⟩ | ⟨hb, h⟩
       · obtain ⟨⟨es, p, s1⟩, e1, h⟩ := bind_ok h
-        obtain ⟨ws, eT, r⟩ := hc _ _ _ _ e1 hj.tail.tail
+        obtain ⟨ws, eT, r⟩ := hc _ _ _ _ e1
         dsimp only at eT
         refine next h (W := a :: b :: ws) (by rw [eT]; simp) ?_
         rw [erase_node]
         simp only [Bool.and_eq_true, beq_iff_eq] at hb
-        exact .node hn hb.1 r
+        exact .node hn hb.1 (by simpa using hb.2) r
       · refine next h (W := [a]) rfl ?_
         rw [erase_node]
         refine .name hn ?_
         intro n h1 h2
         cases h1
-        apply hb
-        simp [h2, hj b (by simp)]
+        simpa [h2] using hb
     | nil =>
       refine next h (W := [a]) rfl ?_
       rw [erase_node]
@@ -493,7 +490,7 @@ theorem sound (ops : Ops) (src : String) (toks : List Token) (t : Tree)
   obtain ⟨⟨e, s⟩, h2, hp⟩ := bind_ok hp
   rcases ite_cases hp with ⟨he, hp⟩ | ⟨_, hp⟩
   · cases hp
-    obtain ⟨ws, level, eT, r, _⟩ := (sound_all _).1 _ _ _ _ h2 (lex_joined hl)
+    obtain ⟨ws, level, eT, r, _⟩ := (sound_all _).1 _ _ _ _ h2
     have he : s.toks = [] := by simpa using he
     dsimp only at eT
     rw [he, List.append_nil] at eT

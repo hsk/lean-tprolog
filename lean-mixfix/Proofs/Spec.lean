@@ -21,9 +21,10 @@ def IsName (ops : Ops) (t : String) : Prop :=
 
 /-- 適用の引数は、語 `t` から始められる。名前、`(`、下限を満たす前置の演算子。
 ただし、どれかの演算子の途中や終わりに出る語（`|_|` の閉じる `|` など）と、
-前の語にくっついた `_` は除く。 -/
+前の語にくっついた `_` は除く。
+横線より上で離れた語（`detached`）からは始めない。そこからは次の前提になる。 -/
 def StartsArg (ops : Ops) (app : Op) (t : Token) : Prop :=
-  t.text ≠ "|" ∧ (t.text = "_" → t.glued = false) ∧
+  t.detached = false ∧ t.text ≠ "|" ∧ (t.text = "_" → t.glued = false) ∧
   match ops.prefixOf t.text with
   | some o => app.rightMin ≤ o.level ∧ ∀ p ∈ ops, p.kind = .op → t.text ∉ p.names.tail
   | none => t.text = "(" ∨ t.text = "_" ∨ IsName ops t.text
@@ -54,13 +55,13 @@ mutual
 語の並び `ws` は、下限 `m` の場所で、木 `t`（優先順位 `level`）と読める。
 `next` は `ws` のすぐ後ろの語。 -/
 inductive Expr (ops : Ops) : Nat → Option Token → Words → Hedge Unit → Nat → Prop where
-  /-- 名前。後ろが `[` なら、この規則は使わない。 -/
+  /-- 名前。後ろが `[` なら、この規則は使わない（離れた `[` は次の前提のリスト）。 -/
   | name {m next x} :
-      IsName ops x.text → (∀ n, next = some n → n.text ≠ "[") →
+      IsName ops x.text → (∀ n, next = some n → n.text = "[" → n.detached = true) →
       Expr ops m next [x] (.node () (.sym x.text) []) atomLevel
   /-- `f[a, b]`。 -/
   | node {m next f b ws cs} :
-      IsName ops f.text → b.text = "[" → Args ops ws cs →
+      IsName ops f.text → b.text = "[" → b.detached = false → Args ops ws cs →
       Expr ops m next (f :: b :: ws) (.node () (.sym f.text) cs) atomLevel
   /-- `( e )`。中はどの優先順位でもよく、外からは名前と同じに見える。 -/
   | paren {m next a b ws t level} :

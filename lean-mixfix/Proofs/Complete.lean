@@ -19,7 +19,7 @@ theorem stops_of_stop {m level : Nat} {t : Token} (h : Stop ops t.text) : Stops 
   cases e
   rw [h.1] at h'
   obtain ⟨app, _, h1, _⟩ := h'
-  have := (startsArg_iff.1 h1).1
+  have := (startsArg_iff.1 h1).2.1
   rw [h.2 app] at this; cases this
 
 /-- 切ってよい所で、`loop` は止まる。 -/
@@ -49,8 +49,8 @@ theorem loop_stops {m level : Nat} {T : List Token} {eof : Pos} (h : Stops ops m
         intro hc
         simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq,
           not_or, Nat.not_lt, Bool.not_eq_false] at hc
-        obtain ⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩ := hc
-        exact h ⟨a, rfl, by rw [hi]; exact ⟨app, hx, startsArg_iff.2 ⟨h2, h1⟩, h3, h4⟩⟩
+        obtain ⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩ := hc
+        exact h ⟨a, rfl, by rw [hi]; exact ⟨app, hx, startsArg_iff.2 ⟨by simpa using h0, h2, h1⟩, h3, h4⟩⟩
 
 /-- 引数やリストの要素は、`,` で切れる。 -/
 theorem stops_comma (ht : Table ops) {level : Nat} {t : Token} (hw : t.text = ",") :
@@ -66,7 +66,7 @@ theorem stops_comma (ht : Table ops) {level : Nat} {t : Token} (hw : t.text = ",
   | none =>
     rw [hi] at h
     obtain ⟨app, _, h1, _⟩ := h
-    have := (startsArg_iff.1 h1).1
+    have := (startsArg_iff.1 h1).2.1
     rw [hw, not_arg_comma ht] at this; cases this
 
 /-- `]` から始まる式はない。 -/
@@ -195,15 +195,19 @@ theorem cExpr (ht : Table ops) : ∀ {m next ws t level}, Expr ops m next ws t l
     | nil => simp [prefixOf_free ht hr, n1, n2, n3, hr, hi]
     | cons a as =>
       have := hb a (by rw [← hR]; rfl)
-      simp [prefixOf_free ht hr, n1, n2, n3, hr, hi, this]
-  | m, _, _, _, _, .node (f := x) (b := b) (ws := ws) hn hb ha => by
+      have h' : (a.text == "[" && !a.detached) = false := by
+        by_cases h : a.text = "["
+        · simp [h, this h]
+        · simp [h]
+      simp [prefixOf_free ht hr, n1, n2, n3, hr, hi, h']
+  | m, _, _, _, _, .node (f := x) (b := b) (ws := ws) hn hb hd ha => by
     intro R eof f hR hj hf
     obtain ⟨g, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
     simp only [List.length_cons] at hf
     obtain ⟨hi, hr⟩ := isName_iff.1 hn
     obtain ⟨es, p, e, h1⟩ := (cArgs ht ha).children ht (args_ne ha) (R := R) (eof := eof) (f := g)
       hj.tail.tail (by omega)
-    exact ⟨_, g, expr_args ht hr hi hb (hj b (by simp)) e, by rw [erase_node, h1],
+    exact ⟨_, g, expr_args ht hr hi hb hd e, by rw [erase_node, h1],
       by simp only [List.length_cons]; omega⟩
   | m, _, _, _, _, .paren (a := a) (b := b) (ws := ws) ha hb he => by
     intro R eof f hR hj hf
@@ -273,8 +277,7 @@ theorem cExpr (ht : Table ops) : ∀ {m next ws t level}, Expr ops m next ws t l
       by simp only [erase_node, List.map_cons, List.map_nil, h1, h3],
       by simp only [List.length_append, List.length_cons]; omega⟩
     rw [e]
-    obtain ⟨s1, s2⟩ := startsArg_iff.1 hs
-    have hd := hj x (by simp)
+    obtain ⟨hd, s1, s2⟩ := startsArg_iff.1 hs
     have s3 : (x.text == "_" && x.glued) = false := by
       rw [← Bool.not_eq_true, Bool.and_eq_true, beq_iff_eq]; exact s2
     rw [List.cons_append] at e2 ⊢
