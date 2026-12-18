@@ -131,6 +131,8 @@ def cases : List (String × String × Option String) := [
   ("logic の述語", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\ntheorem c[D : ge[M, N], E : ge[N, K]] shows ge[M, K]\nproof c[D, E] by geTr[D, E]", none),
   ("logic の述語は実行できない", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n?- ge[succ[zero], zero]", some "実行できません"),
   ("logic でも形は調べる", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[leaf, zero]", some "ならない形"),
+  ("logic で同じ変数が合わない型", "bool ::= tt | ff\nr :: nat, bool\nlogic r\ns :: nat\nlogic s\n\ns[N]\n---------------- rr\nr[N, N]", some "型"),
+  ("logic で同じ変数が前提と合わない", "bool ::= tt | ff\nr :: nat, bool\nlogic r\ns :: nat\nlogic s\n\ns[N]\n---------------- rr\nr[zero, N]", some "型"),
   ("logic を呼ぶ述語も logic", "ge :: nat, nat\nlogic ge\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\ntop :: nat\n\nge[N, zero]\n---------------- tp\ntop[N]", some "logic にします"),
   ("logic と書かなければモードを調べる", "ge :: nat, nat\n\n---------------- geZ\nge[N, zero]\n\nge[M, N]   ge[N, K]\n---------------- geTr\nge[M, K]\n\n", some "入力の型が合いません"),
   ("apply の列", "theorem z[N : nat] shows plus[N, zero, N]\nproof z[zero] by apply plusZ\nproof z[succ[M]] by apply plusS, apply z[M]", none),

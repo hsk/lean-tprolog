@@ -140,6 +140,12 @@ def checkLogicClause (g : Grammar) (sigs : List Sig) (c : Clause) : Except Poly.
     let args ← typed u
     let σ := (args.foldl (fun σ p => Poly.infer g Γ σ p.1 p.2) ([] : Poly.Inst)).fn
     Γ ← Poly.bindAll g Γ (args.map fun p => (Poly.tsub σ p.1, p.2))
+  -- 同じ変数に付いた型は、どれも成り立つ型。一方が他方の部分型でなければ、値がない型の組とみなして断る
+  for p in Γ do
+    for q in Γ do
+      if p.1 == q.1 && !Poly.subtype g p.2 q.2 && !Poly.subtype g q.2 p.2 then
+        throw { msg := "同じ変数に、どちらにも入らない型が付いています", term := .var p.1,
+                expected := some q.2, actual := some p.2 }
 
 /-- 規則と問い合わせの型エラー。 -/
 def typeErrors (src : Source) : List String :=
