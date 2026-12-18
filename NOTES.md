@@ -41,11 +41,11 @@
 - `lean-twelf/`: 試作（2026-12-19）。タグ付きの依存型（Twelf / Lean の帰納的な族）。判断の規則をそのまま Prolog の節として実行でき（答えと導出が出る）、証明は述語として書く。`lake test`、`lake exe ltwelf examples/list.mf`。
   - 構成子は索引を暗黙の引数として項に持つ（書く時と表示では省略、検査器が補う）。索引を Σ の証人にできる（結合法則が Twelf と同じ形）。
   - lean-union-dependent への攻め方の 1 つ目（ここに union を足す）。2 つ目は prover を Curry–Howard に近づける。依存型と union を直交する軸とみる（lean-union-dependent の README）。
-- `lean-union-dependent/`: 試作（2026-12-19）。union 型と依存型を Prolog の型にし、証明を Prolog の述語として書く（Curry–Howard）。`lake test`、`lake exe ludep examples/arith.mf`。
-  - 判断は型（`type plus[nat, nat, nat]`）、横線の規則は構成子、導出は項。述語の入力が Π、出力が Σ。
-  - 検査は 3 つ: 節の型（頭の索引を単一化で決めてから固定）、網羅性（索引の合わない構成子は除く。`-> bot` は節なしで通る）、停止性（真部分項）。正しさは未証明。
-  - タグのない union も、構成子で場合分けすれば除去できた。索引は項に残らないので、Σ の証人は入力から計算する。
-  - まだ: 相互再帰、索引の型の検査、高階の述語。
+- `lean-union-dependent/`: 試作 2 版目（2026-12-19）。lean-twelf に、タグのない union を足した。値の型（`::=`）はタグなしで構造で決まり、判断の型（`type`）はタグ付き。`lake test`（40 件）、`lake exe ludep examples/union.mf`。
+  - `evenOrOdd :: N : nat -> even[N] | odd[N]`、`leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]`、`evenV`（値の細分）から判断 `even` を導く、が通る。
+  - 分かったこと: 違う判断の union は構成子で分かる。同じ判断の union（`le[M, N] | le[N, M]`）は分からないので、頭の型の付け方のすべてで検査し、付け方ごとに実行する節を作る。
+  - 文献（references.md §0）: LFR（交差だけ。論理プログラムとしての解釈は今後の課題）、Bull/LF∆（帰納的な型がない）。この組み合わせは読んだ範囲では先例がない。
+  - まだ: 正しさの証明（物差しの定義から）、相互再帰、高階の述語。1 版目は git の f9fdf8d。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - `lean-mixfix` の演算子の表は、連想配列で引く（`Ops.index`）。証明は先頭から探す `Ops.lookup` について書き、2 つが等しいこと（`index_eq`）で実装につなぐ。式の構文解析は std で約 2 倍速くなった（固定のパーサの 4.4 倍 → 2.4 倍）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

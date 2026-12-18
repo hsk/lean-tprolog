@@ -1,0 +1,68 @@
+-- タグのない union を、依存型（タグ付きの判断）と混ぜる
+#use udep
+
+nat ::= zero | succ[nat]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[zero]
+
+odd[N]
+---------------- evS
+even[succ[N]]
+
+even[N]
+---------------- odS
+odd[succ[N]]
+
+-- 1. 「または」を包みなしで書く。union の除去は構成子での場合分け
+flip :: D : even[N] | odd[N] -> even[succ[N]] | odd[succ[N]]
+flip[evZ, odS[evZ]]
+flip[evS[D], odS[evS[D]]]
+flip[odS[D], evS[odS[D]]]
+
+evenOrOdd :: N : nat -> even[N] | odd[N]
+evenOrOdd[zero, evZ]
+evenOrOdd[succ[M], P] :- evenOrOdd[M, D], flip[D, P]
+
+-- 2. 同じ判断の、索引の違う union。構成子を見ても、どちらの型か分からない
+--    （leZ は le[zero, N] にも le[zero, M] にもなる）。型の付け方のすべてで調べる
+type le[nat, nat]
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+leSS :: D : le[M, N] | le[N, M] -> le[succ[M], succ[N]] | le[succ[N], succ[M]]
+leSS[leZ, leS[leZ]]
+leSS[leS[E], leS[leS[E]]]
+
+leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]
+leTotal[zero, N, leZ]
+leTotal[succ[M], zero, leZ]
+leTotal[succ[M], succ[N], P] :- leTotal[M, N, D], leSS[D, P]
+
+-- 3. 値の型の細分（タグなし）と、判断（タグ付き）をつなぐ
+evenV ::= zero | succ[oddV]
+oddV ::= succ[evenV]
+
+-- 値の型が evenV なら、判断 even が導ける
+evenVEven :: N : evenV -> even[N]
+evenVEven[zero, evZ]
+evenVEven[succ[succ[N]], evS[odS[D]]] :- evenVEven[N, D]
+
+-- evenV は nat の部分型なので、nat を求める所にそのまま渡せる
+double :: N : nat -> M : evenV
+double[zero, zero]
+double[succ[N], succ[succ[M]]] :- double[N, M]
+
+doubleEven :: N : nat -> M : nat, even[M]
+doubleEven[N, M, D] :- double[N, M], evenVEven[M, D]
+
+?- leTotal[succ[succ[zero]], succ[zero], P]
+?- doubleEven[succ[succ[zero]], M, D]

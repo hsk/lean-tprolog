@@ -1,34 +1,47 @@
 import Prolog
 
 /-!
-# 型は項。単一化と、型の検査（試作。正しさは未証明）
+# 型と項、単一化、型の検査と補完（試作。正しさは未証明）
 
-型も Prolog の項で書く。
+lean-twelf に、タグのない union を足したもの。型も Prolog の項で書く。
+- 値の型（`::=`）は構造で決まる（タグなし、lean-union と同じ）。`nat ::= zero | succ[nat]` と
+  `even ::= zero | succ[odd]` は同じ構成子 `succ` を使ってよく、`even` は `nat` の部分型
+- 判断の型（`type`）はタグ付き（lean-twelf と同じ）。構成子は横線の規則で、名前は一意。
+  規則の変数（索引）を暗黙の引数として項に持つ
 - `A | B` は union（または）、`A & B` は交差型（かつ）、`top` は真、`bot` は偽
-- `nat` や `list[T]` は `::=` で定義した値の型。`plus[M, N, R]` は `type` で宣言した判断の型
-- それ以外の名前の付いた項 `succ[nat]` は、構成子の形（`::=` の右側で使う）
+- 大文字の名前の定数は、固定した型の変数
 
-変数は 2 種類ある。`flex` は単一化で決めてよい変数（暗黙の引数や、まだ形の分からない入力）、
-それ以外は固定した変数（「任意の値」）。状態の `flexFrom` 以上の番号が `flex`。
+変数は 2 種類ある。`flexFrom` 以上の番号は単一化で決めてよい変数、それより下は固定した変数。
 -/
 namespace UDep
 open Mixfix (Label)
 open Prolog (Term)
 
-/-- `::=` の定義。引数は変数 `0 .. params-1`。 -/
+/-- 構成子。変数 `0 .. nimpl-1` が暗黙の引数（項に入る）、`nimpl .. nall-1` は型の引数（項に入らない）。 -/
+structure Ktor where
+  name : String
+  nimpl : Nat
+  nall : Nat
+  implTypes : List Term
+  args : List Term
+  result : Term
+  /-- 判断の構成子（規則）か。 -/
+  isRule : Bool := true
+  names : List String := []
+
 structure DataDef where
   name : String
   params : Nat
-  alts : List Term
+  /-- 選択肢。構成子の形 `succ[nat]` か、型 `even`。変数は引数 `0 .. params-1`。 -/
+  alts : List Term := []
 
-/-- 規則。判断の型の構成子。変数 `0 .. nvars-1` は暗黙の全称。 -/
-structure Ctor where
+structure FamDef where
   name : String
-  nvars : Nat
-  args : List Term
-  result : Term
+  /-- 索引の型の中の型変数の数。 -/
+  params : Nat
+  idx : List Term
 
-/-- 述語の引数。`binder` は `N : nat` の `N`（型の中で値を指す変数）。 -/
+/-- 述語の引数。`binder` は `N : nat` の `N`。 -/
 structure Arg where
   binder : Option Nat
   ty : Term
@@ -40,29 +53,28 @@ structure Sig where
   names : List String
   ins : List Arg
   outs : List Arg
+  /-- 暗黙の入力（索引の変数）。実行する時は、明示の引数の前に置く。 -/
+  impl : List Nat := []
+  /-- 暗黙の入力の型。 -/
+  implTypes : List Term := []
 
 structure Env where
   datas : List DataDef := []
-  /-- 判断の名前と、索引の型。 -/
-  fams : List (String × List Term) := []
-  ctors : List Ctor := []
+  fams : List FamDef := []
+  ktors : List Ktor := []
   sigs : List Sig := []
 
-def Env.data? (env : Env) (n : String) : Option DataDef := env.datas.find? (·.name == n)
-def Env.isFam (env : Env) (n : String) : Bool := env.fams.any (·.1 == n)
-def Env.isType (env : Env) (n : String) : Bool :=
-  (env.data? n).isSome || env.isFam n || n == "top" || n == "bot"
+def Env.ktor? (env : Env) (n : String) : Option Ktor := env.ktors.find? (·.name == n)
 
-/-! ## 状態と、すべての解を返す計算 -/
+/-! ## 状態と、解のリストを返す計算 -/
 
 structure St where
   σ : List (Nat × Term) := []
   next : Nat := 0
   flexFrom : Nat := 0
-  /-- 変数の型。同じ変数に複数あれば交差型。 -/
+  /-- 変数の型。 -/
   Γ : List (Nat × Term) := []
 
-/-- すべての解のリスト。空なら失敗。 -/
 def M (α : Type) := St → List (α × St)
 
 instance : Monad M where
@@ -70,16 +82,9 @@ instance : Monad M where
   bind m f := fun s => (m s).flatMap fun (a, s') => f a s'
 
 def M.fail : M α := fun _ => []
-def M.orElse (a b : M α) : M α := fun s => a s ++ b s
 def M.get : M St := fun s => [(s, s)]
 def M.set (s : St) : M Unit := fun _ => [((), s)]
 def M.modify (f : St → St) : M Unit := fun s => [((), f s)]
-def M.ofOption : Option St → M Unit
-  | some s => M.set s
-  | none => M.fail
-def M.choose (xs : List α) : M α := fun s => xs.map (·, s)
-
-/-! ## 単一化 -/
 
 partial def walk (σ : List (Nat × Term)) : Term → Term
   | .var x => match σ.lookup x with
@@ -100,6 +105,8 @@ partial def unifySt (s : St) (a b : Term) : Option St :=
   match a, b with
   | .var x, .var y =>
     if x == y then some s
+    -- どちらも決めてよいなら、新しい方（番号の大きい方）を決める。名前のある変数を残すため
+    else if x ≥ s.flexFrom && y ≥ s.flexFrom then (if x > y then bind x b else bind y a)
     else if x ≥ s.flexFrom then bind x b
     else if y ≥ s.flexFrom then bind y a
     else none
@@ -114,13 +121,21 @@ def unify (a b : Term) : M Unit := fun s => match unifySt s a b with
   | some s => [((), s)]
   | none => []
 
-/-- 変数 `0 .. n-1` の項を、新しい変数 `next .. next+n-1` に移す。 -/
 def fresh (n : Nat) : M (Term → Term) := fun s =>
   let k := s.next
   [(Term.sub (fun i => .var (k + i)), { s with next := k + n })]
 
-/-- 今ある変数を、すべて固定する。 -/
+def newVars (n : Nat) : M (List Term) := fun s =>
+  [((List.range n).map fun i => .var (s.next + i), { s with next := s.next + n })]
+
 def freeze : M Unit := M.modify fun s => { s with flexFrom := s.next }
+
+def symName : Term → Option String
+  | .node _ (.sym n) _ => some n
+  | _ => none
+
+def M.orElse (a b : M α) : M α := fun s => a s ++ b s
+def M.choose (xs : List α) : M α := fun s => xs.map (·, s)
 
 /-! ## 型の形 -/
 
@@ -131,6 +146,7 @@ inductive Shape where
   | bot
   | data (d : DataDef) (args : List Term)
   | fam (name : String) (args : List Term)
+  /-- 構成子の形（値の型の中）か、固定した型の変数（大文字の定数）。 -/
   | con (l : Label) (args : List Term)
   | var (x : Nat)
 
@@ -141,22 +157,23 @@ def shape (env : Env) : Term → Shape
   | .node _ (.sym "top") [] => .top
   | .node _ (.sym "bot") [] => .bot
   | .node _ l@(.sym n) as =>
-    match env.data? n with
+    match env.datas.find? (·.name == n) with
     | some d => if d.params == as.length then .data d as else .con l as
-    | none => if env.isFam n then .fam n as else .con l as
+    | none => if env.fams.any (·.name == n) then .fam n as else .con l as
   | .node _ l as => .con l as
 
-def unfold (d : DataDef) (args : List Term) : Term :=
-  let alt := d.alts.foldr (init := (none : Option Term)) fun a acc =>
-    match acc with
-    | none => some a
-    | some b => some (.node none (.mix "_|_") [a, b])
-  (alt.getD (.node none (.sym "bot") [])).sub fun i => args.getD i (.var i)
+def mkUnion (ts : List Term) : Term :=
+  match ts.reverse with
+  | [] => .node none (.sym "bot") []
+  | t :: rest => rest.foldl (fun acc a => .node none (.mix "_|_") [a, acc]) t
 
-def inter (ts : List Term) : Term :=
+def mkInter (ts : List Term) : Term :=
   match ts with
   | [] => .node none (.sym "top") []
   | t :: ts => ts.foldl (fun a b => .node none (.mix "_&_") [a, b]) t
+
+def unfold (d : DataDef) (args : List Term) : Term :=
+  (mkUnion d.alts).sub fun i => args.getD i (.var i)
 
 /-! ## 部分型 -/
 
@@ -196,51 +213,100 @@ partial def sub (env : Env) (fuel : Nat) (hyps : List (Term × Term)) (A B : Ter
   | .con .., .data d bs => go A (unfold d bs)
   | _, _ => M.fail
 
-/-! ## 項が型に入るか -/
+/-! ## 型の検査と補完 -/
 
-def addType (x : Nat) (T : Term) : M Unit := M.modify fun s => { s with Γ := s.Γ ++ [(x, T)] }
+/-- `pat` は、変数に型を付けてよい（節の頭や問い合わせ）。`body` は、変数はもう型を持つ。 -/
+inductive Mode where
+  | pat
+  | body
+  deriving BEq
 
 def typeOf? (s : St) (x : Nat) : Option Term :=
   match s.Γ.filter (·.1 == x) with
   | [] => none
-  | ts => some (inter (ts.map (·.2)))
+  | ts => some (mkInter (ts.map (·.2)))
 
-/-- 項 `t` が型 `T` に入るか。`pat` なら `t` は節の頭の形で、変数に型を付ける。
-そうでなければ、変数はもう型を持っていて、その型が `T` の部分型であること。 -/
-partial def check (env : Env) (pat : Bool) (fuel : Nat) (t T : Term) : M Unit := do
+/-- 変数 `x` が型 `T` に入るか。`pat` なら型を足す（複数あれば交差型）。 -/
+def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
+  let s ← M.get
+  match mode, typeOf? s x with
+  | .pat, none => M.set { s with Γ := s.Γ ++ [(x, T)] }
+  -- 型がもうあれば、単一化できるならする（型の変数をつなぐ）。できなければ交差型にする
+  | .pat, some A => match unifySt s A T with
+    | some s' => M.set s'
+    | none => M.set { s with Γ := s.Γ ++ [(x, T)] }
+  | .body, some A => sub env 40 [] A T
+  | .body, none => M.fail
+
+/-- 項 `t` が型 `T` に入るか。判断の構成子に暗黙の引数を補った項を返す。解はいくつもありうる。 -/
+partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term := do
   if fuel == 0 then M.fail else
   let s ← M.get
-  let t := walk s.σ t
-  let T := walk s.σ T
-  let go := check env pat (fuel - 1)
-  match t with
-  | .var x =>
-    if pat then addType x T
-    else match typeOf? s x with
-      | some A => sub env 40 [] A T
-      | none => M.fail
-  | .node _ l ts =>
-    match shape env T with
+  let go := check env mode (fuel - 1)
+  match walk s.σ t with
+  | .var x => typeVar env mode x T; return .var x
+  | t@(.node sp l args) =>
+    match shape env (walk s.σ T) with
     | .union a b => M.orElse (go t a) (go t b)
-    | .inter a b => go t a; go t b
-    | .top => if pat then M.fail else (ts.forM fun u => go u (.node none (.sym "top") []))
+    | .inter a b => do let t' ← go t a; discard (go t b); return t'
+    | .top => if mode == .pat then M.fail else (do
+        let args' ← args.mapM fun u => go u (.node none (.sym "top") [])
+        return .node sp l args')
     | .bot => M.fail
-    | .var _ => M.fail
+    | .var y =>
+      -- まだ決まっていない型: その構成子を持つ値の型か判断の型を当てる
+      if y < s.flexFrom then M.fail else
+      let n := match l with | .sym n => n | _ => ""
+      let ds := env.datas.filter fun d => d.alts.any fun a => match a with
+        | .node _ l' as => l' == l && as.length == args.length
+        | _ => false
+      let fs := (env.ktor? n).toList.filterMap fun k => symName k.result
+      let cands : List (String × Nat) :=
+        ds.map (fun d => (d.name, d.params)) ++
+        fs.filterMap fun f => (env.fams.find? (·.name == f)).map fun fd => (f, fd.idx.length)
+      let (name, k) ← M.choose cands
+      let vs ← newVars k
+      unify (.var y) (.node none (.sym name) vs)
+      go t (.var y)
     | .data d as => go t (unfold d as)
     | .con l' Ts =>
-      if l == l' && ts.length == Ts.length then (ts.zip Ts).forM fun (u, U) => go u U
+      if l == l' && args.length == Ts.length then
+        return .node sp l (← (args.zip Ts).mapM fun (u, U) => go u U)
       else M.fail
     | .fam f _ =>
       let some n := (match l with | .sym n => some n | _ => none) | M.fail
-      let cs := env.ctors.filter fun c =>
-        c.name == n && c.args.length == ts.length &&
-        (match c.result with | .node _ (.sym g) _ => g == f | _ => false)
-      let c ← M.choose cs
-      let r ← fresh c.nvars
-      unify (r c.result) T
-      (ts.zip (c.args.map r)).forM fun (u, U) => go u U
+      let some k := env.ktor? n | M.fail
+      unless symName k.result == some f do M.fail
+      let full := args.length == k.nimpl + k.args.length
+      unless full || args.length == k.args.length do M.fail
+      let r ← fresh k.nall
+      unify (r k.result) (walk s.σ T)
+      let impl := (List.range k.nimpl).map fun i => r (.var i)
+      if full then (impl.zip args).forM fun (a, b) => unify a b
+      let expl := if full then args.drop k.nimpl else args
+      let expl' ← (expl.zip (k.args.map r)).mapM fun (a, A) => go a A
+      -- 暗黙の引数（索引の値）にも型を付ける
+      (impl.zip (k.implTypes.map r)).forM fun (a, A) => discard (go a A)
+      return .node sp l (impl ++ expl')
 
-/-- 頭の形で、値が分かった変数の型を、その中の変数へ移す（依存型の場合分けで、索引が決まった時）。 -/
+/-- 型が正しいか。索引に型を付ける（`pat` なら索引の変数に型が付く）。 -/
+partial def wfType (env : Env) (mode : Mode) (T : Term) : M Unit := do
+  let s ← M.get
+  match shape env (walk s.σ T) with
+  | .var _ | .top | .bot => return ()
+  | .union a b | .inter a b => wfType env mode a; wfType env mode b
+  | .data d us => unless d.params == us.length do M.fail
+                  us.forM (wfType env mode)
+  | .fam n us =>
+    let some f := env.fams.find? (·.name == n) | M.fail
+    unless f.idx.length == us.length do M.fail
+    let r ← fresh f.params
+    (us.zip f.idx).forM fun (u, A) => discard (check env mode 60 u (r A))
+  -- 固定した型の変数（大文字の名前の定数）
+  | .con (.sym n) [] => unless Prolog.isVarName n do M.fail
+  | .con .. => M.fail
+
+/-- 値の分かった変数の型を、その中の変数へ移す（依存型の場合分けで索引が決まった時）。 -/
 partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
   if fuel == 0 then return ()
   let s ← M.get
@@ -251,7 +317,17 @@ partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
   if todo.isEmpty then return ()
   M.set { s with Γ := done }
   for (x, T) in todo do
-    check env true 60 (.var x) T
+    discard (check env .pat 60 (.var x) T)
   propagate env (fuel - 1)
+
+/-- 暗黙の引数を隠して表示するための変換。 -/
+partial def hide (env : Env) : Term → Term
+  | .node sp l@(.sym n) as =>
+    let as := as.map (hide env)
+    match env.ktor? n with
+    | some k => if as.length == k.nimpl + k.args.length then .node sp l (as.drop k.nimpl) else .node sp l as
+    | none => .node sp l as
+  | .node sp l as => .node sp l (as.map (hide env))
+  | t => t
 
 end UDep

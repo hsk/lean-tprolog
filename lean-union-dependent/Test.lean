@@ -5,8 +5,6 @@ open UDep Prolog Mixfix
 def header : String := "#use udep
 nat ::= zero | succ[nat]
 list[T] ::= nil | cons[T, list[T]]
-even ::= zero | succ[odd]
-odd ::= succ[even]
 type plus[nat, nat, nat]
 
 ---------------- plusZ
@@ -35,6 +33,18 @@ ev[N]
 ---------------- odS
 od[succ[N]]
 
+type le[nat, nat]
+
+---------------- leZ
+le[zero, N]
+
+le[M, N]
+---------------- leS
+le[succ[M], succ[N]]
+
+evenV ::= zero | succ[oddV]
+oddV ::= succ[evenV]
+
 q :: N : nat -> plus[N, zero, N]
 q[zero, plusZ]
 q[succ[M], plusS[D]] :- q[M, D]
@@ -50,26 +60,35 @@ def good : List (String × String) := [
   ("Σ の出力", "p :: M : nat, N : nat -> R : nat, plus[M, N, R]
 p[zero, N, N, plusZ]
 p[succ[M], N, succ[R], plusS[D]] :- p[M, N, R, D]"),
-  ("union の除去", "p :: D : ev[N] | od[N] -> ev[succ[N]] | od[succ[N]]
-p[evZ, odS[evZ]]
-p[evS[D], odS[evS[D]]]
-p[odS[D], evS[odS[D]]]"),
+  ("索引を証人にする", "p :: D : plus[M, N, R] -> S : nat, plus[M, N, S]
+p[D, R, D]"),
   ("節のない否定", "p :: eq[zero, succ[N]] -> bot"),
   ("od[zero] は空", "p :: od[zero] -> bot"),
   ("索引の単一化", "p :: eq[A, B] -> eq[succ[A], succ[B]]
 p[refl, refl]"),
-  ("値の部分型", "p :: N : even -> nat
+  ("暗黙の引数を書く", "p :: N : nat -> plus[zero, N, N]
+p[N, plusZ[N]]"),
+  ("union の除去", "p :: D : ev[N] | od[N] -> ev[succ[N]] | od[succ[N]]
+p[evZ, odS[evZ]]
+p[evS[D], odS[evS[D]]]
+p[odS[D], evS[odS[D]]]"),
+  ("索引の違う union", "p :: D : le[M, N] | le[N, M] -> le[succ[M], succ[N]] | le[succ[N], succ[M]]
+p[leZ, leS[leZ]]
+p[leS[E], leS[leS[E]]]"),
+  ("union への部分型", "p :: D : ev[N] -> ev[N] | od[N]
+p[D, D]"),
+  ("値の部分型", "p :: N : evenV -> nat
 p[N, N]"),
-  ("型の引数の共変", "p :: L : list[even] -> list[nat]
+  ("値の union", "p :: N : evenV | oddV -> nat
+p[N, N]"),
+  ("型の引数の共変", "p :: L : list[evenV] -> list[nat]
 p[L, L]"),
-  ("値の union", "p :: N : even | odd -> nat
-p[N, N]"),
-  ("交差型", "p :: N : even & nat -> even
-p[N, N]"),
+  ("細分から判断", "p :: N : evenV -> ev[N]
+p[zero, evZ]
+p[succ[succ[N]], evS[odS[D]]] :- p[N, D]"),
   ("前の定理を使う", "p :: N : nat -> plus[succ[N], zero, succ[N]]
 p[N, plusS[D]] :- q[N, D]")]
 
-/-- 断るべき証明と、エラーに含まれる語。 -/
 def bad : List (String × String × String) := [
   ("偽の結論", "p :: N : nat -> plus[N, zero, succ[N]]
 p[zero, plusZ]
@@ -82,9 +101,6 @@ p[N, M] :- p[N, M]", "小さくなる入力"),
   ("すべてが偶数", "p :: N : nat -> ev[N]
 p[zero, evZ]
 p[succ[M], evS[D]] :- p[M, D]", "型に合いません"),
-  ("union の片方を忘れる", "p :: D : ev[N] | od[N] -> nat
-p[evZ, zero]
-p[evS[D], zero]", "odS"),
   ("値の決まらない出力", "p :: N : nat -> M : nat
 p[N, M]", "値の決まっていない"),
   ("Σ の証人を偽る", "p :: M : nat -> R : nat, plus[M, zero, R]
@@ -96,13 +112,13 @@ r[zero, zero, plusZ]
 r[succ[M], succ[R], plusS[D]] :- r[M, R, D]
 p :: M : nat -> eq[M, zero]
 p[M, refl] :- r[M, R, D]", "型に合いません"),
-  ("部分型の向き", "p :: N : nat -> even
-p[N, N]", "型に合いません"),
+  ("暗黙の引数を偽る", "p :: N : nat -> plus[zero, N, N]
+p[N, plusZ[zero]]", "型に合いません"),
   ("型の変数は固定", "p :: L : list[T] -> list[nat]
 p[L, L]", "型に合いません"),
   ("型の変数で場合分け", "p :: L : list[T] -> nat
 p[cons[zero, L], zero]
-p[nil, zero]", "型 list"),
+p[nil, zero]", "型に合いません"),
   ("出力に形", "p :: N : nat -> plus[N, zero, N]
 p[N, plusS[D]] :- q[N, plusS[D]]", "変数にします"),
   ("後の述語", "p :: N : nat -> nat
@@ -110,7 +126,24 @@ p[N, M] :- r[N, M]
 r :: N : nat -> nat
 r[N, N]", "後で型を書いた"),
   ("型のない述語", "p :: N : nat -> nat
-p[N, M] :- s[N, M]", "型のない述語")]
+p[N, M] :- s[N, M]", "型のない述語"),
+  ("union の片方を忘れる", "p :: D : ev[N] | od[N] -> nat
+p[evZ, zero]
+p[evS[D], zero]", "odS"),
+  ("union を片方と取り違える", "p :: D : le[M, N] | le[N, M] -> le[M, N]
+p[D, D]", "型に合いません"),
+  ("索引の違う union の片方だけ正しい", "p :: D : le[M, N] | le[N, M] -> le[succ[M], succ[N]]
+p[leZ, leS[leZ]]
+p[leS[E], leS[leS[E]]]", "型に合いません"),
+  ("部分型の向き", "p :: N : nat -> evenV
+p[N, N]", "型に合いません"),
+  ("値の union の取り違え", "p :: N : evenV | oddV -> evenV
+p[N, N]", "型に合いません"),
+  ("細分の取り違え", "r :: N : evenV -> ev[N]
+r[zero, evZ]
+r[succ[succ[N]], evS[odS[D]]] :- r[N, D]
+p :: N : oddV -> ev[N]
+p[N, D] :- r[N, D]", "型に合いません")]
 
 def main : IO UInt32 := do
   let files := [("udep", ← IO.FS.readFile "lib/udep.mf")]
@@ -127,7 +160,7 @@ def main : IO UInt32 := do
         fails := fails + 1; IO.println s!"✗ {name}: 「{word}」のエラーが出ない {r.errors}"
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>
