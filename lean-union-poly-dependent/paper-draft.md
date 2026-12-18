@@ -332,7 +332,7 @@ LF は、依存型のある型付きラムダ計算で論理を定義する枠�
 
 ### 9.2 依存型のパターン照合と、場合分けの木
 
-依存型でのパターン照合による定義は Coquand に始まる [5]。Cockx と Abel は、(余)パターン照合による定義を、核の言語の場合分けの木に直す算法を与え、直した木が利用者の書いた節の意味（最初に合った節を使う）を保つことを証明した。これに基づいて Agda の実装を作り直している [6]。
+依存型でのパターン照合による定義は Coquand に始まる [5]。Cockx と Abel は、(余)パターン照合による定義を、核の言語の場合分けの木に直す算法を与え、直した木が利用者の書いた節の意味（最初に合った節を使う）を保つことを証明した。これに基づいて Agda の実装を作り直している [6]。人には読みにくい核の言語に直したとき、正しいものを証明したと言えるのか、という問いが動機である。本稿の `Compile.lean` は同じ位置にあるが、意味を保つことは証明していない。証明は値を計算に使わないので、核が木を検査して定理の文が成り立てば足り、木が節と同じ意味かは問わない（§6.2）。
 
 本稿も、節を場合分けの木に直してから核で検査する。違いは、直す側を証明していないことである。本稿の木は証明で、計算に使わない。定理の意味は木の中身によらないので、直す側が節の意味を保つ必要はなく、核が木を確かめれば足りる（§4.2）。
 
@@ -342,9 +342,9 @@ Lee、Jones、Ben-Amram の大きさの変化の原理 [7] は、呼び出しご
 
 ### 9.4 小さな核と書き方
 
-証明支援系の正しさを、独立に確かめられる小さな検査器に頼る考え方は、de Bruijn の基準と呼ばれる [9]。本稿の核は、場合分けの木だけを検査する 566 行で、その健全性を Lean で証明した。
+証明支援系の正しさを、独立に確かめられる小さな検査器に頼る考え方は、de Bruijn の基準と呼ばれる [9]。Barendregt と Wiedijk は、証明を小さなプログラムで検査できる証明支援系を、この基準を満たすと言っている。本稿の核は、場合分けの木だけを検査する 566 行で、その健全性を Lean で証明した。
 
-Isabelle の `apply` を並べる書き方に対して、Wenzel の Isar は、人が読める証明の文書を書く言語を与えた [10]。本稿の §8 の比較は書き方だけを比べたもので、Isar のような構造化した証明の言語は持たない。
+Isabelle の `apply` を並べる書き方に対して、Wenzel の Isar は、人が読めて機械でも検査できる、自然演繹の形の証明の文書を書く言語を与えた [10]。本稿の §8 の比較は書き方だけを比べたもので、Isar のような構造化した証明の言語は持たない。
 
 ## 10. 今後
 
@@ -365,8 +365,8 @@ Isabelle の `apply` を並べる書き方に対して、Wenzel の Isar は、�
 3. △ E. Rohwedder, F. Pfenning. Mode and Termination Checking for Higher-Order Logic Programs. *ESOP 1996*, LNCS 1058, 296–310. doi:10.1007/3-540-61055-3_44
 4. △ C. Schürmann, F. Pfenning. A Coverage Checking Algorithm for LF. *TPHOLs 2003*, LNCS 2758, 120–135. doi:10.1007/10930755_8
 5. △ T. Coquand. Pattern Matching with Dependent Types. *Informal Proceedings of the Workshop on Types for Proofs and Programs*, 1992.
-6. △ J. Cockx, A. Abel. Elaborating Dependent (Co)pattern Matching. *Proc. ACM Program. Lang.* 2(ICFP), 75, 2018. doi:10.1145/3236770
+6. ○ J. Cockx, A. Abel. Elaborating Dependent (Co)pattern Matching. *Proc. ACM Program. Lang.* 2(ICFP), 75, 2018. doi:10.1145/3236770
 7. △ C. S. Lee, N. D. Jones, A. M. Ben-Amram. The Size-Change Principle for Program Termination. *POPL 2001*, 81–92.
 8. △ L. Bulwahn, A. Krauss, T. Nipkow. Finding Lexicographic Orders for Termination Proofs in Isabelle/HOL. *TPHOLs 2007*, LNCS 4732, 38–53.
-9. △ H. Barendregt, F. Wiedijk. The Challenge of Computer Mathematics. *Phil. Trans. R. Soc. A* 363(1835):2351–2375, 2005.
-10. △ M. Wenzel. Isar — A Generic Interpretative Approach to Readable Formal Proof Documents. *TPHOLs 1999*, LNCS 1690, 167–183. doi:10.1007/3-540-48256-3_12
+9. ○ H. Barendregt, F. Wiedijk. The Challenge of Computer Mathematics. *Phil. Trans. R. Soc. A* 363(1835):2351–2375, 2005.
+10. ○ M. Wenzel. Isar — A Generic Interpretative Approach to Readable Formal Proof Documents. *TPHOLs 1999*, LNCS 1690, 167–183. doi:10.1007/3-540-48256-3_12
