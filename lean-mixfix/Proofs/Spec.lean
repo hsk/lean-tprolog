@@ -6,7 +6,7 @@ import Mixfix
 「この語の並びは、この木と読める」を、規則の集まりとして書く。
 実装（`Mixfix/Parser.lean`）とは独立で、燃料も読む順序もない。
 
-範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）。項目の区切りと、`#rule`、`#name` の書き方はまだ入れていない。
+範囲: 名前、`f[a, b]`、`( )`、演算子、適用 `__`、横線の規則（`RuleItem`）、項目の区切り（`Items`）。`#rule`、`#name` の書き方はまだ入れていない。
 -/
 namespace Mixfix.Spec
 
@@ -145,7 +145,7 @@ def Reads (ops : Ops) (ws : Words) (t : Hedge Unit) : Prop :=
 
 項目の中の、括弧の外にあって行の先頭にある最初の `---` が横線。
 上は前提の並び、横線と同じ行の残りは規則の名前、その後ろは結論 1 つ。
-（項目の切り出しと、`#rule`、`#name` の書き方はまだ入れていない。） -/
+（`#rule`、`#name` の書き方はまだ入れていない。） -/
 
 /-- 語の列を左から読んだときの括弧の深さ。 -/
 def Depth (d : Nat) (ws : Words) : Nat := ws.foldl (fun d t => File.depthAfter d t.text) d
@@ -185,8 +185,54 @@ inductive RuleItem (ops : Ops) : Words → Hedge Unit → Prop where
       RuleName N name → Reads ops C c →
       RuleItem ops (before ++ bar :: N ++ C) (.node () (.rule name) (ps ++ [c]))
 
+/-! ## 項目の区切り
+
+ファイルの語の列を、項目に分ける。項目は `;;` か、括弧の外で 1 列目から始まる語の前で終わる。
+横線のある塊（空行、`;;`、1 列目の `#` で切れる範囲）は、1 列目から始まる行も含めて 1 つの項目。
+`B` は空行の行番号の列。 -/
+
+/-- 語 `p` と `t` の間に空行がある。 -/
+def Blank (B : List Nat) (p t : Token) : Prop :=
+  ∃ L ∈ B, p.span.stop.line < L ∧ L < t.span.start.line
+
+/-- `p` の次の `t` で塊が切れる。 -/
+def CutAt (B : List Nat) (p t : Token) : Prop :=
+  t.text = ";;" ∨ (t.text = "#" ∧ t.span.start.col = 1) ∨ Blank B p t
+
+/-- `p` の後ろの `ws` に、塊が切れる前に、行の先頭の `---` がある。 -/
+inductive BarAhead (B : List Nat) : Token → Words → Prop where
+  | here {p t ws} : ¬ CutAt B p t → t.text = "---" → p.span.stop.line < t.span.start.line →
+      BarAhead B p (t :: ws)
+  | later {p t ws} : ¬ CutAt B p t → BarAhead B t ws → BarAhead B p (t :: ws)
+
+/-- 先頭が `f`、後ろが `ws` の項目は、横線のある塊。指示（`#`）は横線の規則を使わない。 -/
+def RuleBlock (B : List Nat) (f : Token) (ws : Words) : Prop :=
+  f.text ≠ "#" ∧ (f.text = "---" ∨ BarAhead B f ws)
+
+/-- 直前が `p` の語 `t` から、次の項目が始まる。括弧の外で 1 列目にあること。
+横線のある塊（`rule`）の中では、さらに `#` か空行の後であること。 -/
+def StartsItem (B : List Nat) (rule : Prop) (d : Nat) (p t : Token) : Prop :=
+  d = 0 ∧ t.span.start.col = 1 ∧ (¬ rule ∨ t.text = "#" ∨ Blank B p t)
+
+/-- `Take B rule d p ws item rest`: 項目の 2 語目以降を `ws` から取ると `item`、残りは `rest`。
+`d` は括弧の深さ、`p` は直前の語。区切りの `;;` は捨てる。 -/
+inductive Take (B : List Nat) (rule : Prop) : Nat → Token → Words → Words → Words → Prop where
+  | eof {d p} : Take B rule d p [] [] []
+  | semi {d p t ws} : t.text = ";;" → Take B rule d p (t :: ws) [] ws
+  | stop {d p t ws} : t.text ≠ ";;" → StartsItem B rule d p t → Take B rule d p (t :: ws) [] (t :: ws)
+  | more {d p t ws item rest} : t.text ≠ ";;" → ¬ StartsItem B rule d p t →
+      Take B rule (File.depthAfter d t.text) t ws item rest → Take B rule d p (t :: ws) (t :: item) rest
+
+/-- 語の列は、項目の列に分かれる。項目は空でない（`;;` から始まらない）。 -/
+inductive Items (B : List Nat) : Words → List Words → Prop where
+  | nil : Items B [] []
+  | cons {f ws item rest items} : f.text ≠ ";;" →
+      Take B (RuleBlock B f ws) (File.depthAfter 0 f.text) f ws item rest →
+      Items B rest items → Items B (f :: ws) ((f :: item) :: items)
+
 /-! 実装がこの仕様に合うことは、`Proofs/Sound.lean`（健全性）と `Proofs/Complete.lean`（完全性）で証明した。
 横線の規則は `Proofs/RuleRead.lean`（`rule_sound`、`rule_complete`、`rule_unique`）。
+項目の区切りは `Proofs/ItemRead.lean`（`split_iff`）と `Proofs/LexOrder.lean`（`file_items_iff`）。
 
 ## 仕様を小さい例で使ってみる
 
