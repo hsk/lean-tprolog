@@ -21,6 +21,16 @@
 - △ Castagna ほかの論文（多相、段階的型付け、共変・反変）は、irif.fr が 403 で読めず、題名だけ。`papers/castagna-2014-polymorphic-set-theoretic-types-part1.pdf` が手元にあり、未読
 - 評価: CDuce は XML 変換のための型の言語で、**依存型にも定理証明支援系にもなっていない**（利用者の見立て、2026-12-19）。ただし、**「型 = 値の集合、部分型 = 包含」の意味論と、完全な判定のアルゴリズムは、`lean-union-dependent` の土台になる**
 
+## 1c. Cedille と B+ 論理（2026-12-19、サブエージェントの報告）
+
+- ○ Cedille（cedille.github.io、リポジトリ）: 「対話的な定理証明器で、依存型のプログラミング言語。Curry スタイル（項に型注釈を入れない）の型理論に基づく」。**帰納法は組み込みではなく、λ 符号化から導出する**（Church、Parigot、Mendler の符号化）。MIT ライセンス、リポジトリ公開（コミット約 1800）。実装は Haskell（核の検査器と構文解析）と Agda（本体）
+  - 依存交差型 `ι x : A. B` の規則そのもの、union 型の有無、論理の読みは、**読めたページには書かれていなかった**（Stump の JFP 論文は 404、semantics.pdf は読めず）。記憶では「2 つの成分が同じ項に消去できる」ことが条件で、union 型は無いはずだが**未確認**
+  - 証明は消去される（型は項から消去できる）。`to/Vec` は恒等関数に消去され、ゼロコストの型の変換
+- ○ Castagna, "Programming with union, intersection, and negation types"（arXiv:2111.03354、本文の一部）: 型の解釈は集合論的（ブール代数）で、証明論的ではない。union の場合分けは、値の型検査（occurrence typing）で行い、**タグのない値なので、構成的な「または」とは別物**。union の除去規則は構文主導でなく、実用の系で実装しているものは少ない。多相の部分型は未解決の問題
+- △ **B+ 論理との一致**（Dezani-Ciancaglini ら 2002）: Frisch 論文の記述のみ。元の論文は入手できず、**未確認**。B 論理の公理（A∧B→A、A→A∨B など）は Wikipedia で確認した
+- △ Dunfield の学位論文と Dunfield–Pfenning（union 型の除去の難しさ）: 読めなかった
+- 依存型と関連論理の組み合わせは、読んだ範囲では見つからなかった
+
 ## 2. 依存型と union 型・交差型
 
 - △ LF∆（Honsell ら、arXiv:1808.04193）: 依存型 + 強い交差 + 関連含意 + 強い union
