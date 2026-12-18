@@ -98,12 +98,22 @@ prover では、定理（`theorem ... shows ...`）と証明（`proof ... by ...
 | 依存型なし | lean-prolog | lean-union、lean-union-poly（証明は prover の別の層） |
 | 依存型あり | [lean-twelf](../lean-twelf/) | ここ（目標） |
 
-ここへの道は 2 つ考えられる。
+ここへの道として、次の 7 つを考えた。先例の文献は、どれもまだ読んでいない（会話で挙げただけ）。
 
 1. lean-twelf（タグ付きの依存型。理論がある）に、タグのない union を足す
 2. union が使える lean-union-poly-prover（Isabelle 風）を、Curry–Howard に近づける
+3. 意味から作る（実現可能性）。型を Prolog の項の集合として先に定義し、「入力が型に入れば、述語は止まって、型に入る出力を返す」を正しさの主張にする。集合の意味論では union は初めからある。先例は Nuprl（計算的型理論。注釈のない項の上で型を定義し、union 型や交差型を持っていたはず。未確認）
+4. 細分の層として足す（refinement types）。依存型の核はタグ付きのまま変えず、その上の層（ソート）だけに union、交差、部分型を入れる。例: `nat` の細分として `even`、`odd`。先例は Freeman–Pfenning の datasort refinements、LF に載せた LFR（Lovas–Pfenning）
+5. タグ付きの核へ翻訳する（elaboration）。書く言語にはタグのない union を入れ、検査器が lean-twelf の項に翻訳する。信じるのは核だけ。先例は Dunfield, "Elaborating Intersection and Union Types"。NOTES の `depend_union` の件（核の項に変換して検査し直す）と同じ考え方
+6. 証明の形で union を作る（proof-functional）。「A または B」の証明は、A の証明と B の証明が同じ形の時だけ作れる。先例は LF∆（Honsell ら）。普通の論理とは別物になる
+7. 文法を型にする（構文から作る）。`::=` の選択肢はタグのない union で、値も、mixfix の演算子で書いた判断も、導出も木なので、その型はすべて文法になる。union の部分型は木の文法の包含として決められる（XDuce、CDuce）。lean-mixfix-schema の検査器と証明（`accepts_iff`、`acceptsUp_eq`、`acceptsUp_linear`）が使える。ただし、索引どうしの関係（`plus[M, N, R]` の整合）は正則な木の文法では書けないので、形は文法、索引の関係は Prolog と依存型が受け持つ、という分担になりそう
 
-この試作は、どちらとも違う近道で作った（下）。理論がないので、両方の角から攻めて形を探す。
+整理:
+- 1、4、5 はタグ付きの核から出発し、union を置く場所（型そのもの、上の層、書く言語だけ）が違う。2、3、7 はタグのない値から出発する。6 は論理の方を変える
+- 4 は依存型の核の上に union を載せる。7 は逆で、union（文法）が土台で、依存を上に載せる。NOTES の「構文が先で、union 型はその上に作る（Lean とは逆の順）」に合うのは 7
+- 見立て: 3 で物差し（項の集合としての意味）を作り、その下で 4、5、7 などを比べる（2026-12-19。決定ではない）
+
+この試作は、どれとも違う近道で作った（下）。理論がないので、いくつかの角から攻めて形を探す。
 
 ## 決めたこと
 
