@@ -43,7 +43,8 @@ e : ir ::= x:int => lit[x] | x:ident => var[x] | a:e + b:e => add[a, b]
 - `SchemaProofs/Sound.lean`: 健全性（`true` なら仕様でも当てはまる）
 - `SchemaProofs/Complete.lean`: 完全性（仕様で当てはまるなら `true`）。合わせて `accepts_iff`
 - `MixfixSchema/Up.lean`: 木の下から「当てはまる形の集合」を計算する検査器（`acceptsUp`）。後戻りしないので、最悪の場合も木の大きさに比例する。`mixfix-check` はこちらを使う
-- `SchemaProofs/Up.lean`: `acceptsUp_iff`（`accepts_iff` と同じ形）。文法の形に番号を振る翻訳は証明せず、結果を検証する
+- `SchemaProofs/Up.lean`: `acceptsUp_iff`（`accepts_iff` と同じ形）と、高速化しても意味が変わらないこと（`acceptsUp_eq : acceptsUp = accepts`）。文法の形に番号を振る翻訳は証明せず、結果を検証する
 - `lake exe bench`: 2 つの検査器の速さ
+- `lake exe speccheck`: 乱数の文法 3000 個と木 48 万本で、翻訳が検証を通ること（通らないと黙って遅い版に任せる）と、2 つの検査器の答えが一致することを確かめる（6 秒ほど）
 - `MixfixTransform.lean`: 変換の仕様（`Run`）、実行（`run`）、実行前の型の検査（`wellTyped`）
 - `SchemaProofs/Preserve.lean`: 型の検査を通った変換を実行して出力が得られれば、宣言した型に当てはまる（`transform_preserves`）。出力が必ず得られること（燃料が足りること）は未証明

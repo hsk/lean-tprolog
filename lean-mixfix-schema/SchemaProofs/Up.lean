@@ -454,6 +454,14 @@ theorem acceptsUp_iff (g : Grammar) (start : String) (t : Pat) :
     exact up_iff hv t _ hs
   · exact accepts_iff g start t
 
+/-- 高速化しても意味は変わらない。下から計算する検査器は、後戻りする検査器と同じ関数。 -/
+theorem acceptsUp_eq : acceptsUp = accepts := by
+  funext g start t
+  exact Bool.eq_iff_iff.2 ((acceptsUp_iff g start t).trans (accepts_iff g start t).symm)
+
+/-- info: 'Mixfix.Schema.acceptsUp_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms acceptsUp_eq
+
 /-- info: 'Mixfix.Schema.acceptsUp_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms acceptsUp_iff
 

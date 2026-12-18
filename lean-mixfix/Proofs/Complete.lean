@@ -390,8 +390,8 @@ theorem complete (ops : Ops) (hops : Declared ops) (src : String) (toks : List T
     (by unfold fuelFor; omega)
   refine ⟨t', ?_, h1⟩
   rw [List.append_nil] at e
-  unfold parse
-  simp [index_eq, hl, e, bind, Except.bind, pure, Except.pure]
+  rw [parse_eq]; unfold parseWith
+  simp [hl, e, bind, Except.bind, pure, Except.pure]
 
 /-- 読み方は 1 つに決まる。仕様の `Stops` などの条件が、曖昧さを残していないことを表す。 -/
 theorem reads_unique (ops : Ops) (hops : Declared ops) (src : String) (toks : List Token) (t u : Hedge Unit)

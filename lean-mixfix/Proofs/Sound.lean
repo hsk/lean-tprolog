@@ -487,11 +487,10 @@ theorem lex_joined {src : String} {toks : List Token} (h : lex src = .ok toks) :
 /-- 健全性。実装が返した木は、仕様でも読める。 -/
 theorem sound (ops : Ops) (src : String) (toks : List Token) (t : Tree)
     (hl : lex src = .ok toks) (hp : parse ops src = .ok t) : Reads ops toks t.erase := by
-  unfold parse at hp
+  rw [parse_eq] at hp; unfold parseWith at hp
   obtain ⟨toks', h1, hp⟩ := bind_ok hp
   rw [hl] at h1; cases h1
   obtain ⟨⟨e, s⟩, h2, hp⟩ := bind_ok hp
-  rw [index_eq] at h2
   rcases ite_cases hp with ⟨he, hp⟩ | ⟨_, hp⟩
   · cases hp
     obtain ⟨ws, level, eT, r, _⟩ := (sound_all _).1 _ _ _ _ h2 (lex_joined hl)

@@ -56,6 +56,20 @@ theorem index_eq (ops : Ops) : ops.index = ops.lookup := by
   · rw [wordSet_contains]; rfl
   · rw [rul]; rfl
 
+theorem index_fun : Ops.index = Ops.lookup := funext index_eq
+
+/-- 高速化しても意味は変わらない。式の構文解析は、表を `List` で探す版と同じ結果を返す。 -/
+theorem parse_eq (ops : Ops) (src : String) : parse ops src = parseWith ops.lookup src := by
+  unfold parse; rw [index_eq]
+
+/-- ファイル全体でも同じ。宣言で表が変わるたびに作り直す索引も、`List` で探す版と同じ。 -/
+theorem parseProgram_eq (src : String) (ops : Ops) (files : String → Option String) :
+    parseProgram src ops files = File.file Ops.lookup files 16 ops src := by
+  unfold parseProgram; rw [index_fun]
+
+/-- info: 'Mixfix.parseProgram_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms parseProgram_eq
+
 /-- info: 'Mixfix.index_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms index_eq
 

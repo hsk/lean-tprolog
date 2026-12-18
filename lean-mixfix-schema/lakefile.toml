@@ -28,3 +28,8 @@ root = "Test"
 [[lean_exe]]
 name = "bench"
 root = "Bench"
+
+# 2 つの検査器の突き合わせ: `lake exe speccheck`
+[[lean_exe]]
+name = "speccheck"
+root = "SpecCheck"

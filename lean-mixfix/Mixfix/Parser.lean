@@ -170,12 +170,15 @@ end
 
 def fuelFor (toks : List Token) : Nat := 4 * toks.length + 8
 
-/-- 式 1 つを読み、入力を使い切ることを確かめる。 -/
-def parse (ops : Ops) (src : String) : Except Error Tree := do
+/-- 式 1 つを読み、入力を使い切ることを確かめる。表は `tbl` で引く。 -/
+def parseWith (tbl : Lookup) (src : String) : Except Error Tree := do
   let toks ← lex src
   let eof := (toks.getLast?.map (·.span.stop)).getD ⟨1, 1⟩
-  let (e, s) ← expr ops.index (fuelFor toks) 0 ⟨toks, eof⟩
+  let (e, s) ← expr tbl (fuelFor toks) 0 ⟨toks, eof⟩
   if s.toks.isEmpty then return e else s.fail "式の後ろに余分な入力があります"
+
+/-- 表を連想配列で引く。`List` で探す `parseWith ops.lookup` と同じ（`parse_eq`）。 -/
+def parse (ops : Ops) (src : String) : Except Error Tree := parseWith ops.index src
 
 /-! ## ファイル全体
 
@@ -440,7 +443,7 @@ def term (ops : Lookup) (eof : Pos) (item : List Token) : Except Error Tree := d
   | .node _ (.rule other) _ => State.fail ⟨item, eof⟩ s!"規則の名前が 2 つあります: {name} と {other}"
   | c => return .node ⟨start, c.ann.stop⟩ (.rule name) [c]
 
-def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (tbl : Lookup)
+def items' (mk : Ops → Lookup) (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops : Ops) (tbl : Lookup)
     (acc : Array Tree) (toks : List Token) :
     Except Error (Ops × List Tree) := do
   match fuel with
@@ -459,47 +462,48 @@ def items' (use : Ops → Pos → String → Except Error Ops) (fuel : Nat) (ops
           | d :: args =>
             if d.text == "rule" && d.glued then
               let ops ← ruleDeclaration ops t.span.start ⟨args, eof⟩
-              items' use fuel ops ops.index acc rest
+              items' mk use fuel ops (mk ops) acc rest
             else if d.text == "name" && d.glued then
               let ops ← nameDeclaration ops ⟨args, eof⟩
-              items' use fuel ops ops.index acc rest
+              items' mk use fuel ops (mk ops) acc rest
             else if d.text == "use" && d.glued then
               match args with
               | [name] =>
                 let ops ← use ops t.span.start name.text
-                items' use fuel ops ops.index acc rest
+                items' mk use fuel ops (mk ops) acc rest
               | _ => State.fail ⟨args, eof⟩ "#use の後ろには、ファイル名を 1 語で書きます"
             else if d.text == "op" && d.glued then
               let ops ← declaration ops t.span.start ⟨args, eof⟩
-              items' use fuel ops ops.index acc rest
+              items' mk use fuel ops (mk ops) acc rest
             else State.fail ⟨body, eof⟩ "知らない指示です"
           | [] => State.fail ⟨[], eof⟩ "'#' の後ろに指示の名前が必要です"
         else
           let e ← term tbl eof item
-          items' use fuel ops tbl (acc.push e) rest
+          items' mk use fuel ops tbl (acc.push e) rest
 
 /-- `#use` を `depth` 段まで辿って読む。読み込むファイルに書けるのは指示だけ。 -/
-def file (files : String → Option String) : Nat → Ops → String →
+def file (mk : Ops → Lookup) (files : String → Option String) : Nat → Ops → String →
     Except Error (Ops × List Tree)
   | 0, _, _ => throw ⟨⟨1, 1⟩, "#use が深すぎます（循環しているかもしれません）"⟩
   | depth + 1, ops, src => do
     let use (ops : Ops) (pos : Pos) (name : String) : Except Error Ops := do
       let some text := files name | throw ⟨pos, s!"'{name}' が見つかりません"⟩
-      match file files depth ops text with
+      match file mk files depth ops text with
       | .error e => throw ⟨pos, s!"{name}:{e}"⟩
       | .ok (ops, []) => return ops
       | .ok (_, t :: _) => throw ⟨pos, s!"{name}:{t.ann.start}: 読み込むファイルに書けるのは指示だけです"⟩
     let toks ← lex src
     let blank := (src.splitOn "\n").zipIdx.filterMap fun (l, i) =>
       if l.toList.all Char.isWhitespace then some (i + 1) else none
-    items' use (toks.length + 1) ops ops.index #[] (markRuled (markPara blank [] toks))
+    items' mk use (toks.length + 1) ops (mk ops) #[] (markRuled (markPara blank [] toks))
 
 end File
 
-/-- ファイルを読み、できた演算子の表と項の列を返す。`files` は `#use` で読む中身。 -/
+/-- ファイルを読み、できた演算子の表と項の列を返す。`files` は `#use` で読む中身。
+表は連想配列で引く。`List` で探す `File.file Ops.lookup` と同じ（`parseProgram_eq`）。 -/
 def parseProgram (src : String) (ops : Ops := [])
     (files : String → Option String := fun _ => none) : Except Error (Ops × List Tree) :=
-  File.file files 16 ops src
+  File.file Ops.index files 16 ops src
 
 /-- `#use` で指定されている名前（読む前にファイルを集めるため）。 -/
 def usedNames (src : String) : List String :=

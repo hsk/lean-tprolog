@@ -56,8 +56,8 @@ theorem parse_pieces {ops : Ops} (ht : Table ops) {h : Hedge Unit} {ps : List Pi
     (f := fuelFor ts) (by unfold fuelFor; omega)
   refine ⟨t, ?_, herase⟩
   rw [List.append_nil] at ht
-  unfold parse
-  simp [index_eq, hlex, ht, bind, Except.bind, pure, Except.pure]
+  rw [parse_eq]; unfold parseWith
+  simp [hlex, ht, bind, Except.bind, pure, Except.pure]
 
 /-- 本命の定理（式の場合）。表示できたなら、読み直せて、位置を除いて同じ。 -/
 theorem roundtrip (ops : Ops) (hops : Declared ops) (h : Hedge Unit) (s : String)
@@ -162,7 +162,7 @@ theorem RuleToks.body {ops name hs c A bar N C} (h : RuleToks ops name hs c A ba
 theorem RuleToks.items {ops name hs c A bar N C} (h : RuleToks ops name hs c A bar N C)
     (hl : (leadingName ops (A ++ bar :: (N ++ C))).isSome = false)
     (use : Ops → Pos → String → Except Error Ops) (blank : List Nat) (fuel : Nat) :
-    ∃ t, items' use (fuel + 2) ops ops.index #[] (markRuled (markPara blank [] (A ++ bar :: (N ++ C)))) = .ok (ops, [t]) ∧
+    ∃ t, items' Ops.lookup use (fuel + 2) ops ops.lookup #[] (markRuled (markPara blank [] (A ++ bar :: (N ++ C)))) = .ok (ops, [t]) ∧
       t.erase = .node () (.rule name) (hs ++ [c]) := by
   rw [markPara_id h.near]
   -- 先頭の語には、横線のある塊の印が付く（横線で始まるときは、それ自身が印になる）
@@ -209,7 +209,7 @@ theorem RuleToks.items {ops name hs c A bar N C} (h : RuleToks ops name hs c A b
     have : leadingName ops (a :: T) = none := by simpa using hl'
     rw [this]
     simp [e1, bind, Except.bind]; rfl
-  rw [e, index_eq]
+  rw [e]
   unfold items'
   simp only [hcut]
   obtain ⟨t, e1, e2⟩ := hterm (((a :: T).getLast?.map (·.span.stop)).getD a.span.start)
@@ -283,7 +283,7 @@ theorem roundtrip_rule (ops : Ops) (hops : Declared ops) (name : String) (cs : L
   have hlen : ∃ k, T.length = k + 1 := by
     rw [← hT]; exact ⟨_, by rw [List.length_append, List.length_cons]; rfl⟩
   obtain ⟨k, hk⟩ := hlen
-  unfold parseProgram File.file
+  rw [parseProgram_eq]; unfold File.file
   simp only [hlex, hk, bind, Except.bind]
   rw [← hT]
   obtain ⟨t, e4, e5⟩ := hr.items hlook' _ _ k
