@@ -291,7 +291,7 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
       let pats := (ins.zip (p.ins.map (fun a => (semTy a).sub r))) ++ ((p.impl.map r).zip (p.implTypes.map (·.sub r)))
       let Γs := pats.foldl (fun acc (t, T) => prod acc (patAll env 40 t T)) [[]]
       let sub (a b : List (Nat × Term)) := a.all fun e => b.any fun e' => e.1 == e'.1 && e.2.same e'.2
-      for Γ0 in Γs.take 16 do
+      for Γ0 in Γs.take 256 do
         -- 同じ節で、文脈がこれより小さい場合がもうあれば、足しても網羅の役に立たない
         if cases.any (fun cc => cc.ci == ci && sub cc.Γ0 Γ0) then continue
         -- 本体のゴール
