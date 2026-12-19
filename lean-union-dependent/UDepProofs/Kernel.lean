@@ -1,0 +1,556 @@
+import UDepProofs.Cover
+import UDepProofs.Measure
+
+/-!
+# 証明書の検査器の健全性
+
+`UDep/Kernel.lean` の Bool の検査器が `true` なら、宣言的な規則が成り立つ。
+-/
+namespace UDep.Sem
+open Prolog (Term)
+
+theorem subB_sound (env : Env) : ∀ fuel H A B, subB env fuel H A B = true → SubD env H A B
+  | 0, _, _, _, h => by simp [subB] at h
+  | fuel + 1, H, A, B, h => by
+    simp only [subB, Bool.or_eq_true] at h
+    rcases h with (((h | h) | h) | h) | h
+    · exact .refl (same_strip _ _ h)
+    · obtain ⟨p, hp, hpe⟩ := List.any_eq_true.1 h
+      simp only [Bool.and_eq_true] at hpe
+      exact .hyp hp (same_strip _ _ hpe.1) (same_strip _ _ hpe.2)
+    · split at h
+      · rename_i heq; exact .bot heq
+      · rename_i heq
+        simp only [Bool.and_eq_true] at h
+        exact .unionL heq (subB_sound env fuel _ _ _ h.1) (subB_sound env fuel _ _ _ h.2)
+      · rename_i heq
+        simp only [Bool.or_eq_true] at h
+        rcases h with h | h
+        · exact .interL1 heq (subB_sound env fuel _ _ _ h)
+        · exact .interL2 heq (subB_sound env fuel _ _ _ h)
+      · rename_i heq; exact .dataL heq (subB_sound env fuel _ _ _ h)
+      · simp at h
+    · split at h
+      · rename_i heq; exact .top heq
+      · rename_i heq
+        simp only [Bool.or_eq_true] at h
+        rcases h with h | h
+        · exact .unionR1 heq (subB_sound env fuel _ _ _ h)
+        · exact .unionR2 heq (subB_sound env fuel _ _ _ h)
+      · rename_i heq
+        simp only [Bool.and_eq_true] at h
+        exact .interR heq (subB_sound env fuel _ _ _ h.1) (subB_sound env fuel _ _ _ h.2)
+      · rename_i heq
+        split at h
+        · rename_i heq'; exact .dataR heq' heq (subB_sound env fuel _ _ _ h)
+        · simp at h
+      · simp at h
+    · split at h
+      · rename_i l as l' bs heqA heqB
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, hlen⟩, hall⟩ := h
+        exact .con heqA heqB hlen fun i h1 h2 =>
+          subB_sound env fuel _ _ _ (all_zip hall i h1 h2)
+      · simp at h
+
+theorem hasB_sound (env : Env) : ∀ fuel Δ t T, hasB env fuel Δ t T = true → HasD env Δ t T
+  | 0, _, _, _, h => by simp [hasB] at h
+  | fuel + 1, Δ, t, T, h => by
+    simp only [hasB, Bool.or_eq_true] at h
+    rcases h with h | h
+    · split at h
+      · rename_i x
+        obtain ⟨e, he, hee⟩ := List.any_eq_true.1 h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hee
+        obtain ⟨rfl, hs⟩ := hee
+        exact .sub (.var he) (subB_sound env fuel _ _ _ hs)
+      · simp at h
+    · split at h
+      · rename_i heq
+        simp only [Bool.or_eq_true] at h
+        rcases h with h | h
+        · exact .unionL heq (hasB_sound env fuel _ _ _ h)
+        · exact .unionR heq (hasB_sound env fuel _ _ _ h)
+      · rename_i heq
+        simp only [Bool.and_eq_true] at h
+        exact .inter heq (hasB_sound env fuel _ _ _ h.1) (hasB_sound env fuel _ _ _ h.2)
+      · rename_i heq; exact .top heq
+      · rename_i heq; exact .data heq (hasB_sound env fuel _ _ _ h)
+      · rename_i heq
+        split at h
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨⟨rfl, hlen⟩, hall⟩ := h
+          exact .con heq hlen fun i h1 h2 => hasB_sound env fuel _ _ _ (all_zip hall i h1 h2)
+        · simp at h
+      · rename_i f us heq
+        split at h
+        · rename_i sp c args
+          split at h
+          · rename_i k hk
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨⟨⟨⟨⟨hf, hlen⟩, hil⟩, hres⟩, hexp⟩, himp⟩ := h
+            have hkm : k ∈ env.ktors := List.mem_of_find?_eq_some hk
+            have hkn : k.name = c := by
+              have := List.find?_some hk
+              simpa using this
+            subst hkn
+            refine .rule (σ := implσ k args) heq hkm hf hlen hil ?_ (same_strip _ _ hres) ?_ ?_
+            · intro i hi hi'
+              simp [implσ, hi, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi']
+            · intro i hi hi'
+              have := all_zip hexp i (by simp; omega) (by simp; omega)
+              simpa [List.getElem_drop, List.getElem_map] using hasB_sound env fuel _ _ _ this
+            · intro i hi hi' hi''
+              have := all_zip himp i (by simp; omega) (by simp; omega)
+              simpa [List.getElem_take, List.getElem_map] using hasB_sound env fuel _ _ _ this
+          · simp at h
+        · simp at h
+      · simp at h
+
+theorem unifyB_sound : ∀ fuel eqs,
+    (∀ s, unifyB fuel eqs = .ok s → MGU eqs s) ∧ (unifyB fuel eqs = .clash → Clash eqs)
+  | 0, _ => by simp [unifyB]
+  | _ + 1, [] => by
+    refine ⟨fun s h => ?_, fun h => ?_⟩
+    · simp only [unifyB, URes.ok.injEq] at h; subst h; exact .nil
+    · simp [unifyB] at h
+  | fuel + 1, (a, b) :: eqs => by
+    have ihd := unifyB_sound fuel eqs
+    by_cases hab : a.same b = true
+    · simp only [unifyB, hab, if_true]
+      exact ⟨fun s h => .delete (same_strip _ _ hab) (ihd.1 s h), fun h => .skip (ihd.2 h)⟩
+    · have elimCase : ∀ (x : Nat) (t : Term) (r : URes),
+          r = (match unifyB fuel (mapEqs (sing x t) eqs) with
+            | .ok s => .ok fun v => (sing x t v).sub s
+            | r => r) →
+          (∀ s, r = .ok s → MGU ((.var x, t) :: eqs) s) ∧ (r = .clash → Clash ((.var x, t) :: eqs)) := by
+        intro x t r hr
+        have ih := unifyB_sound fuel (mapEqs (sing x t) eqs)
+        subst hr
+        cases hu : unifyB fuel (mapEqs (sing x t) eqs) with
+        | ok s' =>
+          refine ⟨fun s h => ?_, fun h => by simp at h⟩
+          simp only [URes.ok.injEq] at h
+          subst h
+          exact .elim (ih.1 s' hu)
+        | clash => exact ⟨fun s h => by simp at h, fun _ => .elim (ih.2 hu)⟩
+        | fail => simp
+      cases a with
+      | var x =>
+        have := elimCase x b _ rfl
+        cases b <;> (rw [unifyB, if_neg hab]; exact this)
+      | node sp l as =>
+        cases b with
+        | var x =>
+          have := elimCase x (.node sp l as) _ rfl
+          simp only [unifyB, hab, Bool.false_eq_true, if_false]
+          exact ⟨fun s h => .swap (this.1 s h), fun h => .swap (this.2 h)⟩
+        | node sp' l' bs =>
+          have ih := unifyB_sound fuel (as.zip bs ++ eqs)
+          simp only [unifyB, hab, Bool.false_eq_true, if_false]
+          split
+          · rename_i hc
+            obtain ⟨rfl, hlen⟩ := hc
+            exact ⟨fun s h => .decompose hlen (ih.1 s h), fun h => .decompose hlen (ih.2 h)⟩
+          · rename_i hc
+            refine ⟨fun s h => by simp at h, fun _ => .label ?_⟩
+            by_cases hl : l = l'
+            · exact .inr fun hlen => hc ⟨hl, hlen⟩
+            · exact .inl hl
+
+theorem detB_sound {D : List Nat} {t : Term} (h : detB D t = true) : Det D t :=
+  det_of_vars fun v hv => by
+    simp only [detB, List.all_eq_true] at h
+    simpa using h v hv
+
+theorem wfcB_sound {D : List Nat} {Γ : List (Nat × Term)} (h : wfcB D Γ = true) : WFC D Γ := by
+  intro x A hm
+  simp only [wfcB, List.all_eq_true, Bool.and_eq_true] at h
+  obtain ⟨h1, h2⟩ := h _ hm
+  exact ⟨by simpa using h1, detB_sound h2⟩
+
+theorem all_zip' {α β : Type} {xs : List α} {ys : List β} {p : α × β → Bool}
+    (h : (xs.zip ys).all p = true) (i : Nat) (h1 : i < xs.length) (h2 : i < ys.length) :
+    p (xs[i], ys[i]) = true := by
+  rw [List.all_eq_true] at h
+  have hi : i < (xs.zip ys).length := by simp [List.length_zip]; omega
+  have := h _ (List.getElem_mem hi)
+  simpa [List.getElem_zip] using this
+
+theorem lookup_mem {l : List (Nat × Term)} {v : Nat} {t : Term} (h : l.lookup v = some t) :
+    (v, t) ∈ l := by
+  induction l with
+  | nil => simp at h
+  | cons e l ih =>
+    obtain ⟨a, b⟩ := e
+    simp only [List.lookup] at h
+    by_cases hv : v = a
+    · subst hv; simp at h; subst h; exact .head _
+    · have : (v == a) = false := by simpa using hv
+      rw [this] at h
+      exact .tail _ (ih h)
+
+theorem binds_of_bindsAll {ρ : Nat → Term} {as : List Arg} {ts : List Term}
+    (h : bindsAll ρ as ts = true) :
+    ∀ i (h1 : i < as.length) (h2 : i < ts.length), binds ρ as[i] ts[i] := by
+  intro i h1 h2 b hb
+  have := all_zip' h i h1 h2
+  simp only [hb] at this
+  exact same_strip _ _ this
+
+/-! ## 網羅の木 -/
+
+theorem covBrs_spec {env : Env} {hs K f x A} :
+    ∀ (brs : List CovCert) D qs Δ, covB.covBrs env hs K f x A brs D qs Δ = true →
+    ∀ b ∈ brs, ∃ n zs ws c, b = .branch n zs ws c ∧ ∃ k, env.ktor? n = some k ∧
+      symName k.result = some f ∧ zs.length = k.nall ∧ ws.length = k.args.length ∧
+      (zs ++ ws).Nodup ∧ (∀ y ∈ zs ++ ws, y ∉ D) ∧
+      (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
+        covB env hs K c (zs ++ ws ++ D) ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
+          (mapCtx s (famCtx k zs ws Δ)) = true)
+  | [], _, _, _, _ => by simp
+  | .branch n zs ws c :: rest, D, qs, Δ, h => by
+    simp only [covB.covBrs, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := h
+    intro b hb
+    rcases List.mem_cons.1 hb with rfl | hb
+    · refine ⟨n, zs, ws, c, rfl, ?_⟩
+      split at h1
+      · rename_i k hk
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at h1
+        obtain ⟨⟨⟨⟨⟨hf, hzl⟩, hwl⟩, hnd⟩, hfr⟩, hu⟩ := h1
+        refine ⟨k, hk, hf, hzl, hwl, hnd, fun y hy => ?_, ?_⟩
+        · have := hfr y hy
+          simpa using this
+        · split at hu
+          · rename_i hcl; exact .inl hcl
+          · rename_i s hs; exact .inr ⟨s, hs, hu⟩
+          · simp at hu
+      · simp at h1
+    · exact covBrs_spec rest D qs Δ h2 b hb
+  | .leaf .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .union .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .inter .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .data .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .bot .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .con .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+  | .fam .. :: _, _, _, _, h => by simp [covB.covBrs] at h
+
+theorem covB_sound {env : Env} (hwfk : WFK env) {hs K} :
+    (c : CovCert) → ∀ D qs Δ, covB env hs K c D qs Δ = true → CovD env hs D qs Δ
+  | .leaf ci sl, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i hΓ0 hget
+      simp only [Bool.and_eq_true, List.all_eq_true] at h
+      obtain ⟨h1, h2⟩ := h
+      exact .leaf (s := ofListVar sl) (List.mem_of_getElem? hget) (sameList_strip _ _ h1)
+        fun y B hy => hasB_sound env _ _ _ _ (h2 (y, B) hy)
+    · simp at h
+  | .union i c1 c2, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i A1 A2 hsA
+        simp only [Bool.and_eq_true] at h
+        exact .union (List.mem_of_getElem? hget) hsA (covB_sound hwfk c1 _ _ _ h.1)
+          (covB_sound hwfk c2 _ _ _ h.2)
+      · simp at h
+    · simp at h
+  | .inter i c, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i A1 A2 hsA
+        exact .inter (List.mem_of_getElem? hget) hsA (covB_sound hwfk c _ _ _ h)
+      · simp at h
+    · simp at h
+  | .data i c, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i d us hsA
+        exact .data (List.mem_of_getElem? hget) hsA (covB_sound hwfk c _ _ _ h)
+      · simp at h
+    · simp at h
+  | .bot i, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i hsA
+        exact .bot (List.mem_of_getElem? hget) hsA
+      · simp at h
+    · simp at h
+  | .con i ys c, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i l Ts hsA
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at h
+        obtain ⟨⟨⟨hlen, hnd⟩, hfr⟩, hc⟩ := h
+        exact .con (List.mem_of_getElem? hget) hsA hlen hnd (fun y hy => by simpa using hfr y hy)
+          (covB_sound hwfk c _ _ _ hc)
+      · simp at h
+    · simp at h
+  | .fam i brs, D, qs, Δ, h => by
+    simp only [covB] at h
+    split at h
+    · rename_i x A hget
+      split at h
+      · rename_i f us hsA
+        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq,
+          List.any_eq_true, beq_iff_eq] at h
+        obtain ⟨hcov, hbrs⟩ := h
+        have spec := covBrs_spec brs D qs Δ hbrs
+        let br : Ktor → Option CovCert := fun k => brs.find? (·.name? == some k.name)
+        let zsF : Ktor → List Nat := fun k => match br k with | some (.branch _ zs _ _) => zs | _ => []
+        let wsF : Ktor → List Nat := fun k => match br k with | some (.branch _ _ ws _) => ws | _ => []
+        let sF : Ktor → Nat → Term := fun k =>
+          match unifyB K.ufuel (famEq k (zsF k) A) with | .ok s => s | _ => .var
+        -- 規則 k の枝
+        have hbr : ∀ k ∈ env.ktors, symName k.result = some f →
+            ∃ zs ws c, br k = some (.branch k.name zs ws c) ∧ .branch k.name zs ws c ∈ brs ∧
+              zs.length = k.nall ∧ ws.length = k.args.length ∧ (zs ++ ws).Nodup ∧
+              (∀ y ∈ zs ++ ws, y ∉ D) ∧
+              (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
+                covB env hs K c (zs ++ ws ++ D)
+                  ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
+                  (mapCtx s (famCtx k zs ws Δ)) = true) := by
+          intro k hk hf
+          rcases hcov k hk with hne | hany
+          · exact absurd hf hne
+          obtain ⟨b0, hb0, hn0⟩ := hany
+          cases hfind : br k with
+          | none =>
+            have := List.find?_eq_none.1 hfind b0 hb0
+            simp [hn0] at this
+          | some b =>
+            have hbm : b ∈ brs := List.mem_of_find?_eq_some hfind
+            have hbn : b.name? = some k.name := by
+              have := List.find?_some hfind
+              simpa using this
+            obtain ⟨n, zs, ws, c, rfl, k', hk', hf', hzl, hwl, hnd, hfr, hu⟩ := spec b hbm
+            simp only [CovCert.name?, Option.some.injEq] at hbn
+            subst hbn
+            have hk'm : k' ∈ env.ktors := List.mem_of_find?_eq_some hk'
+            have hk'n : k'.name = k.name := by
+              have := List.find?_some hk'
+              simpa using this
+            have := hwfk.2 k' hk'm k hk hk'n
+            subst this
+            exact ⟨zs, ws, c, rfl, hbm, hzl, hwl, hnd, hfr, hu⟩
+        refine .fam zsF wsF sF (List.mem_of_getElem? hget) hsA ?_ ?_
+        · intro k hk hf
+          obtain ⟨zs, ws, c, hb, _, hzl, hwl, hnd, hfr, hu⟩ := hbr k hk hf
+          have ez : zsF k = zs := by simp only [zsF, hb]
+          have ew : wsF k = ws := by simp only [wsF, hb]
+          rw [ez, ew]
+          refine ⟨hzl, hwl, hnd, hfr, ?_⟩
+          rcases hu with hu | ⟨s, hu, _⟩
+          · exact .inl ((unifyB_sound _ _).2 hu)
+          · refine .inr ?_
+            have es : sF k = s := by simp only [sF, ez, hu]
+            rw [es]
+            exact (unifyB_sound _ _).1 s hu
+        · intro k hk hf hnc
+          obtain ⟨zs, ws, c, hb, hbm, hzl, hwl, hnd, hfr, hu⟩ := hbr k hk hf
+          have ez : zsF k = zs := by simp only [zsF, hb]
+          have ew : wsF k = ws := by simp only [wsF, hb]
+          rw [ez] at hnc
+          rw [ez, ew]
+          rcases hu with hu | ⟨s, hu, hc⟩
+          · exact absurd ((unifyB_sound _ _).2 hu) hnc
+          · have es : sF k = s := by simp only [sF, ez, hu]
+            rw [es]
+            have : sizeOf c < sizeOf (CovCert.fam i brs) := by
+              have h1 := List.sizeOf_lt_of_mem hbm
+              simp only [CovCert.branch.sizeOf_spec] at h1
+              simp only [CovCert.fam.sizeOf_spec]
+              omega
+            exact covB_sound hwfk c _ _ _ hc
+      · simp at h
+    · simp at h
+  | .branch .., _, _, _, h => by simp [covB] at h
+termination_by c => sizeOf c
+decreasing_by
+  all_goals simp_wf
+  all_goals (try simp only [CovCert.fam.sizeOf_spec, CovCert.union.sizeOf_spec, CovCert.inter.sizeOf_spec, CovCert.data.sizeOf_spec, CovCert.con.sizeOf_spec] at *)
+  all_goals omega
+
+/-! ## 本体と節 -/
+
+theorem det_ofListTop {D : List Nat} {l : List (Nat × Term)} {outs : List Arg}
+    (h : l.all (fun e => !nonOut outs e.1 || detB D e.2) = true) :
+    ∀ v, (outs.all fun a => a.binder != some v) = true → Det D (ofListTop l v) := by
+  intro v hv
+  simp only [ofListTop]
+  cases hl : l.lookup v with
+  | none => exact Det.top
+  | some t =>
+    have hm := lookup_mem hl
+    simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    rcases h _ hm with h | h
+    · simp only [nonOut] at h; rw [hv] at h; simp at h
+    · exact detB_sound h
+
+theorem bodyB_sound {env : Env} {sigs : List Sig} {callOk : Nat → List Term → Bool} {K : KParam}
+    {sigs' : List Sig} {Calls : Sig → List Term → Prop}
+    (hcall : ∀ qi q ins, sigs[qi]? = some q → callOk qi ins = true → q ∈ sigs' ∧ Calls q ins) :
+    ∀ D Γ gs gcs D' Γ', bodyB env sigs callOk K D Γ gs gcs = some (D', Γ') →
+      BodyD env sigs' Calls D Γ gs D' Γ'
+  | D, Γ, [], [], D', Γ', h => by
+    simp only [bodyB, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact .nil
+  | D, Γ, g :: gs, gc :: gcs, D', Γ', h => by
+    simp only [bodyB] at h
+    split at h
+    · rename_i q sp l args hq
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at hc
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hok, hsame⟩, hil⟩, hol⟩, hbi⟩, hbo⟩, hti⟩, htimpl⟩, hdi⟩, hdimpl⟩, hdρ⟩,
+          hnd⟩, hfr⟩ := hc
+        obtain ⟨hq', hc'⟩ := hcall _ _ _ hq hok
+        refine .call hq' hc' hil hol (binds_of_bindsAll hbi) ?_ ?_ ?_ (fun t ht => detB_sound (hdi t ht))
+          (fun v hv => detB_sound (hdimpl v hv)) (det_ofListTop (by simpa using hdρ)) hnd
+          (fun y hy => by simpa using hfr y hy) (bodyB_sound hcall _ _ gs gcs D' Γ' h)
+          (same_strip _ _ hsame)
+        · intro i h1 h2
+          have := binds_of_bindsAll hbo i h1 (by simp; omega)
+          simpa using this
+        · intro i h1 h2
+          have := all_zip' (List.all_eq_true.2 hti) i h1 h2
+          exact hasB_sound env _ _ _ _ this
+        · intro i h1 h2
+          have := all_zip' (List.all_eq_true.2 htimpl) i h1 h2
+          exact hasB_sound env _ _ _ _ this
+      · simp at h
+    · simp at h
+  | _, _, [], _ :: _, _, _, h => by simp [bodyB] at h
+  | _, _, _ :: _, [], _, _, h => by simp [bodyB] at h
+
+/-- 証明書から作る、節の場合。 -/
+def toCase (P : Prolog.Program) (p : Sig) (cc : CaseCert) : CaseOf :=
+  let c := P[cc.ci]?.getD default
+  { c, D0 := cc.D0, ρ := ofListTop cc.ρ, ins := headIns p c, outs := headOuts p c, Γ0 := cc.Γ0 }
+
+theorem headIns_strip {p : Sig} {c : Prolog.Clause} {ρ : Nat → Term} :
+    c.head.same (.node none (.sym p.name) (p.impl.map ρ ++ headIns p c ++ headOuts p c)) = true →
+    c.head.strip = (Term.node none (.sym p.name) (p.impl.map ρ ++ headIns p c ++ headOuts p c)).strip :=
+  same_strip _ _
+
+theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {self j : Nat} {V : List Nat}
+    {K : KParam} {cc : CaseCert} {p : Sig} (hp : sigs[self]? = some p)
+    (h : caseB env P sigs self j V K cc = true) :
+    let cl := toCase P p cc
+    cl.c ∈ P ∧ (∀ t ∈ cl.ins, Det cl.D0 t) ∧ (∀ v ∈ V, Det cl.D0 (cl.ρ v)) ∧
+      cl.ins.length = p.ins.length ∧
+      (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
+      WFC cl.D0 cl.Γ0 ∧
+      ClauseD env (p :: sigs.take self) (CallsOf p (sigs.take self) (sizeAt j) cl.ins) p cl.c cl.D0
+        cl.Γ0 cl.ρ cl.ins cl.outs := by
+  cases hc : P[cc.ci]? with
+  | none => simp [caseB, hp, hc] at h
+  | some c =>
+    simp only [caseB, hp, hc] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsame, hil⟩, hol⟩, hbi⟩, hbo⟩, hdi⟩, hdv⟩, hwfc⟩, hbody⟩ := h
+    have hcc : P[cc.ci]?.getD default = c := by rw [hc]; rfl
+    simp only [toCase, hcc]
+    split at hbody
+    · rename_i D' Γ' hb
+      have hcall : ∀ qi q ins, sigs[qi]? = some q → callOkB self j (headIns p c) qi ins = true →
+          q ∈ p :: sigs.take self ∧ CallsOf p (sigs.take self) (sizeAt j) (headIns p c) q ins := by
+        intro qi q ins hq hok
+        simp only [callOkB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hok
+        rcases hok with hlt | ⟨rfl, hps⟩
+        · have hm : q ∈ sigs.take self := by
+            obtain ⟨hqi, e⟩ := List.getElem?_eq_some_iff.1 hq
+            rw [← e]
+            exact List.mem_iff_getElem.2 ⟨qi, by simp; omega, by simp⟩
+          exact ⟨.tail _ hm, .inl hm⟩
+        · rw [hp] at hq
+          cases hq
+          refine ⟨.head _, ?_⟩
+          split at hps
+          · rename_i a hh ha hh'
+            obtain ⟨hj, rfl⟩ := List.getElem?_eq_some_iff.1 ha
+            obtain ⟨hj', rfl⟩ := List.getElem?_eq_some_iff.1 hh'
+            exact calls_of_properSub hj hj' hps
+          · simp at hps
+      refine ⟨List.mem_of_getElem? hc, fun t ht => detB_sound (hdi t ht),
+        fun v hv => detB_sound (hdv v hv), hil, binds_of_bindsAll hbi, wfcB_sound hwfc, ?_⟩
+      exact {
+        head := same_strip _ _ hsame
+        body := ⟨D', Γ', bodyB_sound hcall _ _ _ _ _ _ hb, fun i h1 h2 => by
+          have := all_zip' hbody i h1 h2
+          exact hasB_sound env _ _ _ _ this⟩
+        outLen := hol
+        outBinds := fun i h1 h2 => binds_of_bindsAll hbo i h1 h2 }
+    · simp at hbody
+
+/-! ## 述語 -/
+
+/-- 証明書の検査器が通せば、述語は証明である。前の述語は証明であると仮定する。 -/
+theorem predB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program}
+    {sigs : List Sig} {self : Nat} {K : KParam} {pc : PredCert} {p : Sig}
+    (hp : sigs[self]? = some p) (h : predB env P sigs self K pc = true)
+    (hothers : ∀ q ∈ sigs.take self, Valid env P q) : Valid env P p := by
+  simp only [predB, hp, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hV, himplV⟩, houtV⟩, hins⟩, hinb⟩, himplT⟩, hcases⟩, hcov⟩ := h
+  refine valid_of_cover hwf hwfk p (sigs.take self) hothers (sizeAt pc.j) (sizeAt_strip pc.j) pc.V
+    (fun v hv => by simpa [nonOut] using hV v hv)
+    (fun v hv => by simpa using himplV v hv)
+    (fun a ha v hv => by
+      have := houtV a ha v hv
+      simp only [Bool.or_eq_true, Bool.not_eq_true', nonOut] at this
+      rcases this with h | h
+      · exact .inl (by simpa using h)
+      · exact .inr h)
+    (fun a ha v hv => by simpa using hins a ha v hv)
+    (fun i hi => by
+      have := hinb _ (List.getElem_mem hi)
+      split at this
+      · rename_i b hb; exact ⟨b, hb, by simpa using this⟩
+      · simp at this)
+    (fun a ha v hv => by simpa using himplT a ha v hv)
+    (pc.cases.map (toCase P p))
+    (fun cl hcl => by
+      obtain ⟨cc, hcc, rfl⟩ := List.mem_map.1 hcl
+      exact caseB_sound hp (hcases cc hcc))
+    ?_
+  have e : ((pc.cases.map (toCase P p)).map fun cl => (pc.V.map cl.ρ, cl.Γ0)) =
+      pc.cases.map fun cc => (pc.V.map (ofListTop cc.ρ), cc.Γ0) := by
+    simp [List.map_map, toCase]
+  rw [e]
+  exact covB_sound hwfk _ _ _ _ hcov
+
+/-- プログラム全体: 環境の検査と、すべての述語の証明書が通れば、すべての述語は証明である。 -/
+theorem all_valid {env : Env} {P : Prolog.Program} {K : KParam} (certs : List PredCert)
+    (hwfB : wfB env = true)
+    (hall : ∀ i (hi : i < env.sigs.length), predB env P env.sigs i K (certs.getD i default) = true) :
+    ∀ p ∈ env.sigs, Valid env P p := by
+  obtain ⟨hwf, hwfk⟩ := wfB_sound hwfB
+  have key : ∀ n, ∀ i (hi : i < env.sigs.length), i < n → Valid env P env.sigs[i] := by
+    intro n
+    induction n with
+    | zero => intro i _ h; omega
+    | succ n ih =>
+      intro i hi hlt
+      refine predB_sound hwf hwfk (List.getElem?_eq_getElem hi) (hall i hi) ?_
+      intro q hq
+      obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hq
+      simp only [List.length_take] at hk
+      simp only [List.getElem_take]
+      exact ih k (by omega) (by omega)
+  intro p hp
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
+  exact key (i + 1) i hi (by omega)
+
+end UDep.Sem

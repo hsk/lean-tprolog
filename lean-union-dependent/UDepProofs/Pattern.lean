@@ -15,10 +15,6 @@ union の型では、どちらの選択肢で付けるかが値によって違�
 namespace UDep.Sem
 open Prolog (Term)
 
-/-- 規則 `k` の変数を、パターンの暗黙の引数に写す。 -/
-def implσ (k : Ktor) (ps : List Term) : Nat → Term :=
-  fun i => if i < k.nimpl then ps.getD i top else top
-
 /-- 規則の変数は暗黙の引数（結論と前提は `nimpl` 未満、暗黙の引数の型は `nall` 未満）。規則の名前は重ならない。 -/
 def WFK (env : Env) : Prop :=
   (∀ k ∈ env.ktors, k.nimpl ≤ k.nall ∧ (∀ v ∈ k.result.vars, v < k.nimpl) ∧ (∀ a ∈ k.args, ∀ v ∈ a.vars, v < k.nimpl) ∧

@@ -15,14 +15,8 @@ import UDepProofs.Clause
 namespace UDep.Sem
 open Prolog (Term)
 
-/-- 変数 `x` だけを `t` にする。 -/
-def sing (x : Nat) (t : Term) : Nat → Term := fun v => if v = x then t else .var v
-
 def Unifies (θ : Nat → Term) (eqs : List (Term × Term)) : Prop :=
   ∀ e ∈ eqs, (e.1.sub θ).strip = (e.2.sub θ).strip
-
-def mapEqs (s : Nat → Term) (eqs : List (Term × Term)) : List (Term × Term) :=
-  eqs.map fun e => (e.1.sub s, e.2.sub s)
 
 inductive MGU : List (Term × Term) → (Nat → Term) → Prop where
   | nil : MGU [] .var

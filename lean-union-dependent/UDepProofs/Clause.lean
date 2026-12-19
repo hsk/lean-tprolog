@@ -1,4 +1,4 @@
-import UDepProofs.StripT
+import UDepProofs.Subst
 
 /-!
 # 節の検査の健全性

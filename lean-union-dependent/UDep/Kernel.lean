@@ -1,0 +1,320 @@
+import UDep.Sem
+
+/-!
+# 証明書の検査器（核）
+
+検査器（`UDep/Check.lean`）は `partial` で、正しさを Lean で推論できない。そこで、検査器の側
+（`UDep/CertGen.lean`）に証明書（網羅の木、本体のゴールごとの型の写し）を作らせ、
+ここの小さな検査器が確かめる。ここの関数はすべて停止が分かる再帰で書き、
+`true` なら宣言的な規則が成り立つことを `UDepProofs/Kernel.lean` で証明する。
+最後の定理 `predB_sound` は「`predB` が `true` なら述語は証明である（`Valid`）」。
+-/
+namespace UDep.Sem
+open Prolog (Term)
+
+/-! ## 置き換えの道具 -/
+
+/-- 変数 `x` だけを `t` にする。 -/
+def sing (x : Nat) (t : Term) : Nat → Term := fun v => if v = x then t else .var v
+
+def mapEqs (s : Nat → Term) (eqs : List (Term × Term)) : List (Term × Term) :=
+  eqs.map fun e => (e.1.sub s, e.2.sub s)
+
+/-- 規則の変数を新しい変数 `zs` にする。 -/
+def renOf (zs : List Nat) : Nat → Term := fun i => (zs.map Term.var).getD i top
+
+def famNode (k : Ktor) (zs ws : List Nat) : Term :=
+  .node none (.sym k.name) ((zs.take k.nimpl).map .var ++ ws.map .var)
+
+def mapCtx (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
+  Δ.map fun e => (e.1, e.2.sub s)
+
+/-- 場合分けで足す文脈。暗黙の引数の型は、型の引数のない規則だけ（型の引数の値は項にないので）。 -/
+def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat × Term) :=
+  (if k.nall = k.nimpl then (zs.take k.nimpl).zip (k.implTypes.map (·.sub (renOf zs))) else []) ++
+    ws.zip (k.args.map (·.sub (renOf zs))) ++ Δ
+
+def famEq (k : Ktor) (zs : List Nat) (A : Term) : List (Term × Term) := [(k.result.sub (renOf zs), A)]
+
+/-- 述語の型の入力と暗黙の引数の文脈（網羅の木の根）。 -/
+def inCtx (p : Sig) : List (Nat × Term) :=
+  p.ins.filterMap (fun a => a.binder.map (·, a.ty)) ++ p.impl.zip p.implTypes
+
+/-- 規則 `k` の変数を、パターンの暗黙の引数に写す。 -/
+def implσ (k : Ktor) (ps : List Term) : Nat → Term :=
+  fun i => if i < k.nimpl then ps.getD i top else top
+
+/-- 組の列から写しを作る。ない変数は `top`。 -/
+def ofListTop (l : List (Nat × Term)) : Nat → Term := fun v => (l.lookup v).getD top
+
+/-- 組の列から写しを作る。ない変数はそのまま。 -/
+def ofListVar (l : List (Nat × Term)) : Nat → Term := fun v => (l.lookup v).getD (.var v)
+
+def detB (D : List Nat) (t : Term) : Bool := t.vars.all D.contains
+
+def wfcB (D : List Nat) (Γ : List (Nat × Term)) : Bool := Γ.all fun e => D.contains e.1 && detB D e.2
+
+def bindsAll (ρ : Nat → Term) (as : List Arg) (ts : List Term) : Bool :=
+  (as.zip ts).all fun p => match p.1.binder with
+    | some b => (ρ b).same p.2
+    | none => true
+
+def nonOut (outs : List Arg) (v : Nat) : Bool := outs.all fun a => a.binder != some v
+
+/-! ## 部分型と項の型 -/
+
+def subB (env : Env) : Nat → List (Term × Term) → Term → Term → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, H, A, B =>
+    A.same B || H.any (fun p => p.1.same A && p.2.same B) ||
+    (match shape env A with
+      | .bot => true
+      | .union a1 a2 => subB env fuel H a1 B && subB env fuel H a2 B
+      | .inter a1 a2 => subB env fuel H a1 B || subB env fuel H a2 B
+      | .data d us => subB env fuel ((A, B) :: H) (unfold d us) B
+      | _ => false) ||
+    (match shape env B with
+      | .top => true
+      | .union b1 b2 => subB env fuel H A b1 || subB env fuel H A b2
+      | .inter b1 b2 => subB env fuel H A b1 && subB env fuel H A b2
+      | .data d us => (match shape env A with
+        | .con _ _ => subB env fuel H A (unfold d us)
+        | _ => false)
+      | _ => false) ||
+    (match shape env A, shape env B with
+      | .con l as, .con l' bs => decide (l = l') && decide (as.length = bs.length) &&
+          (as.zip bs).all fun p => subB env fuel H p.1 p.2
+      | _, _ => false)
+
+def hasB (env : Env) : Nat → List (Nat × Term) → Term → Term → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, Δ, t, T =>
+    (match t with
+      | .var x => Δ.any fun e => e.1 == x && subB env fuel [] e.2 T
+      | _ => false) ||
+    (match shape env T with
+      | .union a b => hasB env fuel Δ t a || hasB env fuel Δ t b
+      | .inter a b => hasB env fuel Δ t a && hasB env fuel Δ t b
+      | .top => true
+      | .data d us => hasB env fuel Δ t (unfold d us)
+      | .con l Ts => (match t with
+        | .node _ l' ts => decide (l' = l) && decide (ts.length = Ts.length) &&
+            (ts.zip Ts).all fun p => hasB env fuel Δ p.1 p.2
+        | _ => false)
+      | .fam f _ => (match t with
+        | .node _ (.sym c) args => (match env.ktor? c with
+          | some k =>
+            let σ := implσ k args
+            decide (symName k.result = some f) && decide (args.length = k.nimpl + k.args.length) &&
+            decide (k.implTypes.length = k.nimpl) && (k.result.sub σ).same T &&
+            ((args.drop k.nimpl).zip (k.args.map (·.sub σ))).all (fun p => hasB env fuel Δ p.1 p.2) &&
+            ((args.take k.nimpl).zip (k.implTypes.map (·.sub σ))).all (fun p => hasB env fuel Δ p.1 p.2)
+          | none => false)
+        | _ => false)
+      | _ => false)
+
+/-! ## 単一化 -/
+
+inductive URes where
+  | ok (s : Nat → Term)
+  | clash
+  | fail
+
+def unifyB : Nat → List (Term × Term) → URes
+  | 0, _ => .fail
+  | _ + 1, [] => .ok .var
+  | fuel + 1, (a, b) :: eqs =>
+    if a.same b then unifyB fuel eqs else
+    match a, b with
+    | .var x, t => match unifyB fuel (mapEqs (sing x t) eqs) with
+      | .ok s => .ok fun v => (sing x t v).sub s
+      | r => r
+    | t, .var x => match unifyB fuel (mapEqs (sing x t) eqs) with
+      | .ok s => .ok fun v => (sing x t v).sub s
+      | r => r
+    | .node _ l as, .node _ l' bs =>
+      if l = l' ∧ as.length = bs.length then unifyB fuel (as.zip bs ++ eqs) else .clash
+
+/-! ## 網羅の木 -/
+
+/-- 網羅の木の証明書。`i` は文脈の何番目の変数で分けるか。 -/
+inductive CovCert where
+  | leaf (case : Nat) (s : List (Nat × Term))
+  | union (i : Nat) (c1 c2 : CovCert)
+  | inter (i : Nat) (c : CovCert)
+  | data (i : Nat) (c : CovCert)
+  | bot (i : Nat)
+  | con (i : Nat) (ys : List Nat) (c : CovCert)
+  /-- 規則ごとの枝（`branch`）の列。 -/
+  | fam (i : Nat) (brs : List CovCert)
+  | branch (name : String) (zs ws : List Nat) (c : CovCert)
+  deriving Inhabited
+
+def CovCert.name? : CovCert → Option String
+  | .branch n .. => some n
+  | _ => none
+
+structure KParam where
+  /-- 項の型と部分型の深さ。 -/
+  fuel : Nat := 60
+  /-- 単一化の手数。 -/
+  ufuel : Nat := 200
+
+def covB (env : Env) (hs : List (List Term × List (Nat × Term))) (K : KParam) :
+    CovCert → List Nat → List Term → List (Nat × Term) → Bool
+  | .leaf ci sl, _, qs, Δ => match hs[ci]? with
+    | some (h, Γ0) =>
+      let s := ofListVar sl
+      Term.same.sameList (h.map (·.sub s)) qs && Γ0.all fun e => hasB env K.fuel Δ (s e.1) (e.2.sub s)
+    | none => false
+  | .union i c1 c2, D, qs, Δ => match Δ[i]? with
+    | some (x, A) => match shape env A with
+      | .union A1 A2 => covB env hs K c1 D qs ((x, A1) :: Δ) && covB env hs K c2 D qs ((x, A2) :: Δ)
+      | _ => false
+    | none => false
+  | .inter i c, D, qs, Δ => match Δ[i]? with
+    | some (x, A) => match shape env A with
+      | .inter A1 A2 => covB env hs K c D qs ((x, A1) :: (x, A2) :: Δ)
+      | _ => false
+    | none => false
+  | .data i c, D, qs, Δ => match Δ[i]? with
+    | some (x, A) => match shape env A with
+      | .data d us => covB env hs K c D qs ((x, unfold d us) :: Δ)
+      | _ => false
+    | none => false
+  | .bot i, _, _, Δ => match Δ[i]? with
+    | some (_, A) => match shape env A with
+      | .bot => true
+      | _ => false
+    | none => false
+  | .con i ys c, D, qs, Δ => match Δ[i]? with
+    | some (x, A) => match shape env A with
+      | .con l Ts => decide (ys.length = Ts.length) && decide ys.Nodup && ys.all (!D.contains ·) &&
+          covB env hs K c (ys ++ D) (qs.map (·.sub (sing x (.node none l (ys.map .var))))) (ys.zip Ts ++ Δ)
+      | _ => false
+    | none => false
+  | .fam i brs, D, qs, Δ => match Δ[i]? with
+    | some (x, A) => match shape env A with
+      | .fam f _ =>
+        (env.ktors.all fun k => symName k.result != some f || brs.any (·.name? == some k.name)) &&
+        covBrs f x A brs D qs Δ
+      | _ => false
+    | none => false
+  | .branch .., _, _, _ => false
+where
+  covBrs (f : String) (x : Nat) (A : Term) :
+      List CovCert → List Nat → List Term → List (Nat × Term) → Bool
+    | [], _, _, _ => true
+    | .branch n zs ws c :: rest, D, qs, Δ =>
+      (match env.ktor? n with
+        | some k =>
+          decide (symName k.result = some f) && decide (zs.length = k.nall) &&
+          decide (ws.length = k.args.length) && decide (zs ++ ws).Nodup &&
+          (zs ++ ws).all (!D.contains ·) &&
+          (match unifyB K.ufuel (famEq k zs A) with
+            | .clash => true
+            | .ok s => covB env hs K c (zs ++ ws ++ D)
+                ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
+                (mapCtx s (famCtx k zs ws Δ))
+            | .fail => false)
+        | none => false) &&
+      covBrs f x A rest D qs Δ
+    | _ :: _, _, _, _ => false
+
+/-! ## 節 -/
+
+/-- 本体のゴール 1 つの証明書: 呼ぶ述語（`sigs` の何番目か）、その型の変数の写し、出力の変数。 -/
+structure GoalCert where
+  callee : Nat
+  ρ : List (Nat × Term)
+  outs : List Nat
+  deriving Inhabited
+
+def bodyB (env : Env) (sigs : List Sig) (callOk : Nat → List Term → Bool) (K : KParam) :
+    List Nat → List (Nat × Term) → List Term → List GoalCert → Option (List Nat × List (Nat × Term))
+  | D, Γ, [], [] => some (D, Γ)
+  | D, Γ, g :: gs, gc :: gcs => match sigs[gc.callee]?, g with
+    | some q, .node _ _ args =>
+      let ρ := ofListTop gc.ρ
+      let ins := (args.drop q.impl.length).take q.ins.length
+      let outs := gc.outs
+      if callOk gc.callee ins &&
+          g.same (.node none (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var)) &&
+          decide (ins.length = q.ins.length) && decide (outs.length = q.outs.length) &&
+          bindsAll ρ q.ins ins && bindsAll ρ q.outs (outs.map .var) &&
+          (q.ins.zip ins).all (fun p => hasB env K.fuel Γ p.2 (p.1.ty.sub ρ)) &&
+          (q.impl.zip q.implTypes).all (fun p => hasB env K.fuel Γ (ρ p.1) (p.2.sub ρ)) &&
+          ins.all (detB D) && q.impl.all (fun v => detB D (ρ v)) &&
+          gc.ρ.all (fun e => !nonOut q.outs e.1 || detB D e.2) &&
+          decide outs.Nodup && outs.all (!D.contains ·)
+      then bodyB env sigs callOk K (outs ++ D) (Γ ++ outs.zip (q.outs.map (·.ty.sub ρ))) gs gcs
+      else none
+    | _, _ => none
+  | _, _, _, _ => none
+
+/-- 節（頭の型の付け方 1 つ）の証明書。 -/
+structure CaseCert where
+  /-- プログラムの何番目の節か。 -/
+  ci : Nat
+  D0 : List Nat
+  ρ : List (Nat × Term)
+  Γ0 : List (Nat × Term)
+  goals : List GoalCert
+  deriving Inhabited
+
+def headIns (p : Sig) (c : Prolog.Clause) : List Term := match c.head with
+  | .node _ _ args => (args.drop p.impl.length).take p.ins.length
+  | _ => []
+
+def headOuts (p : Sig) (c : Prolog.Clause) : List Term := match c.head with
+  | .node _ _ args => args.drop (p.impl.length + p.ins.length)
+  | _ => []
+
+/-- 自分を呼ぶのは、入力の `j` 番目が頭の真部分項の時だけ。前の述語は呼んでよい。 -/
+def callOkB (self j : Nat) (hIns : List Term) (qi : Nat) (ins : List Term) : Bool :=
+  decide (qi < self) || (decide (qi = self) && match ins[j]?, hIns[j]? with
+    | some a, some h => properSub a h
+    | _, _ => false)
+
+def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self j : Nat) (V : List Nat)
+    (K : KParam) (cc : CaseCert) : Bool :=
+  match P[cc.ci]?, sigs[self]? with
+  | some c, some p =>
+    let ρ := ofListTop cc.ρ
+    let ins := headIns p c
+    let outs := headOuts p c
+    c.head.same (.node none (.sym p.name) (p.impl.map ρ ++ ins ++ outs)) &&
+    decide (ins.length = p.ins.length) && decide (outs.length = p.outs.length) &&
+    bindsAll ρ p.ins ins && bindsAll ρ p.outs outs &&
+    ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
+    (match bodyB env sigs (callOkB self j ins) K cc.D0 cc.Γ0 c.body cc.goals with
+      | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
+      | none => false)
+  | _, _ => false
+
+/-! ## 述語 -/
+
+structure PredCert where
+  /-- 述語の型の変数（出力の名前でないもの）。 -/
+  V : List Nat
+  /-- 停止性の測り方（入力の何番目の大きさ）。 -/
+  j : Nat
+  cases : List CaseCert
+  cov : CovCert
+  deriving Inhabited
+
+def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self : Nat) (K : KParam)
+    (pc : PredCert) : Bool :=
+  match sigs[self]? with
+  | some p =>
+    let V := pc.V
+    V.all (nonOut p.outs) && p.impl.all V.contains &&
+    p.outs.all (fun a => a.ty.vars.all fun v => V.contains v || !nonOut p.outs v) &&
+    p.ins.all (fun a => a.ty.vars.all V.contains) &&
+    p.ins.all (fun a => match a.binder with | some b => V.contains b | none => false) &&
+    p.implTypes.all (fun a => a.vars.all V.contains) &&
+    pc.cases.all (caseB env P sigs self pc.j V K) &&
+    covB env (pc.cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)) K pc.cov V (V.map .var) (inCtx p)
+  | none => false
+
+end UDep.Sem

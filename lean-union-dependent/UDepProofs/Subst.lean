@@ -120,7 +120,10 @@ theorem unfold_sub {d : DataDef} {us : List Term} (θ : Nat → Term) (hlen : d.
 theorem subD_subst {env : Env} (hwf : WF env) (θ : Nat → Term) {H A B} (d : SubD env H A B) :
     SubD env (H.map fun p => (p.1.sub θ, p.2.sub θ)) (A.sub θ) (B.sub θ) := by
   induction d with
-  | hyp hm => exact .hyp (List.mem_map_of_mem (f := fun p => (p.1.sub θ, p.2.sub θ)) hm)
+  | hyp hm ha hb =>
+    exact .hyp (List.mem_map_of_mem (f := fun p => (p.1.sub θ, p.2.sub θ)) hm)
+      (strip_eq_sub θ ha) (strip_eq_sub θ hb)
+  | refl e => exact .refl (strip_eq_sub θ e)
   | bot hs => exact .bot (by rw [shape_subst_of hs (by simp)]; rfl)
   | top hs => exact .top (by rw [shape_subst_of hs (by simp)]; rfl)
   | unionL hs _ _ ih1 ih2 => exact .unionL (shape_subst_of hs (by simp)) ih1 ih2

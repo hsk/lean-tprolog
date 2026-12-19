@@ -128,21 +128,6 @@ theorem strip_map_sub {as bs : List Term} (θ : Nat → Term) (h : as.map Term.s
 
 /-! ## 網羅の木 -/
 
-def renOf (zs : List Nat) : Nat → Term := fun i => (zs.map Term.var).getD i top
-
-def famNode (k : Ktor) (zs ws : List Nat) : Term :=
-  .node none (.sym k.name) ((zs.take k.nimpl).map .var ++ ws.map .var)
-
-def mapCtx (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
-  Δ.map fun e => (e.1, e.2.sub s)
-
-/-- 場合分けで足す文脈。暗黙の引数の型は、型の引数のない規則だけ（型の引数の値は項にないので）。 -/
-def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat × Term) :=
-  (if k.nall = k.nimpl then (zs.take k.nimpl).zip (k.implTypes.map (·.sub (renOf zs))) else []) ++
-    ws.zip (k.args.map (·.sub (renOf zs))) ++ Δ
-
-def famEq (k : Ktor) (zs : List Nat) (A : Term) : List (Term × Term) := [(k.result.sub (renOf zs), A)]
-
 /-- 型に入るどの入力にも、合う頭があり、頭の文脈を満たす。 -/
 def Covers (env : Env) (hs : List (List Term × List (Nat × Term))) (qs : List Term)
     (Δ : List (Nat × Term)) : Prop :=
@@ -180,7 +165,7 @@ inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
         (zsF k).length = k.nall ∧ (wsF k).length = k.args.length ∧ (zsF k ++ wsF k).Nodup ∧
         (∀ y ∈ zsF k ++ wsF k, y ∉ D) ∧
         (Clash (famEq k (zsF k) A) ∨ MGU (famEq k (zsF k) A) (sF k))) →
-      (∀ k ∈ env.ktors, symName k.result = some f → MGU (famEq k (zsF k) A) (sF k) →
+      (∀ k ∈ env.ktors, symName k.result = some f → ¬ Clash (famEq k (zsF k) A) →
         CovD env hs (zsF k ++ wsF k ++ D)
           ((qs.map (·.sub (sing x (famNode k (zsF k) (wsF k))))).map (·.sub (sF k)))
           (mapCtx (sF k) (famCtx k (zsF k) (wsF k) Δ))) →
@@ -472,7 +457,7 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
         · exact hσc i (by assumption)
         · exact top_closed
       · exact hargsc y (List.mem_of_mem_drop hy)
-    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih k hk hf hmgu
+    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih k hk hf (fun hc => clash_sound hc θ' hU)
       (by
         intro q' hq'
         simp only [List.map_map, List.mem_map] at hq'
@@ -532,10 +517,6 @@ structure CaseOf where
   ins : List Term
   outs : List Term
   Γ0 : List (Nat × Term)
-
-/-- 述語の型の入力と暗黙の引数の文脈（網羅の木の根）。 -/
-def inCtx (p : Sig) : List (Nat × Term) :=
-  p.ins.filterMap (fun a => a.binder.map (·, a.ty)) ++ p.impl.zip p.implTypes
 
 theorem det_of_vars {D : List Nat} {t : Term} (h : ∀ v ∈ t.vars, v ∈ D) : Det D t :=
   fun θ1 θ2 hag => sub_congr t fun v hv => hag v (h v hv)
