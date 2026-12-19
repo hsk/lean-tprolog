@@ -1,4 +1,4 @@
-# 進捗（2026-12-18）
+# 進捗（2026-12-20）
 
 計画は [README.md](README.md)、細かい経緯は [NOTES.md](NOTES.md)。
 
@@ -20,13 +20,13 @@
 | 3 | [lean-union](lean-union/) | 85% | 70% | 70% |
 | 3 | [lean-union-poly](lean-union-poly/) | 85% | 75% | 70% |
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
-| 5 | [lean-twelf](lean-twelf/)（試作） | 40% | 0% | 0% |
-| 5 | [lean-union-dependent](lean-union-dependent/)（試作 2 版目） | 40% | 50% | 0% |
+| 5 | [lean-twelf](lean-twelf/)（試作。lean-union-dependent の土台になった） | 40% | 0% | 0% |
+| 5 | [lean-union-dependent](lean-union-dependent/) | 75% | 75% | 70% |
 | 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
 
-4 つの段は、どれも README の「終わりの条件」を満たしている。
+1〜4 の段は、どれも README の「終わりの条件」を満たしている。5 の段（union と依存型）も、核の健全性と Curry–Howard の対応まで証明し、論文の草稿が一通りそろった。
 
-**4 つの段の合計: 約 75%。** その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）を含めた全体では、**約 25%**。その先はまだ手を付けていない。
+**5 つの段の合計: 約 75%。** その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）を含めた全体では、**約 30%**。その先はまだ手を付けていない。
 
 ## 1. lean-mixfix（構文）
 
@@ -85,6 +85,15 @@
 - **論文**（[paper-draft.md](lean-union-poly-prover/paper-draft.md)）: 全部の節があり、参考文献 10 本すべてに印を付けた。例と検査の時間（§8）を測って入れた。
   - 足りないもの: 項と `apply` の比較での「詰まった回数」。人が書いて測る必要がある（測り方は §9 に書いた）。
   - 主張は §1 に 4 つ並べた。これでよいかは未確認。
+
+## 5. lean-union-dependent（union と依存型）
+
+- **実装**: 値の型（タグのない union）と判断の型（タグ付き）の 2 層。同じ判断の union は型の付け方ごとに節を作る。相互再帰。述語を受け取る述語（2 段まで、部分適用、部分型で渡す、依存する述語の型）。証明書を作って小さな核で確かめる（例とテストの 93 述語）。`ludep` は述語の型を論理式として表示する。`lake exe bench` で時間を測る。
+  - 残り: 3 段以上の述語の型、述語をデータに入れること、暗黙の引数のある述語を渡す時の制限、判断の細分（例が見つかってから）、止まらない計算、同じ判断の union から場合を取り出すこと。
+- **証明**: 核の健全性（`all_valid`）、核が通した述語の型は論理式として真（`holds_of_progB`）、`F ⊩ φ` なら `φ`（`holds_of_real`）、物差しの近似（`memB_sound`）。どれも標準の公理 3 つだけ。
+  - 残り: Prolog の探索が答えを見つけること（実行系の完全性）、読み込みの証明、`⊩` の条件（`realReadyB`）を読み込みの性質として示すこと。
+- **論文**（[paper-draft.md](lean-union-dependent/paper-draft.md)）: 全部の節がある。題名と主張 5 つは決めた。関連研究（LFR、LF∆、Bull、Dunfield、Nuprl の Hickey と Kopylov、Cedille、Wang–Nadathur）を読み、時間を測り直した。「草稿の残り」は空。
+  - 足りないもの: 人が読んで確かめること、表現の十分性の議論、今後（§12）のうち論文の主張に効くもの。
 
 ## Opus に頼むところ
 
