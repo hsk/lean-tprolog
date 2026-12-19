@@ -60,11 +60,12 @@ def isTyVar (p : Sig) (v : Nat) : Bool :=
   !p.impl.contains v && !(p.ins ++ p.outs).any (·.binder == some v)
 
 /-- ゴールの述語の型の写し。型の変数は、入力の型を文脈の型と照合して決める。 -/
-def goalRho (q : Sig) (args : List Term) (outs : List Nat) (Γ : List (Nat × Term)) :
-    List (Nat × Term) := Id.run do
+def goalRhoG (q : Sig) (tvs : List Nat) (pre : List (Nat × Term)) (args : List Term) (outs : List Nat)
+    (Γ : List (Nat × Term)) : List (Nat × Term) := Id.run do
+  let isTv (v : Nat) := isTyVar q v && tvs.contains v
   let n := q.impl.length
   let ins := (args.drop n).take q.ins.length
-  let mut ρ : List (Nat × Term) := []
+  let mut ρ : List (Nat × Term) := pre
   for (v, t) in q.impl.zip args do ρ := ρ ++ [(v, t)]
   for (a, t) in q.ins.zip ins do
     if let some b := a.binder then ρ := ρ ++ [(b, t)]
@@ -78,11 +79,18 @@ def goalRho (q : Sig) (args : List Term) (outs : List Nat) (Γ : List (Nat × Te
     if let .var y := t then
       for (y', B) in Γ do
         if y' == y then
-          let pat := ty.sub fun v => if isTyVar q v then .var v else .var (wild + v)
+          let pat := ty.sub fun v => if isTv v then .var v else .var (wild + v)
           if let some m := matchT tm pat B then tm := m
-  for v in (List.range q.nvars).filter (isTyVar q) do
+  for v in tvs.filter isTv do
     ρ := ρ ++ [(v, (tm.lookup v).getD top)]
   return ρ
+
+def goalRho (q : Sig) (args : List Term) (outs : List Nat) (Γ : List (Nat × Term)) :
+    List (Nat × Term) := goalRhoG q (List.range q.nvars) [] args outs Γ
+
+/-- 述語の型 `pt` の変数（局所と外の両方）。 -/
+def ptVars (pt : PredTy) : List Nat :=
+  ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).eraseDups
 
 structure GenSt where
   next : Nat
@@ -203,7 +211,7 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
         (List.range tvs.length).map (c.nvars + ·)
       -- 頭の文脈の候補
       let prod (xss yss : List (List (Nat × Term))) := xss.flatMap fun xs => yss.map (xs ++ ·)
-      let pats := (ins.zip (p.ins.map (·.ty.sub r))) ++ ((p.impl.map r).zip (p.implTypes.map (·.sub r)))
+      let pats := (ins.zip (p.ins.map (fun a => (semTy a).sub r))) ++ ((p.impl.map r).zip (p.implTypes.map (·.sub r)))
       let Γs := pats.foldl (fun acc (t, T) => prod acc (patAll env 40 t T)) [[]]
       for Γ0 in Γs.take 16 do
         -- 本体のゴール
@@ -212,6 +220,20 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
         let mut goals : List GoalCert := []
         for g in c.body do
           match g with
+          | .node _ (.sym "call") (fv :: gargs) =>
+            -- 引数の述語を呼ぶ: 頭で fv を受け取った、述語の型の入力を探す
+            let pars := sigPars p
+            let some k := pars.findIdx? fun e => (r e.1).same fv | break
+            let some (b, pt) := pars[k]? | break
+            let q := predSig b pt
+            let outs := (gargs.drop q.ins.length).filterMap fun
+              | .var y => some y
+              | _ => none
+            let pre := (b :: predOuter pt).map fun v => (v, r v)
+            let ρq := goalRhoG q ((ptVars pt).filter (!(predOuter pt).contains ·)) pre (fv :: gargs) outs Γ
+            goals := goals ++ [{ callee := sigs.length + k, ρ := ρq, outs }]
+            Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
+            D := outs ++ D
           | .node _ (.sym qn) gargs =>
             let some qi := sigs.findIdx? fun q =>
                 q.name == qn && q.impl.length + q.ins.length + q.outs.length == gargs.length
