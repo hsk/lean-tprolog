@@ -2,7 +2,7 @@
 
 対象: Mac `~/Documents/lean-tprolog/` の docs, lean-mixfix, lean-mixfix-schema,
 lean-mixfix-schema-fast, lean-prolog, lean-prolog-fast, lean-union, lean-union-poly,
-lean-union-poly-prover（トップの NOTES.md / README.md 含む）の README・NOTES・
+lean-union-poly-dependent（トップの NOTES.md / README.md 含む）の README・NOTES・
 paper-draft・survey 文書。
 
 「読めていないもの」の判定: 文書内の印に従った。
@@ -258,16 +258,5 @@ URL記録のみ（自動取得不可、通常ブラウザで開ける見込み�
 - Pfenning 1990 "Types in Logic Programming"（iclp90.pdf、ICLP概説）— 本人がダウンロード、papers 配置済み（2026-12-18）。
 - "TWAM: A Certifying Abstract Machine for Logic Program" — 本人がダウンロード、papers 配置済み（2026-12-19）。
 - 残り: Dart & Zobel 1992章（『Types in Logic Programming』MIT Press、ISBN 9780262161312、pp.157–187。国立国会図書館所蔵なし、泉図書館で相互貸借相談予定、書誌シート library-request-dart-zobel.md）と書籍類（Hill & Lloyd、Hosoya本体、PLT Redex、TAPL、Aasa博士論文）。
-
-### 追記6（2026-12-19、lean-union-dependent の攻め方の調査）
-取得済み（%PDF と題名・著者を確認。arXiv・大学・学会OAのみ）:
-- dunfield-2014-elaborating-intersection-union-types.pdf（13p）— arXiv:1206.5386（ICFP 2012 版の改訂）
-- lovas-pfenning-2010-refinement-types-logical-frameworks.pdf（50p）— arXiv:1009.1861（LMCS 6(4:5), 2010）
-- honsell-2018-delta-framework.pdf（20p）— arXiv:1808.04193（LF∆）
-- liquori-stolze-2020-bull-type-checker-union-intersection.pdf（28p）— arXiv:2002.10803（FSCD 2020）
-- allen-2006-innovations-computational-type-theory-nuprl.pdf（43p）— Potsdam 大学 Kreitz ページ https://www.cs.uni-potsdam.de/ti/kreitz/PDF/05jal-nuprl.pdf
-- stump-2018-syntax-semantics-cedille.pdf（25p）— arXiv:1806.04709
-取得できず:
-- Freeman & Pfenning 1991 "Refinement types for ML"（PLDI）— https://www.cs.cmu.edu/~fp/papers/pldi91.pdf が curl で取れず
-- Kopylov 2003 "Dependent Intersection"（LICS）、Kopylov 2004 博士論文（Nuprl の union 型）— 所在未確認
-読んだ範囲は lean-union-dependent/references.md に記録。
+- Hickey 2001 "The MetaPRL Logical Programming Environment" Volume I（Cornell博士論文）— 本人がダウンロード、hickey-2001-metaprl-volume1.pdf として papers 配置済み（2026-12-20）。中身検証済み（表題・著者・要旨一致）。
+- Kopylov 2004 "Type Theoretical Foundations for Data Structures, Classes, and Objects"（Cornell博士論文、TR2004-1923、63p）— 本人がダウンロード、kopylov-2004-type-theoretical-foundations.pdf として papers 配置済み（2026-12-20）。
