@@ -143,16 +143,20 @@ def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat �
 
 def famEq (k : Ktor) (zs : List Nat) (A : Term) : List (Term × Term) := [(k.result.sub (renOf zs), A)]
 
-/-- 型に入るどの入力にも、合う頭がある。 -/
-def Covers (env : Env) (hs : List (List Term)) (qs : List Term) (Δ : List (Nat × Term)) : Prop :=
+/-- 型に入るどの入力にも、合う頭があり、頭の文脈を満たす。 -/
+def Covers (env : Env) (hs : List (List Term × List (Nat × Term))) (qs : List Term)
+    (Δ : List (Nat × Term)) : Prop :=
   ∀ θ : Nat → Term, (∀ v, closed (θ v)) → Sat env θ Δ →
     ∃ h ∈ hs, ∃ θc : Nat → Term, (∀ v, closed (θc v)) ∧
-      (h.map (·.sub θc)).map Term.strip = (qs.map (·.sub θ)).map Term.strip
+      (h.1.map (·.sub θc)).map Term.strip = (qs.map (·.sub θ)).map Term.strip ∧ Sat env θc h.2
 
-inductive CovD (env : Env) (hs : List (List Term)) :
+inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
     List Nat → List Term → List (Nat × Term) → Prop where
-  | leaf {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} {h : List Term} {s : Nat → Term} :
-      h ∈ hs → (h.map (·.sub s)).map Term.strip = qs.map Term.strip → CovD env hs D qs Δ
+  /-- 葉: 頭 `h` を `s` で写すと入力の列になり、頭の文脈 `Γ0` の型が、場合分けの文脈 `Δ` から付く。 -/
+  | leaf {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} {h : List Term}
+      {Γ0 : List (Nat × Term)} {s : Nat → Term} :
+      (h, Γ0) ∈ hs → (h.map (·.sub s)).map Term.strip = qs.map Term.strip →
+      (∀ y B, (y, B) ∈ Γ0 → HasD env Δ (s y) (B.sub s)) → CovD env hs D qs Δ
   | union {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} {x : Nat} {A : Term} {A1 A2 : Term} :
       (x, A) ∈ Δ → shape env A = .union A1 A2 →
       CovD env hs D qs ((x, A1) :: Δ) → CovD env hs D qs ((x, A2) :: Δ) → CovD env hs D qs Δ
@@ -241,15 +245,19 @@ theorem det_vars {D : List Nat} {sp l} {zs : List Nat} (h : ∀ z ∈ zs, z ∈ 
   simp only [Term.sub, List.map_map, Term.node.injEq, true_and]
   exact List.map_congr_left fun z hz => by simp [Term.sub, hag z (h z hz)]
 
-theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List Term)}
+theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
+    {hs : List (List Term × List (Nat × Term))}
     {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} (d : CovD env hs D qs Δ) :
     (∀ q ∈ qs, Det D q) → WFC D Δ → Covers env hs qs Δ := by
   induction d with
-  | @leaf D qs Δ h s hh hm =>
-    intro _ _ θ hθ _
-    refine ⟨h, hh, fun v => (s v).sub θ, fun v => closed_sub hθ _, ?_⟩
-    have := strip_map_sub θ hm
-    simpa only [List.map_map, Function.comp_def, sub_sub] using this
+  | @leaf D qs Δ h Γ0 s hh hm hty =>
+    intro _ _ θ hθ hsat
+    refine ⟨(h, Γ0), hh, fun v => (s v).sub θ, fun v => closed_sub hθ _, ?_, ?_⟩
+    · have := strip_map_sub θ hm
+      simpa only [List.map_map, Function.comp_def, sub_sub] using this
+    · intro y B hy
+      have := hasD_sound hwf hθ hsat (hty y B hy)
+      simpa only [sub_sub] using this
   | @union D qs Δ x A A1 A2 hx hsA _ _ ih1 ih2 =>
     intro hq hw θ hθ hsat
     obtain ⟨hxD, hA⟩ := hw x A hx
@@ -296,7 +304,7 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List 
       intro i h1 h2
       simp only [List.getElem_map, Function.comp_apply, Term.sub]
       exact hθ'y i (by simpa using h1) h2
-    obtain ⟨h, hh, θc, hθc, heq⟩ := ih
+    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih
       (by
         intro q' hq'
         obtain ⟨q, hq0, rfl⟩ := List.mem_map.1 hq'
@@ -323,7 +331,7 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List 
           have := hall i (by omega) (by simp; omega)
           simpa using this
         · exact sat_agree hw hag hsat y B hy)
-    refine ⟨h, hh, θc, hθc, heq.trans ?_⟩
+    refine ⟨h, hh, θc, hθc, heq.trans ?_, hsc⟩
     simp only [List.map_map]
     apply List.map_congr_left
     intro q hq0
@@ -464,7 +472,7 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List 
         · exact hσc i (by assumption)
         · exact top_closed
       · exact hargsc y (List.mem_of_mem_drop hy)
-    obtain ⟨h, hh, θc, hθc, heq⟩ := ih k hk hf hmgu
+    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih k hk hf hmgu
       (by
         intro q' hq'
         simp only [List.map_map, List.mem_map] at hq'
@@ -489,7 +497,7 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List 
         refine hm.of_stripT ?_
         rw [sub_sub]
         exact (sub_strip_congr _ fun v _ => hfac v).symm)
-    refine ⟨h, hh, θc, hθc, heq.trans ?_⟩
+    refine ⟨h, hh, θc, hθc, heq.trans ?_, hsc⟩
     simp only [List.map_map]
     apply List.map_congr_left
     intro q hq0
@@ -516,13 +524,14 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {hs : List (List 
 
 /-! ## 述語の健全性（網羅の木から） -/
 
-/-- 節の場合: 節と、頭の入力・出力、述語の型の変数の写し。 -/
+/-- 節の場合: 節と、頭の入力・出力、述語の型の変数の写し、頭の文脈。 -/
 structure CaseOf where
   c : Prolog.Clause
   D0 : List Nat
   ρ : Nat → Term
   ins : List Term
   outs : List Term
+  Γ0 : List (Nat × Term)
 
 /-- 述語の型の入力と暗黙の引数の文脈（網羅の木の根）。 -/
 def inCtx (p : Sig) : List (Nat × Term) :=
@@ -531,11 +540,11 @@ def inCtx (p : Sig) : List (Nat × Term) :=
 theorem det_of_vars {D : List Nat} {t : Term} (h : ∀ v ∈ t.vars, v ∈ D) : Det D t :=
   fun θ1 θ2 hag => sub_congr t fun v hv => hag v (h v hv)
 
-/-- 述語の健全性。網羅性も、場合分けの木 `CovD` で確かめる。仮定は
+/-- 述語の健全性。網羅性も、頭の文脈も、場合分けの木 `CovD` で確かめる。仮定は
 1. 呼ぶほかの述語が証明で、自分を呼ぶのは入力が小さくなる時だけ
 2. 入力には名前があり、述語の型の変数は `V` にある（読み込みで決まること）
-3. 各節は、頭の型の付け方のすべてで `ClauseD` を満たす（検査器がしていること）
-4. 根の文脈から、各節の頭（`V` の写し）に届く網羅の木がある -/
+3. 各場合は `ClauseD` を満たす
+4. 根の文脈から、各場合の頭（`V` の写し）と文脈に届く網羅の木がある -/
 theorem valid_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
     (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
     (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
@@ -549,12 +558,11 @@ theorem valid_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.P
     (hcls : ∀ cl ∈ cls, cl.c ∈ P ∧ (∀ t ∈ cl.ins, Det cl.D0 t) ∧ (∀ v ∈ V, Det cl.D0 (cl.ρ v)) ∧
       cl.ins.length = p.ins.length ∧
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
-      ∀ Γ0, PatsD env cl.ins (p.ins.map fun a => a.ty.sub cl.ρ) Γ0 →
-        WFC cl.D0 Γ0 ∧
-        ClauseD env (p :: others) (CallsOf p others μ cl.ins) p cl.c cl.D0 Γ0 cl.ρ cl.ins cl.outs)
-    (hcov : CovD env (cls.map fun cl => V.map cl.ρ) V (V.map .var) (inCtx p)) :
+      WFC cl.D0 cl.Γ0 ∧
+      ClauseD env (p :: others) (CallsOf p others μ cl.ins) p cl.c cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
+    (hcov : CovD env (cls.map fun cl => (V.map cl.ρ, cl.Γ0)) V (V.map .var) (inCtx p)) :
     Valid env P p := by
-  refine valid_of_patterns hwf hwfk p others hothers μ hμ V hV himplV houtV hins ?_
+  refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV ?_
   intro σ xs hσc hxc hlen hbi hmi hmimpl
   have hwfc : WFC V (inCtx p) := by
     intro y B hy
@@ -581,33 +589,32 @@ theorem valid_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.P
         rw [hb] at e
         simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at e
         obtain ⟨rfl, rfl⟩ := e
-        rw [hbi i hi (by omega) _ hb]
-        exact hmi i hi (by omega)
+        exact (hmi i hi (by omega)).of_strip (hbi i hi (by omega) _ hb).symm
     · obtain ⟨i, hi, e⟩ := List.getElem_of_mem hy
       simp only [List.getElem_zip, Prod.mk.injEq] at e
       obtain ⟨rfl, rfl⟩ := e
       simp only [List.length_zip] at hi
       exact hmimpl i (by omega) (by omega)
-  obtain ⟨h, hh, θc, hθc, heq⟩ := covD_sound hwf hwfk hcov
+  obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := covD_sound hwf hwfk hcov
     (by
       intro q hq
       obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hq
       exact Det.var_of_mem hv)
     hwfc σ hσc hsat
   obtain ⟨cl, hcl, rfl⟩ := List.mem_map.1 hh
-  obtain ⟨hcP, hdins, hdρ, hilen, hbinds, hall⟩ := hcls cl hcl
+  obtain ⟨hcP, hdins, hdρ, hilen, hbinds, hwfc0, hcd⟩ := hcls cl hcl
   have hvV : ∀ v ∈ V, ((cl.ρ v).sub θc).strip = (σ v).strip := by
     simp only [List.map_map] at heq
     intro v hv
     have := (List.map_inj_left.1 heq) v hv
     simpa [Term.sub] using this
-  refine ⟨cl.c, hcP, cl.D0, cl.ρ, cl.ins, cl.outs, θc, hθc, hdins, ?_,
-    fun v hv => ⟨hdρ v hv, hvV v hv⟩, hall⟩
+  refine ⟨cl.c, hcP, cl.D0, cl.Γ0, cl.ρ, cl.ins, cl.outs, θc, hcd, hθc, hwfc0, hsc, hdins, ?_,
+    fun v hv => ⟨hdρ v hv, hvV v hv⟩⟩
   apply List.ext_getElem (by simp; omega)
   intro i h1 h2
   simp only [List.length_map] at h1 h2
   simp only [List.getElem_map]
   obtain ⟨b, hb, hbV⟩ := hinb i (by omega)
-  rw [← hbinds i (by omega) h1 b hb, hvV b hbV, hbi i (by omega) h2 b hb]
+  rw [← strip_eq_sub θc (hbinds i (by omega) h1 b hb), hvV b hbV, hbi i (by omega) h2 b hb]
 
 end UDep.Sem

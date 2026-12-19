@@ -52,7 +52,7 @@ inductive Derivable (P : Prolog.Program) : Term → Prop where
 
 /-- 述語の型の変数を閉じた値にする写し `σ` で、束縛の名前 `b` が値 `t` を指す。 -/
 def binds (σ : Nat → Term) (a : Arg) (t : Term) : Prop :=
-  ∀ b, a.binder = some b → σ b = t
+  ∀ b, a.binder = some b → (σ b).strip = t.strip
 
 /-- 述語 `p` が、型の変数の値 `σ` と入力 `xs` について、証明になっている。 -/
 def ValidAt (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=

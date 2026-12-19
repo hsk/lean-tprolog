@@ -110,6 +110,9 @@ theorem Derivable.of_strip {P : Prolog.Program} {g g' : Term} (d : Derivable P g
   cases d with
   | step hc hθ hh hb => exact .step hc hθ (hh.trans h) hb
 
+theorem strip_eq_var {t : Term} {n : Nat} (h : t.strip = (Term.var n).strip) : t = .var n := by
+  cases t <;> simp_all [Term.strip]
+
 theorem Mem.closed {env : Env} {t T : Term} (h : Mem env t T) : closed t := by
   obtain ⟨n, hn⟩ := h.toH; exact hn.closed
 
@@ -139,7 +142,7 @@ inductive BodyD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Pro
     List Nat → List (Nat × Term) → List Term → List Nat → List (Nat × Term) → Prop where
   | nil : BodyD env sigs Calls D Γ [] D Γ
   | call {D : List Nat} {Γ : List (Nat × Term)} {rest : List Term} {D' : List Nat}
-      {Γ' : List (Nat × Term)} {sp : Option Mixfix.Span}
+      {Γ' : List (Nat × Term)} {g : Term}
       {q : Sig} {ρ : Nat → Term} {ins : List Term} {outs : List Nat} :
       q ∈ sigs → Calls q ins →
       ins.length = q.ins.length → outs.length = q.outs.length →
@@ -152,8 +155,8 @@ inductive BodyD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Pro
       (∀ v, (q.outs.all fun a => a.binder != some v) = true → Det D (ρ v)) →
       outs.Nodup → (∀ y ∈ outs, y ∉ D) →
       BodyD env sigs Calls (outs ++ D) (Γ ++ outs.zip (q.outs.map fun a => a.ty.sub ρ)) rest D' Γ' →
-      BodyD env sigs Calls D Γ
-        (.node sp (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var) :: rest) D' Γ'
+      g.strip = (Term.node none (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var)).strip →
+      BodyD env sigs Calls D Γ (g :: rest) D' Γ'
 
 theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List Sig}
     {Calls : Sig → List Term → Prop} {D0 : List Nat} {θ0 : Nat → Term}
@@ -168,8 +171,10 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
   | nil =>
     intro θ hθ _ _ hwfc hsat
     exact ⟨θ, hθ, fun _ _ => rfl, fun _ h => h, hwfc, hsat, by simp⟩
-  | @call D Γ rest D' Γ' sp q ρ ins outs hq hc hilen holen hbi hbo hti htimpl hdi hdimpl hdρ hnd hfresh
-      _ ih =>
+  | @call D Γ rest D' Γ' g q ρ ins outs hq hc hilen holen hbi hbo0 hti htimpl hdi hdimpl hdρ hnd hfresh
+      _ hgs ih =>
+    have hbo : ∀ j (hj : j < q.outs.length) (hj' : j < outs.length) v, q.outs[j].binder = some v →
+        ρ v = .var outs[j] := fun j hj hj' v hb => strip_eq_var (hbo0 j hj hj' v hb)
     intro θ hθ hag0 hsub hwfc hsat
     -- 呼ぶ述語が証明であることを使う
     have hv := hcall q ins (fun v => (ρ v).sub θ) θ hq hc hag0
@@ -178,8 +183,7 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
       (by intro x hx; obtain ⟨t, _, rfl⟩ := List.mem_map.1 hx; exact closed_sub hθ t)
       (by simp [hilen])
       (by intro i h h'; simp only [List.getElem_map]; intro b hb
-          show (ρ b).sub θ = _
-          rw [hbi i h (by simpa using h') b hb])
+          exact strip_eq_sub θ (hbi i h (by simpa using h') b hb))
       (by intro i h h'; simp only [List.getElem_map]; rw [← sub_sub]
           exact hasD_sound hwf hθ hsat (hti i h (by simpa using h')))
       (by intro i h h'; rw [← sub_sub]; exact hasD_sound hwf hθ hsat (htimpl i h h'))
@@ -201,14 +205,13 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
     have hθ1o : ∀ j (hj : j < outs.length) (hj' : j < ys.length), θ1 outs[j] = ys[j] :=
       fun j hj hj' => upd_out hnd j hj hj'
     -- 出力の型: ρ を θ1 で閉じると、呼んだ述語の σ' になる
-    have key : ∀ v, (ρ v).sub θ1 = σ' v := by
+    have key : ∀ v, ((ρ v).sub θ1).strip = (σ' v).strip := by
       intro v
       rcases out_binder_cases q.outs v with hv | ⟨j, hj, hb⟩
-      · rw [hσ'eq v hv]
-        exact hdρ v hv θ1 θ hθ1D
+      · rw [hσ'eq v hv, hdρ v hv θ1 θ hθ1D]
       · rw [hbind j hj (by omega) v hb, hbo j hj (by omega) v hb]
         simp only [Term.sub]
-        exact hθ1o j (by omega) (by omega)
+        rw [hθ1o j (by omega) (by omega)]
     have hdetρ : ∀ v, Det (outs ++ D) (ρ v) := by
       intro v
       rcases out_binder_cases q.outs v with hv | ⟨j, hj, hb⟩
@@ -242,9 +245,8 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
         obtain ⟨rfl, rfl⟩ := he
         simp only [List.length_zip, List.length_map] at hj
         rw [hθ1o j (by omega) (by omega), sub_sub]
-        have : (fun v => (ρ v).sub θ1) = σ' := funext key
-        rw [this]
-        exact hmem j (by omega) (by omega)
+        refine (hmem j (by omega) (by omega)).of_stripT ?_
+        exact (sub_strip_congr _ fun v _ => key v).symm
     obtain ⟨θ', hθ'c, hθ'ag, hDD', hwfc', hsat', hders⟩ := ih θ1 hθ1c
       (fun v hv => by rw [hθ1D v (hsub v hv)]; exact hag0 v hv)
       (fun v hv => List.mem_append_right _ (hsub v hv)) hwfc1 hsat1
@@ -254,6 +256,7 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
     intro g hg
     rcases List.mem_cons.1 hg with rfl | hg
     · refine hder.of_strip ?_
+      rw [strip_eq_sub θ' hgs]
       have h1 : (q.impl.map ρ).map (·.sub θ') = q.impl.map fun v => (ρ v).sub θ := by
         simp only [List.map_map]
         apply List.map_congr_left
@@ -280,7 +283,7 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
 structure ClauseD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Prop) (p : Sig)
     (c : Prolog.Clause) (D0 : List Nat) (Γ0 : List (Nat × Term)) (ρ : Nat → Term)
     (ins outs : List Term) : Prop where
-  head : ∃ sp, c.head = .node sp (.sym p.name) (p.impl.map ρ ++ ins ++ outs)
+  head : c.head.strip = (Term.node none (.sym p.name) (p.impl.map ρ ++ ins ++ outs)).strip
   body : ∃ D' Γ', BodyD env sigs Calls D0 Γ0 c.body D' Γ' ∧
     ∀ i (h : i < outs.length) (h' : i < p.outs.length), HasD env Γ' outs[i] (p.outs[i].ty.sub ρ)
   outLen : outs.length = p.outs.length
@@ -375,15 +378,14 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
   · intro v hv; simp only [σ'', hv, if_true]
   · intro i h h' b hb
     simp only [σ'', all_false_of_binder h hb, List.getElem_map]
-    rw [hc.outBinds i h (by simpa using h') b hb]
-    simp
+    simpa using strip_eq_sub θ' (hc.outBinds i h (by simpa using h') b hb)
   · intro i h h'
     simp only [List.getElem_map]
     refine (hmem i (by simpa using h') h).of_stripT ?_
     rw [sub_sub]
     exact sub_strip_congr _ fun v hv => hσ'' _ (List.getElem_mem _) v hv
   · refine hder.of_strip ?_
-    obtain ⟨sp, hhead⟩ := hc.head
+    have hhead := hc.head
     have h1 : ((p.impl.map ρ).map (·.sub θ')).map Term.strip = (p.impl.map σ).map Term.strip := by
       simp only [List.map_map]
       apply List.map_congr_left
@@ -391,7 +393,7 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
       exact hρθ' v (himplV v hv)
     have h2 : (ins.map (·.sub θ')).map Term.strip = xs.map Term.strip := by
       rw [← hstrip, List.map_congr_left fun t ht => hdins t ht θ' θ hag]
-    rw [hhead]
+    rw [strip_eq_sub θ' hhead]
     simp only [Term.sub, Term.strip, List.map_append]
     rw [h1, h2]
 
