@@ -1,0 +1,112 @@
+-- CoPL の EvalML1（tprolog の examples_io/copl/EvalML1.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+#use udep
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type plus[nat, nat, nat]
+
+---------------- pZero
+plus[z, N, N]
+
+plus[N1, N2, N]
+---------------- pSucc
+plus[s[N1], N2, s[N]]
+
+type times[nat, nat, nat]
+
+---------------- tZero
+times[z, N, z]
+
+times[N1, N2, N3]   plus[N2, N3, N4]
+---------------- tSucc
+times[s[N1], N2, N4]
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type minus[nat, nat, nat]
+
+---------------- mZero
+minus[N, z, N]
+
+minus[N1, N2, N]
+---------------- mSucc
+minus[s[N1], s[N2], N]
+
+type lessThan[nat, nat, bool]
+
+---------------- ltZero
+lessThan[z, s[N], tru]
+
+---------------- ltNot
+lessThan[N, z, fls]
+
+lessThan[N1, N2, B]
+---------------- ltSucc
+lessThan[s[N1], s[N2], B]
+
+-- 値はタグのない union
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
+
+type eval[e, v]
+
+---------------- eInt
+eval[int[N], N]
+
+---------------- eBool
+eval[bol[B], B]
+
+eval[E1, tru]   eval[E2, V]
+---------------- eIfT
+eval[ife[E1, E2, E3], V]
+
+eval[E1, fls]   eval[E3, V]
+---------------- eIfF
+eval[ife[E1, E2, E3], V]
+
+eval[E1, I1]   eval[E2, I2]   plus[I1, I2, I3]
+---------------- ePlus
+eval[add[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   minus[I1, I2, I3]
+---------------- eMinus
+eval[sub[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   times[I1, I2, I3]
+---------------- eTimes
+eval[mul[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   lessThan[I1, I2, I3]
+---------------- eLt
+eval[less[E1, E2], I3]
+
+-- 元のテスト（tprolog の同じ名前のファイル）。期待する値を入れた問い合わせ
+-- 42  ⇒ 42
+?- eval[int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]], s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- 1 + 2  ⇒ 3
+?- eval[add[int[s[z]], int[s[s[z]]]], s[s[s[z]]]]
+-- 3 + 4 - 2  ⇒ 5
+?- eval[sub[add[int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], int[s[s[z]]]], s[s[s[s[s[z]]]]]]
+-- 10 - 1 - 2  ⇒ 7
+?- eval[sub[sub[int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]], int[s[z]]], int[s[s[z]]]], s[s[s[s[s[s[s[z]]]]]]]]
+-- 1 + 2 * 3  ⇒ 7
+?- eval[add[int[s[z]], mul[int[s[s[z]]], int[s[s[s[z]]]]]], s[s[s[s[s[s[s[z]]]]]]]]
+-- (1 + 2) * 3  ⇒ 9
+?- eval[mul[add[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]]], s[s[s[s[s[s[s[s[s[z]]]]]]]]]]
+-- 1 < 2  ⇒ true
+?- eval[less[int[s[z]], int[s[s[z]]]], tru]
+-- 2 < 1  ⇒ false
+?- eval[less[int[s[s[z]]], int[s[z]]], fls]
+-- if 1 < 2 then 3 else 4  ⇒ 3
+?- eval[ife[less[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], s[s[s[z]]]]
+-- if 2 < 1 then 3 else 4  ⇒ 4
+?- eval[ife[less[int[s[s[z]]], int[s[z]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], s[s[s[s[z]]]]]
+-- if true then 1 else 2  ⇒ 1
+?- eval[ife[bol[tru], int[s[z]], int[s[s[z]]]], s[z]]
+-- if false then 1 else 2  ⇒ 2
+?- eval[ife[bol[fls], int[s[z]], int[s[s[z]]]], s[s[z]]]
+-- 1  ⇒ 1
+?- eval[int[s[z]], s[z]]

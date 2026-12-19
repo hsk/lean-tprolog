@@ -327,6 +327,14 @@ def passPrep (env : Env) (l : Mixfix.Label) (args : List Term) (pt : PredTy) : M
     | none, _ => pure ()
   return (q, r)
 
+/-- 項の深さ。 -/
+partial def tdepth : Term → Nat
+  | .node _ _ as => 1 + as.foldl (fun m a => max m (tdepth a)) 0
+  | .var _ => 0
+
+/-- 検査の深さの上限: 項の深さに合わせる（1 段で、値の型を開く、union を分ける、構成子、と数段使う）。 -/
+def fuelOf (t : Term) : Nat := 60 + 8 * tdepth t
+
 /-- 項 `t` が型 `T` に入るか。判断の構成子に暗黙の引数を補った項を返す。解はいくつもありうる。 -/
 partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term := do
   if fuel == 0 then M.fail else
@@ -420,7 +428,7 @@ partial def wfType (env : Env) (mode : Mode) (T : Term) : M Unit := do
     let some f := env.fams.find? (·.name == n) | M.fail
     unless f.idx.length == us.length do M.fail
     let r ← fresh f.params
-    (us.zip f.idx).forM fun (u, A) => discard (check env mode 60 u (r A))
+    (us.zip f.idx).forM fun (u, A) => discard (check env mode (fuelOf u) u (r A))
   -- 固定した型の変数（大文字の名前の定数）
   | .con (.sym n) [] => unless Prolog.isVarName n do M.fail
   | .con .. => M.fail
@@ -436,7 +444,7 @@ partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
   if todo.isEmpty then return ()
   M.set { s with Γ := done }
   for (x, T) in todo do
-    discard (check env .pat 60 (.var x) T)
+    discard (check env .pat (fuelOf (.var x)) (.var x) T)
   propagate env (fuel - 1)
 
 /-- 暗黙の引数を隠して表示するための変換。 -/

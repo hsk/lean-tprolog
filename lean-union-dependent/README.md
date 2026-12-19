@@ -155,6 +155,7 @@ Curry–Howard の対応を定理にした。述語の型を論理式に写し�
 tprolog の `examples_io/copl/` に型を付け、証明を書いたもの。整数は Peano の自然数、構文解析器は移していない。
 - `nat.mf`: plus と times（一意性、全域性、交換法則、結合法則）
 - `compare.mf`: 3 つの「より小さい」の同値性
+- `ml1.mf`〜`ml5.mf`、`contml1.mf`、`lazyml3.mf`、`typingml4.mf`、`polytypingml4.mf`: 型を付けて移した（証明はまだ）。評価と型付けは判断の規則で書き、問い合わせで実行する。変数は de Bruijn の番号。元のテストは `gen/gen_copl.py` が変換して、期待する値を入れた問い合わせにする（実行系が遅いので fib 10 は縮めた）
 - `natexp.mf`: EvalNatExp と ReduceNatExp（評価の全域性と一意性、評価から何歩かの簡約、決定的な簡約の決定性）。式は数をそのまま含む `exp ::= nat | add[exp, exp] | mul[exp, exp]`
 - 核の網羅の木は、閉じた値の型の項目（E-Const の前提 `N : nat`）の変数が型に入らない構成子に決まる枝を空とみる（`refutedB`、健全性は `mem_conIn`）。これで決定性の交わる場合が消える
 - 定義を共有する仕組みがない（`#use` で読めるのは指示だけ）ので、ファイルごとに定義を写している

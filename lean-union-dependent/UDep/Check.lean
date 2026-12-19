@@ -47,7 +47,7 @@ def instSig (s : Sig) (rigid : Bool := false) : M ISig := do
 
 /-- 暗黙の入力の型を付ける（頭では型を付け、呼ぶ側では確かめる）。 -/
 def typeImpl (env : Env) (mode : Mode) (ps : ISig) : M Unit :=
-  (ps.impl.zip ps.implTypes).forM fun (t, T) => discard (check env mode 60 t T)
+  (ps.impl.zip ps.implTypes).forM fun (t, T) => discard (check env mode (fuelOf t) t T)
 
 def bindArg (a : Arg) (t : Term) : M Unit :=
   match a.binder with
@@ -179,7 +179,7 @@ partial def explain (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
     | some ((q, r), s1) => Id.run do
       let mut cur := s1
       for (u, a) in args.zip q.ins do
-        match (check x.env .body 60 u (r a.ty) cur).head? with
+        match (check x.env .body (fuelOf u) u (r a.ty) cur).head? with
         | some (_, c) => cur := c
         | none => return explain x s!"{q.name} に先に渡した入力" u (r a.ty) cur
       return mismatch x what t T s
@@ -226,7 +226,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
         let pt := pt0.freshen (← newVars pt0.locals.length)
         for ((b, _), t) in pt.ins.zip ins ++ pt.outs.zip outs do
           if let some v := b then unify v t
-        let ins' ← (ins.zip pt.ins).mapM fun (t, (_, T)) => check x.env .body 60 t T
+        let ins' ← (ins.zip pt.ins).mapM fun (t, (_, T)) => check x.env .body (fuelOf t) t T
         for (v, (_, T)) in outVars.zip pt.outs do
           M.modify fun s => { s with Γ := s.Γ ++ [(v, T)] }
         freeze
@@ -237,7 +237,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
         let err := Id.run do
           let mut cur := s
           for (t, (_, T)) in ins.zip ai do
-            match (check x.env .body 60 t T cur).head? with
+            match (check x.env .body (fuelOf t) t T cur).head? with
             | some (_, c) => cur := c
             | none => return explain x s!"call の入力" t T cur
           return s!"{x.label}: call が型に合いません"
@@ -269,7 +269,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
         (List.range ins.length).filter (fun i => match ins[i]? with | some (.var _) => false | _ => true)
       let checked ← order.filterMapM fun i => do
         match ins[i]?, qs.ins[i]? with
-        | some t, some a => return some (i, ← check x.env .body 60 t a.ty)
+        | some t, some a => return some (i, ← check x.env .body (fuelOf t) t a.ty)
         | _, _ => return none
       let ins' := (List.range ins.length).map fun i => ((checked.find? (·.1 == i)).map (·.2)).getD ins[i]!
       typeImpl x.env .body qs
@@ -291,7 +291,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
         let pairs := ins.zip qs.ins
         for (t, a) in pairs.filter (fun (t, _) => match t with | .var _ => true | _ => false) ++
             pairs.filter (fun (t, _) => match t with | .var _ => false | _ => true) do
-          match (check x.env .body 60 t a.ty cur).head? with
+          match (check x.env .body (fuelOf t) t a.ty cur).head? with
           | some (_, c) => cur := c
           | none => return explain x s!"{q.name} の入力" t a.ty cur
         return s!"{x.label}: {q.name} が呼べません"
@@ -327,7 +327,7 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
       (ps.outs.zip outs).forM fun (a, t) => bindArg a t
       typeImpl env .pat ps
       ps.ins.forM fun a => wfType env .pat a.ty
-      let ins' ← (ins.zip ps.ins).mapM fun (t, a) => check env .pat 60 t a.ty
+      let ins' ← (ins.zip ps.ins).mapM fun (t, a) => check env .pat (fuelOf t) t a.ty
       propagate env
       freeze
       return (ps, ins'))
@@ -354,7 +354,7 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
     let mut done : Option Prolog.Clause := none
     for (goals, s) in cur do
       if done.isSome then break
-      let m0 : M (List Term) := (outs.zip ps.outs).mapM fun (t, a) => check env .body 60 t a.ty
+      let m0 : M (List Term) := (outs.zip ps.outs).mapM fun (t, a) => check env .body (fuelOf t) t a.ty
       -- 決まっていない変数の出力（`prdStep[ins, V, eprdS]` の `V`）は、ほかの出力の型から決まる。
       -- そのため、元の順で通らなければ、その変数の出力を後に調べる
       let isVar (t : Term) := match walk s.σ t with | .var v => s.flexExtra.contains v | _ => false
@@ -363,7 +363,7 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
       let m1 : M (List Term) := do
         let r ← idx.mapM fun i => do
           match outs[i]?, ps.outs[i]? with
-          | some t, some a => return (i, ← check env .body 60 t a.ty)
+          | some t, some a => return (i, ← check env .body (fuelOf t) t a.ty)
           | _, _ => M.fail
         return (List.range outs.length).map fun i => ((r.find? (·.1 == i)).map (·.2)).getD outs[i]!
       match ((m0 s).head? <|> (m1 s).head?) with
@@ -375,7 +375,7 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
         -- 失敗した出力を探す
         let mut s1 := s
         for (t, a) in outs.zip ps.outs do
-          match (check env .body 60 t a.ty s1).head? with
+          match (check env .body (fuelOf t) t a.ty s1).head? with
           | some (_, s2) => s1 := s2
           | none => best := best <|> some (mismatch x "出力" t a.ty s1); break
     match done with
@@ -439,7 +439,7 @@ partial def coverCase (env : Env) (ops : Ops) (pats : List (List Term)) (fuel : 
         let vs ← newVars n
         let t := Term.node none l vs
         M.modify fun s => { s with Γ := s.Γ.filter (·.1 != x) }
-        discard (check env .pat 60 t T)
+        discard (check env .pat (fuelOf t) t T)
         unify (.var x) t
         propagate env
       (m s).map (·.2)
@@ -463,7 +463,7 @@ def cover (env : Env) (ops : Ops) (p : Sig) (pats : List (List Term)) : Except S
     (ps.ins.zip ys).forM fun (a, y) => bindArg a y
     typeImpl env .pat ps
     ps.ins.forM fun a => wfType env .pat a.ty
-    (ps.ins.zip ys).forM fun (a, y) => discard (check env .pat 60 y a.ty)
+    (ps.ins.zip ys).forM fun (a, y) => discard (check env .pat (fuelOf y) y a.ty)
     return ys
   for (ys, s) in m {} do
     coverCase env ops pats 12 ys s
@@ -656,13 +656,13 @@ def elabQuery (env : Env) (q : Prolog.Query) : Except String Prolog.Query := do
         let J := Term.node sp l args.dropLast
         wfType env .pat J
         let some d := args.getLast? | M.fail
-        let d' ← check env .pat 60 d J
+        let d' ← check env .pat (fuelOf d) d J
         out := out ++ [.node sp l (args.dropLast ++ [d'])]
       else if let some p := sigOf env g then
         let ps ← instSig p
         (ps.ins.zip (args.take p.ins.length)).forM fun (a, t) => bindArg a t
         (ps.outs.zip (args.drop p.ins.length)).forM fun (a, t) => bindArg a t
-        let args' ← (args.zip (ps.ins ++ ps.outs)).mapM fun (t, a) => check env .pat 60 t a.ty
+        let args' ← (args.zip (ps.ins ++ ps.outs)).mapM fun (t, a) => check env .pat (fuelOf t) t a.ty
         out := out ++ [.node sp l (ps.impl ++ args')]
       else M.fail
     return (out, proofs)

@@ -1,0 +1,179 @@
+-- CoPL の EvalML4（tprolog の examples_io/copl/EvalML4.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+#use udep
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type plus[nat, nat, nat]
+
+---------------- pZero
+plus[z, N, N]
+
+plus[N1, N2, N]
+---------------- pSucc
+plus[s[N1], N2, s[N]]
+
+type times[nat, nat, nat]
+
+---------------- tZero
+times[z, N, z]
+
+times[N1, N2, N3]   plus[N2, N3, N4]
+---------------- tSucc
+times[s[N1], N2, N4]
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type minus[nat, nat, nat]
+
+---------------- mZero
+minus[N, z, N]
+
+minus[N1, N2, N]
+---------------- mSucc
+minus[s[N1], s[N2], N]
+
+type lessThan[nat, nat, bool]
+
+---------------- ltZero
+lessThan[z, s[N], tru]
+
+---------------- ltNot
+lessThan[N, z, fls]
+
+lessThan[N1, N2, B]
+---------------- ltSucc
+lessThan[s[N1], s[N2], B]
+
+v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
+env ::= empty | bind[env, v]
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e] | var[nat] | let[e, e] | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
+
+type eval[env, e, v]
+
+---------------- eInt
+eval[C, int[N], N]
+
+---------------- eBool
+eval[C, bol[B], B]
+
+---------------- eVar1
+eval[bind[C, V], var[z], V]
+
+eval[C, var[N], V]
+---------------- eVar2
+eval[bind[C, W], var[s[N]], V]
+
+eval[C, E1, V1]   eval[bind[C, V1], E2, V]
+---------------- eLet
+eval[C, let[E1, E2], V]
+
+---------------- eFun
+eval[C, fun[E], cls[C, E]]
+
+eval[C, E1, cls[C2, E0]]   eval[C, E2, V2]   eval[bind[C2, V2], E0, V]
+---------------- eApp
+eval[C, app[E1, E2], V]
+
+eval[bind[C, rcls[C, E1]], E2, V]
+---------------- eLetRec
+eval[C, letrec[E1, E2], V]
+
+eval[C, E1, rcls[C2, E0]]   eval[C, E2, V2]   eval[bind[bind[C2, rcls[C2, E0]], V2], E0, V]
+---------------- eAppRec
+eval[C, app[E1, E2], V]
+
+---------------- eNil
+eval[C, enil, vnil]
+
+eval[C, E1, V1]   eval[C, E2, V2]
+---------------- eCons
+eval[C, econs[E1, E2], vcons[V1, V2]]
+
+eval[C, E1, vnil]   eval[C, E2, V]
+---------------- eMatchNil
+eval[C, match[E1, E2, E3], V]
+
+eval[C, E1, vcons[V1, V2]]   eval[bind[bind[C, V1], V2], E3, V]
+---------------- eMatchCons
+eval[C, match[E1, E2, E3], V]
+
+eval[C, E1, tru]   eval[C, E2, V]
+---------------- eIfT
+eval[C, ife[E1, E2, E3], V]
+
+eval[C, E1, fls]   eval[C, E3, V]
+---------------- eIfF
+eval[C, ife[E1, E2, E3], V]
+
+eval[C, E1, I1]   eval[C, E2, I2]   plus[I1, I2, I3]
+---------------- ePlus
+eval[C, add[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   minus[I1, I2, I3]
+---------------- eMinus
+eval[C, sub[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   times[I1, I2, I3]
+---------------- eTimes
+eval[C, mul[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   lessThan[I1, I2, I3]
+---------------- eLt
+eval[C, less[E1, E2], I3]
+
+-- 元のテスト（tprolog の同じ名前のファイル）。期待する値を入れた問い合わせ
+-- 42  ⇒ 42
+?- eval[empty, int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]], s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- 1 + 2  ⇒ 3
+?- eval[empty, add[int[s[z]], int[s[s[z]]]], s[s[s[z]]]]
+-- 3 + 4 - 2  ⇒ 5
+?- eval[empty, sub[add[int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], int[s[s[z]]]], s[s[s[s[s[z]]]]]]
+-- 10 - 1 - 2  ⇒ 7
+?- eval[empty, sub[sub[int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]], int[s[z]]], int[s[s[z]]]], s[s[s[s[s[s[s[z]]]]]]]]
+-- 1 + 2 * 3  ⇒ 7
+?- eval[empty, add[int[s[z]], mul[int[s[s[z]]], int[s[s[s[z]]]]]], s[s[s[s[s[s[s[z]]]]]]]]
+-- (1 + 2) * 3  ⇒ 9
+?- eval[empty, mul[add[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]]], s[s[s[s[s[s[s[s[s[z]]]]]]]]]]
+-- 1 < 2  ⇒ true
+?- eval[empty, less[int[s[z]], int[s[s[z]]]], tru]
+-- 2 < 1  ⇒ false
+?- eval[empty, less[int[s[s[z]]], int[s[z]]], fls]
+-- if 1 < 2 then 3 else 4  ⇒ 3
+?- eval[empty, ife[less[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], s[s[s[z]]]]
+-- if 2 < 1 then 3 else 4  ⇒ 4
+?- eval[empty, ife[less[int[s[s[z]]], int[s[z]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], s[s[s[s[z]]]]]
+-- if true then 1 else 2  ⇒ 1
+?- eval[empty, ife[bol[tru], int[s[z]], int[s[s[z]]]], s[z]]
+-- if false then 1 else 2  ⇒ 2
+?- eval[empty, ife[bol[fls], int[s[z]], int[s[s[z]]]], s[s[z]]]
+-- let x = 1 in x + 2  ⇒ 3
+?- eval[empty, let[int[s[z]], add[var[z], int[s[s[z]]]]], s[s[s[z]]]]
+-- let x = 1 in let y = 2 in x + y  ⇒ 3
+?- eval[empty, let[int[s[z]], let[int[s[s[z]]], add[var[s[z]], var[z]]]], s[s[s[z]]]]
+-- let x = 1 in let x = 2 in x + x  ⇒ 4
+?- eval[empty, let[int[s[z]], let[int[s[s[z]]], add[var[z], var[z]]]], s[s[s[s[z]]]]]
+-- let double = fun x -> x + x in double 1  ⇒ 2
+?- eval[empty, let[fun[add[var[z], var[z]]], app[var[z], int[s[z]]]], s[s[z]]]
+-- (fun x -> fun y -> x + y) 1 2  ⇒ 3
+?- eval[empty, app[app[fun[fun[add[var[s[z]], var[z]]]], int[s[z]]], int[s[s[z]]]], s[s[s[z]]]]
+-- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 5  ⇒ 120
+?- eval[empty, letrec[ife[less[var[z], int[s[s[z]]]], int[s[z]], mul[var[z], app[var[s[z]], sub[var[z], int[s[z]]]]]], app[var[z], int[s[s[s[s[s[z]]]]]]]], s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- 元は fib 10 ⇒ 55。実行系が遅いので fib 6 にした
+-- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 6  ⇒ 8
+?- eval[empty, letrec[ife[less[var[z], int[s[s[z]]]], var[z], add[app[var[s[z]], sub[var[z], int[s[z]]]], app[var[s[z]], sub[var[z], int[s[s[z]]]]]]], app[var[z], int[s[s[s[s[s[s[z]]]]]]]]], s[s[s[s[s[s[s[s[z]]]]]]]]]
+-- match [] with [] -> 1 | a :: b -> a  ⇒ 1
+?- eval[empty, match[enil, int[s[z]], var[s[z]]], s[z]]
+-- let x = [] in match x with [] -> 1 | a :: b -> a  ⇒ 1
+?- eval[empty, let[enil, match[var[z], int[s[z]], var[s[z]]]], s[z]]
+-- match 1 :: 2 :: 3 :: [] with [] -> 4 | a :: b -> a  ⇒ 1
+?- eval[empty, match[econs[int[s[z]], econs[int[s[s[z]]], econs[int[s[s[s[z]]]], enil]]], int[s[s[s[s[z]]]]], var[s[z]]], s[z]]
+-- match 1 :: 2 :: 3 :: [] with [] -> 4 | a :: b -> b  ⇒ [2, 3]
+?- eval[empty, match[econs[int[s[z]], econs[int[s[s[z]]], econs[int[s[s[s[z]]]], enil]]], int[s[s[s[s[z]]]]], var[z]], vcons[s[s[z]], vcons[s[s[s[z]]], vnil]]]
+-- let rec length = fun x -> match x with [] -> 0 | a :: b -> 1 + length b in length (10 :: 20 :: 30 :: [])  ⇒ 3
+?- eval[empty, letrec[match[var[z], int[z], add[int[s[z]], app[var[s[s[s[z]]]], var[z]]]], app[var[z], econs[int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]], econs[int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]], econs[int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]], enil]]]]], s[s[s[z]]]]
+-- 1  ⇒ 1
+?- eval[empty, int[s[z]], s[z]]
