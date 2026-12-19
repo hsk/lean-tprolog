@@ -1,4 +1,4 @@
-import UDepProofs.Clause
+import UDepProofs.StripT
 
 /-!
 # 頭の型の付け方（パターンの逆転）
@@ -10,10 +10,20 @@ union の型では、どちらの選択肢で付けるかが値によって違�
 `PatD p T Γ`: パターン `p` を型 `T` で付けると、文脈 `Γ` になる（付け方の 1 つ）。
 `pat_inv`: 値がパターンに合い、型に入るなら、その値が満たす付け方がある。
 
-判断の型のパターン（証明の場合分け）からは、まだ何も読み取らない（索引の等式が要るため）。
+判断の型のパターン（証明の場合分け）は、頭を単一化した後の形なら読む（`famK`）。
 -/
 namespace UDep.Sem
 open Prolog (Term)
+
+/-- 規則 `k` の変数を、パターンの暗黙の引数に写す。 -/
+def implσ (k : Ktor) (ps : List Term) : Nat → Term :=
+  fun i => if i < k.nimpl then ps.getD i top else top
+
+/-- 規則の変数は暗黙の引数（結論と前提は `nimpl` 未満、暗黙の引数の型は `nall` 未満）。規則の名前は重ならない。 -/
+def WFK (env : Env) : Prop :=
+  (∀ k ∈ env.ktors, (∀ v ∈ k.result.vars, v < k.nimpl) ∧ (∀ a ∈ k.args, ∀ v ∈ a.vars, v < k.nimpl) ∧
+    (∀ a ∈ k.implTypes, ∀ v ∈ a.vars, v < k.nall)) ∧
+  (∀ k ∈ env.ktors, ∀ k' ∈ env.ktors, k.name = k'.name → k = k')
 
 mutual
 inductive PatD (env : Env) : Term → Term → List (Nat × Term) → Prop where
@@ -21,8 +31,22 @@ inductive PatD (env : Env) : Term → Term → List (Nat × Term) → Prop where
   | top : shape env T = .top → PatD env (.node sp l ps) T []
   /-- 型が分からない（型の変数）。 -/
   | opaque : shape env T = .var y → PatD env (.node sp l ps) T []
-  /-- 判断の型（まだ何も読み取らない）。 -/
-  | fam : shape env T = .fam f us → PatD env (.node sp l ps) T []
+  /-- 判断の型。規則 `k` の結論を、パターンの暗黙の引数で写すと `T` と同じ形（頭を単一化した後の形）。
+  前提と暗黙の引数のパターンを読む（型の引数のない規則）。 -/
+  | famK : shape env T = .fam f us → k ∈ env.ktors →
+      (k.result.sub (implσ k ps)).strip = T.strip → k.nall = k.nimpl →
+      PatsD env (ps.drop k.nimpl) (k.args.map (·.sub (implσ k ps))) Γ1 →
+      PatsD env (ps.take k.nimpl) (k.implTypes.map (·.sub (implσ k ps))) Γ2 →
+      PatD env (.node sp (.sym k.name) ps) T (Γ1 ++ Γ2)
+  /-- 型の引数のある規則。前提だけを読む。 -/
+  | famKe : shape env T = .fam f us → k ∈ env.ktors →
+      (k.result.sub (implσ k ps)).strip = T.strip → k.nall ≠ k.nimpl →
+      PatsD env (ps.drop k.nimpl) (k.args.map (·.sub (implσ k ps))) Γ1 →
+      PatD env (.node sp (.sym k.name) ps) T Γ1
+  /-- 結論の形が合わない（検査器なら、頭を単一化して節を作り直す）。何も読まない。 -/
+  | famNo : shape env T = .fam f us →
+      (∀ k ∈ env.ktors, k.name = c → (k.result.sub (implσ k ps)).strip ≠ T.strip) →
+      PatD env (.node sp (.sym c) ps) T []
   | unionL : shape env T = .union A B → PatD env (.node sp l ps) A Γ → PatD env (.node sp l ps) T Γ
   | unionR : shape env T = .union A B → PatD env (.node sp l ps) B Γ → PatD env (.node sp l ps) T Γ
   | inter : shape env T = .inter A B → PatD env (.node sp l ps) A Γ1 → PatD env (.node sp l ps) B Γ2 →
@@ -51,7 +75,7 @@ theorem shape_node_ne_var (env : Env) (sp : Option Mixfix.Span) (l : Mixfix.Labe
   all_goals simp_all
 
 /-- パターンの逆転。値 `p.sub θ` が型 `T.sub θ` に入るなら、`θ` が満たす付け方がある。 -/
-theorem pat_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
+theorem pat_inv {env : Env} (hwf : WF env) (hwfk : WFK env) {θ : Nat → Term} :
     ∀ n (p T : Term), MemH env n (p.sub θ) (T.sub θ) → ∃ Γ, PatD env p T Γ ∧ Sat env θ Γ := by
   intro n
   refine Nat.strongRecOn n ?_
@@ -145,10 +169,58 @@ theorem pat_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
           simp only [List.getElem_map] at this
           exact ⟨_, by omega, this⟩
         exact ⟨Γ, .con hs hp, hsat⟩
-      | rule hs' =>
+      | @rule U' f' us' k σ args n' sp' hs' hk hf hlen hil hσ hres h1 h2 =>
         rw [hsθ] at hs'
         cases s <;> simp [Shape.subst] at hs'
-        exact ⟨[], .fam hs, fun _ _ hm => by simp at hm⟩
+        simp only [Term.sub, Term.node.injEq] at ht
+        obtain ⟨-, rfl, rfl⟩ := ht
+        simp only [List.length_map] at hlen
+        have hσo : ∀ v, v < k.nimpl → ((implσ k ps v).sub θ).strip = (σ v).strip := by
+          intro v hv
+          have hvl : v < ps.length := by omega
+          simp only [implσ, hv, if_true, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hvl,
+            Option.getD_some]
+          have := hσ v hv (by simp; omega)
+          simp only [List.getElem_map] at this
+          exact this.symm
+        obtain ⟨hkw, huniq⟩ := hwfk
+        obtain ⟨_, hargs_v, himpl_v⟩ := hkw k hk
+        obtain ⟨Γ1, hp1, hs1⟩ :
+            ∃ Γ1, PatsD env (ps.drop k.nimpl) (k.args.map (·.sub (implσ k ps))) Γ1 ∧ Sat env θ Γ1 := by
+          apply key
+          · simp; omega
+          · intro i h h'
+            refine ⟨n', by omega, ?_⟩
+            have := h1 i (by simpa using h') (by simp; simp at h; omega)
+            simp only [List.getElem_map, List.getElem_drop] at this ⊢
+            rw [sub_sub]
+            refine this.of_stripT ?_
+            apply sub_strip_congr
+            intro v hv
+            exact (hσo v (hargs_v _ (List.getElem_mem _) v hv)).symm
+        by_cases heq : (k.result.sub (implσ k ps)).strip = T.strip
+        · by_cases hn : k.nall = k.nimpl
+          · obtain ⟨Γ2, hp2, hs2⟩ :
+                ∃ Γ2, PatsD env (ps.take k.nimpl) (k.implTypes.map (·.sub (implσ k ps))) Γ2 ∧
+                  Sat env θ Γ2 := by
+              apply key
+              · simp; omega
+              · intro i h h'
+                refine ⟨n', by omega, ?_⟩
+                simp only [List.length_take, List.length_map] at h h'
+                have := h2 i (by omega) (by simp; omega) (by omega)
+                simp only [List.getElem_map, List.getElem_take] at this ⊢
+                rw [sub_sub]
+                refine this.of_stripT ?_
+                apply sub_strip_congr
+                intro v hv
+                exact (hσo v (hn ▸ himpl_v _ (List.getElem_mem _) v hv)).symm
+            exact ⟨Γ1 ++ Γ2, .famK hs hk heq hn hp1 hp2, sat_append hs1 hs2⟩
+          · exact ⟨Γ1, .famKe hs hk heq hn hp1, hs1⟩
+        · refine ⟨[], .famNo hs ?_, fun _ _ hm => by simp at hm⟩
+          intro k' hk' hname
+          rw [huniq k' hk' k hk hname]
+          exact heq
 
 /-! ## 位置を無視する -/
 
@@ -169,13 +241,6 @@ theorem ground_strip : (t : Term) → t.strip.ground = t.ground
       simp only
       rw [ground_strip a]
       exact h ⟨a, ha⟩ (List.mem_attach _ _)
-
-theorem map_strip_getElem {as bs : List Term} (h : as.map Term.strip = bs.map Term.strip) :
-    as.length = bs.length ∧ ∀ i (h1 : i < as.length) (h2 : i < bs.length), as[i].strip = bs[i].strip := by
-  have hl : as.length = bs.length := by simpa using congrArg List.length h
-  refine ⟨hl, fun i h1 h2 => ?_⟩
-  have := congrArg (·[i]?) h
-  simpa [List.getElem?_map, List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] using this
 
 /-- 型に入るかは、値の位置によらない。 -/
 theorem Mem.of_strip {env : Env} {t T : Term} (h : Mem env t T) :
@@ -214,15 +279,15 @@ theorem Mem.of_strip {env : Env} {t T : Term} (h : Mem env t T) :
         (fun i h h' h'' => ih2 i h (by omega) h'' (hi _ (by omega) h'))
 
 /-- 引数の列の逆転。 -/
-theorem pats_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
+theorem pats_inv {env : Env} (hwf : WF env) (hwfk : WFK env) {θ : Nat → Term} :
     ∀ (ps Ts : List Term), ps.length = Ts.length →
       (∀ i (h : i < ps.length) (h' : i < Ts.length), Mem env (ps[i].sub θ) (Ts[i].sub θ)) →
       ∃ Γ, PatsD env ps Ts Γ ∧ Sat env θ Γ
   | [], [], _, _ => ⟨[], .nil, fun _ _ hm => by simp at hm⟩
   | p :: ps, T :: Ts, hl, hm => by
     obtain ⟨n, hn⟩ := (hm 0 (by simp) (by simp)).toH
-    obtain ⟨Γ1, hp1, hs1⟩ := pat_inv hwf n p T hn
-    obtain ⟨Γ2, hp2, hs2⟩ := pats_inv hwf ps Ts (by simpa using hl)
+    obtain ⟨Γ1, hp1, hs1⟩ := pat_inv hwf hwfk n p T hn
+    obtain ⟨Γ2, hp2, hs2⟩ := pats_inv hwf hwfk ps Ts (by simpa using hl)
       (fun i h h' => hm (i + 1) (by simpa using h) (by simpa using h'))
     exact ⟨Γ1 ++ Γ2, .cons hp1 hp2, sat_append hs1 hs2⟩
   | [], _ :: _, hl, _ => by simp at hl
@@ -233,7 +298,7 @@ theorem pats_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
 2. どの入力にも、頭の入力が合う節がある（**網羅性**。ここは仮定のまま）
 3. その節は、頭の入力の型の付け方のすべて（`PatsD`）で `ClauseD` を満たす（検査器がしていること）
 4. 入力の型は出力の名前を使わない（読み込みで確かめている） -/
-theorem valid_of_patterns {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Sig)
+theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
     (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
     (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
     (himpl : ∀ v ∈ p.impl, (p.outs.all fun a => a.binder != some v) = true)
@@ -258,7 +323,7 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) {P : Prolog.Program} (p : S
     cover σ xs hσc hxc hlen hbi hmi hmimpl
   obtain ⟨hl, hi⟩ := map_strip_getElem hstrip
   simp only [List.length_map] at hl
-  obtain ⟨Γ0, hpat, hsat⟩ := pats_inv hwf ins (p.ins.map fun a => a.ty.sub ρ) (by simp; omega)
+  obtain ⟨Γ0, hpat, hsat⟩ := pats_inv hwf hwfk ins (p.ins.map fun a => a.ty.sub ρ) (by simp; omega)
     (fun i h h' => by
       simp only [List.getElem_map]
       rw [sub_sub]
@@ -271,5 +336,26 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) {P : Prolog.Program} (p : S
       exact this.symm)
   obtain ⟨hwfc, hc⟩ := hall Γ0 hpat
   exact ⟨c, hcP, D0, Γ0, ρ, ins, outs, θ, hc, hθ, hwfc, hsat, hdins, hstrip, hρ⟩
+
+end UDep.Sem
+
+namespace UDep.Sem
+open Prolog (Term)
+
+/-- テストで調べる `wfB` が `true` なら、証明の前提 `WF`、`WFK` が成り立つ。 -/
+theorem wfB_sound {env : Env} (h : wfB env = true) : WF env ∧ WFK env := by
+  simp only [wfB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨hd, hk⟩, hu⟩ := h
+  refine ⟨fun d hdm v hv => hd d hdm v hv, fun k hkm => ?_, fun k hkm k' hk'm hn => ?_⟩
+  · obtain ⟨⟨h1, h2⟩, h3⟩ := hk k hkm
+    exact ⟨h1, h2, h3⟩
+  · have hl := hu k hkm
+    simp only [beq_iff_eq] at hl
+    obtain ⟨x, hx⟩ := List.length_eq_one_iff.1 hl
+    have m1 : k ∈ env.ktors.filter (·.name == k.name) := List.mem_filter.2 ⟨hkm, by simp⟩
+    have m2 : k' ∈ env.ktors.filter (·.name == k.name) := List.mem_filter.2 ⟨hk'm, by simp [hn]⟩
+    rw [hx] at m1 m2
+    simp only [List.mem_singleton] at m1 m2
+    rw [m1, m2]
 
 end UDep.Sem

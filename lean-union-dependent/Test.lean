@@ -167,6 +167,7 @@ def main : IO UInt32 := do
     | .ok src =>
       let r := checkAll src
       unless r.errors.isEmpty do fails := fails + 1; IO.println s!"✗ {path}: {r.errors}"
+      unless Sem.wfB src.env do fails := fails + 1; IO.println s!"✗ {path}: 環境が WF、WFK を満たさない"
       -- 物差し: 証明できた述語を、並べた入力で実行して、出力が型に入るかを見る
       for p in src.env.sigs do
         let (n, bad) := Sem.testValid src.env (src.rules ++ r.program) src.ops p

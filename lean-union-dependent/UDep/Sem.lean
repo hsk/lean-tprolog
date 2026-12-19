@@ -161,4 +161,11 @@ def testValid (env : Env) (P : Prolog.Program) (ops : Mixfix.Ops) (p : Sig) (dep
           bad := bad ++ [s!"{p.name}[{shown}]: 出力 {Prolog.show' ops (hide env y)} が型 {Prolog.show' ops (a.ty.sub σ')} に入らない"]
   return (n, bad)
 
+/-- 証明で前提にした環境の条件（`UDepProofs` の `WF` と `WFK`）を調べる。 -/
+def wfB (env : Env) : Bool :=
+  let lt (n : Nat) (t : Term) := t.vars.all (· < n)
+  env.datas.all (fun d => lt d.params (mkUnion d.alts)) &&
+  env.ktors.all (fun k => lt k.nimpl k.result && k.args.all (lt k.nimpl) && k.implTypes.all (lt k.nall)) &&
+  env.ktors.all (fun k => (env.ktors.filter (·.name == k.name)).length == 1)
+
 end UDep.Sem
