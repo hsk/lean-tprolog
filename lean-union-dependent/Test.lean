@@ -301,6 +301,7 @@ def main : IO UInt32 := do
   let mut certOk := 0
   let mut realN := 0
   let mut certNg : List String := []
+  let mut queriesOk := 0
   for (name, body) in good do
     match run files body with
     | .ok r =>
@@ -328,6 +329,17 @@ def main : IO UInt32 := do
       let r := checkAll src
       unless r.errors.isEmpty do fails := fails + 1; IO.println s!"✗ {path}: {r.errors}"
       unless Sem.wfB src.env do fails := fails + 1; IO.println s!"✗ {path}: 環境が WF、WFK を満たさない"
+      -- CoPL の例の問い合わせは、期待する値を入れてあるので、どれも答えが 1 つ以上ある
+      if path.startsWith "examples/copl/" then
+        for q in src.queries do
+          match elabQuery src.env q with
+          | .error e => fails := fails + 1; IO.println s!"✗ {path}: 問い合わせ {e}"
+          | .ok q' =>
+            let res := runQuery (src.rules ++ r.program) q' (limit := 1)
+            unless res.events.any (fun | .answer .. => true | _ => false) do
+              fails := fails + 1
+              IO.println s!"✗ {path}: 答えのない問い合わせ {(show' src.ops q.goal q.names).take 120}"
+            queriesOk := queriesOk + 1
       -- 物差し: 証明できた述語を、並べた入力で実行して、出力が型に入るかを見る
       let ho := usesHO src.env src.clauses
       for p in src.env.sigs.filter (!ho.contains ·.name) do
@@ -390,5 +402,6 @@ p[N, evZ]"
   IO.println s!"⊩ の条件を確かめた箇所: {realN} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
+  IO.println s!"答えを確かめた問い合わせ（CoPL）: {queriesOk} 個"
   IO.println s!"{good.length + bad.length + 8} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1
