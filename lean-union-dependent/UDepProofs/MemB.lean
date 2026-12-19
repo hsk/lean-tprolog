@@ -72,14 +72,14 @@ theorem memB_sound (env : Env) : ∀ fuel t T, memB env fuel t T = true → Mem 
         · simp at h
         · rename_i k hk
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-          obtain ⟨⟨⟨⟨hf, hlen⟩, hres⟩, hargs⟩, himpl⟩ := h
+          obtain ⟨⟨⟨⟨⟨hf, hlen⟩, hil⟩, hres⟩, hargs⟩, himpl⟩ := h
           have hmem : k ∈ env.ktors := List.mem_of_find?_eq_some hk
           have hname : k.name = c := by
             have := List.find?_some hk
             simpa using this
           subst hname
           refine .rule (σ := fun i => if i < k.nimpl then args.getD i top else top)
-            hs hmem hf hlen ?_ ?_ ?_ ?_
+            hs hmem hf hlen hil ?_ ?_ ?_ ?_
           · intro i h1 h2
             simp [h1, h2]
           · have := same_strip _ _ hres

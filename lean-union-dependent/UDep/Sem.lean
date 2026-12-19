@@ -36,7 +36,7 @@ inductive Mem (env : Env) : Term → Term → Prop where
   /-- 判断の型。規則 `k` を、項に入っている暗黙の引数で写すと `T` になり、前提と暗黙の引数が型に入る。
   型の引数（項に入らない変数）の値は `σ` が選ぶ。 -/
   | rule : shape env T = .fam f us → k ∈ env.ktors → symName k.result = some f →
-      args.length = k.nimpl + k.args.length →
+      args.length = k.nimpl + k.args.length → k.implTypes.length = k.nimpl →
       (∀ i (h : i < k.nimpl) (h' : i < args.length), (σ i).strip = args[i].strip) →
       (k.result.sub σ).strip = T.strip →
       (∀ i (h : i < k.args.length) (h' : k.nimpl + i < args.length),
@@ -99,6 +99,7 @@ def memB (env : Env) : Nat → Term → Term → Bool
         | some k =>
           let σ : Nat → Term := fun i => if i < k.nimpl then args.getD i top else top
           decide (symName k.result = some f) && decide (args.length = k.nimpl + k.args.length) &&
+          decide (k.implTypes.length = k.nimpl) &&
           (k.result.sub σ).same T &&
           ((args.drop k.nimpl).zip (k.args.map (·.sub σ))).all (fun p => memB env fuel p.1 p.2) &&
           ((args.take k.nimpl).zip (k.implTypes.map (·.sub σ))).all (fun p => memB env fuel p.1 p.2)
