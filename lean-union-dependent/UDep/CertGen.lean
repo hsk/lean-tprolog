@@ -1,0 +1,233 @@
+import UDep.Kernel
+
+/-!
+# 証明書を作る（検査器の側。信じなくてよい）
+
+補った節（`checkAll` の `program`）から、述語ごとに証明書 `PredCert` を作る。
+作った証明書は核（`UDep/Kernel.lean` の `predB`）が確かめるので、ここは探索で構わない。
+-/
+namespace UDep.Sem
+open Prolog (Term)
+
+partial def dbgT : Term → String
+  | .var x => s!"_{x}"
+  | .node _ (.sym c) [] => c
+  | .node _ (.sym c) as => c ++ "[" ++ ", ".intercalate (as.map dbgT) ++ "]"
+  | .node _ _ as => "?[" ++ ", ".intercalate (as.map dbgT) ++ "]"
+
+def dbgL (l : List (Nat × Term)) : String := ", ".intercalate (l.map fun (v, t) => s!"{v}:{dbgT t}")
+
+/-- パターン `p` を型 `T` で付けた文脈の候補（付け方のすべて）。 -/
+partial def patAll (env : Env) (fuel : Nat) (p T : Term) : List (List (Nat × Term)) :=
+  if fuel == 0 then [] else
+  let prod (xss yss : List (List (Nat × Term))) := xss.flatMap fun xs => yss.map (xs ++ ·)
+  let all2 (ps Ts : List Term) : List (List (Nat × Term)) :=
+    (ps.zip Ts).foldl (fun acc (p, T) => prod acc (patAll env (fuel - 1) p T)) [[]]
+  match p with
+  | .var x => [[(x, T)]]
+  | .node _ l ps =>
+    match shape env T with
+    | .union a b => patAll env (fuel - 1) p a ++ patAll env (fuel - 1) p b
+    | .inter a b => prod (patAll env (fuel - 1) p a) (patAll env (fuel - 1) p b)
+    | .top | .var _ => [[]]
+    | .bot => []
+    | .data d us => patAll env (fuel - 1) p (unfold d us)
+    | .con l' Ts => if l == l' && ps.length == Ts.length then all2 ps Ts else []
+    | .fam _ _ => match l with
+      | .sym c => match env.ktor? c with
+        | some k =>
+          let σ := implσ k ps
+          if (k.result.sub σ).same T then
+            let e := all2 (ps.drop k.nimpl) (k.args.map (·.sub σ))
+            if k.nall == k.nimpl then prod e (all2 (ps.take k.nimpl) (k.implTypes.map (·.sub σ))) else e
+          else [[]]
+        | none => []
+      | _ => []
+
+/-- 一方向の単一化（パターンの変数だけを決める）。 -/
+partial def matchT (m : List (Nat × Term)) : Term → Term → Option (List (Nat × Term))
+  | .var x, t => match m.lookup x with
+    | some u => if u.same t then some m else none
+    | none => some (m ++ [(x, t)])
+  | .node _ l ps, .node _ l' ts =>
+    if l == l' && ps.length == ts.length then
+      (ps.zip ts).foldlM (fun m (p, t) => matchT m p t) m
+    else none
+  | _, _ => none
+
+/-- 述語の型の変数 `v` は、型の変数か（暗黙の引数でも名前でもない）。 -/
+def isTyVar (p : Sig) (v : Nat) : Bool :=
+  !p.impl.contains v && !(p.ins ++ p.outs).any (·.binder == some v)
+
+/-- ゴールの述語の型の写し。型の変数は、入力の型を文脈の型と照合して決める。 -/
+def goalRho (q : Sig) (args : List Term) (outs : List Nat) (Γ : List (Nat × Term)) :
+    List (Nat × Term) := Id.run do
+  let n := q.impl.length
+  let ins := (args.drop n).take q.ins.length
+  let mut ρ : List (Nat × Term) := []
+  for (v, t) in q.impl.zip args do ρ := ρ ++ [(v, t)]
+  for (a, t) in q.ins.zip ins do
+    if let some b := a.binder then ρ := ρ ++ [(b, t)]
+  for (a, y) in q.outs.zip outs do
+    if let some b := a.binder then ρ := ρ ++ [(b, .var y)]
+  -- 型の変数: 入力の型と、文脈での入力の型を照合する
+  -- 型の変数でない所は照合しない（大きな番号の変数にして、後で捨てる）
+  let wild := 1000000
+  let mut tm : List (Nat × Term) := []
+  for (ty, t) in (q.ins.map (·.ty)).zip ins ++ q.implTypes.zip (args.take n) do
+    if let .var y := t then
+      for (y', B) in Γ do
+        if y' == y then
+          let pat := ty.sub fun v => if isTyVar q v then .var v else .var (wild + v)
+          if let some m := matchT tm pat B then tm := m
+  for v in (List.range q.nvars).filter (isTyVar q) do
+    ρ := ρ ++ [(v, (tm.lookup v).getD top)]
+  return ρ
+
+structure GenSt where
+  next : Nat
+  log : List String := []
+
+partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat × Term)))
+    (fuel : Nat) (D : List Nat) (qs : List Term) (Δ : List (Nat × Term)) : StateM GenSt (Option CovCert) := do
+  -- 葉
+  for (h, _) in hs, ci in List.range hs.length do
+    if h.length == qs.length then
+      if let some m := (h.zip qs).foldlM (fun m (p, t) => matchT m p t) [] then
+        let c := CovCert.leaf ci m
+        if covB env hs K c D qs Δ then return some c
+        modify fun s => if s.log.length > 40 then s else { s with log := s.log ++ [s!"leaf {ci} failed: qs={qs.map dbgT} m={dbgL m} D={D} Δ={dbgL Δ}"] }
+  if fuel == 0 then return none
+  let fresh (n : Nat) : StateM GenSt (List Nat) := do
+    let s ← get
+    set ({ s with next := s.next + n } : GenSt)
+    return (List.range n).map (s.next + ·)
+  -- 分ける変数: どれかの頭で形があり、入力では変数の所
+  let rec splitVars : Term → Term → List Nat
+    | .node _ _ ps, .node _ _ ts => (ps.zip ts).flatMap fun (p, t) => splitVars p t
+    | .node .., .var x => [x]
+    | _, _ => []
+  let fromHeads := hs.flatMap fun (h, _) => (h.zip qs).flatMap fun (p, t) => splitVars p t
+  let others := (qs.flatMap Term.vars)
+  -- 頭が形を求める変数は何でも分ける。ほかの変数は、展開の止まる型（族、union など）だけ
+  let cands := (fromHeads ++ others).eraseDups
+  let isFam (x : Nat) := match Δ.find? (·.1 == x) with
+    | some (_, A) => match shape env A with | .fam .. => true | _ => false
+    | none => false
+  for x in cands.filter (!isFam ·) ++ cands.filter isFam do
+    let guided := fromHeads.contains x
+    let some i := Δ.findIdx? fun e => e.1 == x && (match shape env e.2 with
+        | .union .. | .inter .. | .fam .. | .bot => true
+        | .data .. | .con .. => guided
+        | _ => false)
+      | continue
+    let (_, A) := Δ[i]!
+    modify fun s => if s.log.length > 40 then s else { s with log := s.log ++ [s!"split {x} : {dbgT A} qs={qs.map dbgT} fuel={fuel}"] }
+    match shape env A with
+    | .union A1 A2 =>
+      let some c1 ← genCov env K hs (fuel - 1) D qs ((x, A1) :: Δ) | continue
+      let some c2 ← genCov env K hs (fuel - 1) D qs ((x, A2) :: Δ) | continue
+      return some (.union i c1 c2)
+    | .inter A1 A2 =>
+      let some c ← genCov env K hs (fuel - 1) D qs ((x, A1) :: (x, A2) :: Δ) | continue
+      return some (.inter i c)
+    | .data d us =>
+      let some c ← genCov env K hs (fuel - 1) D qs ((x, unfold d us) :: Δ) | continue
+      return some (.data i c)
+    | .bot => return some (.bot i)
+    | .con l Ts =>
+      let ys ← fresh Ts.length
+      let qs' := qs.map (·.sub (sing x (.node none l (ys.map .var))))
+      let some c ← genCov env K hs (fuel - 1) (ys ++ D) qs' (ys.zip Ts ++ Δ) | continue
+      return some (.con i ys c)
+    | .fam f _ =>
+      let mut brs : List CovCert := []
+      let mut ok := true
+      for k in env.ktors.filter (symName ·.result == some f) do
+        let zs ← fresh k.nall
+        let ws ← fresh k.args.length
+        match unifyB K.ufuel (famEq k zs A) with
+        | .clash => brs := brs ++ [.branch k.name zs ws (.bot 0)]
+        | .ok s =>
+          if !guided then ok := false; break
+          let qs' := (qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s)
+          match ← genCov env K hs (fuel - 1) (zs ++ ws ++ D) qs' (mapCtx s (famCtx k zs ws Δ)) with
+          | some c => brs := brs ++ [.branch k.name zs ws c]
+          | none => ok := false
+        | .fail => ok := false
+      if ok then return some (.fam i brs)
+    | _ => continue
+  return none
+
+/-- 述語 `sigs[self]` の証明書を作る。 -/
+def genPred (env : Env) (P : Prolog.Program) (self : Nat) (K : KParam := {}) (dbg := false) : Option PredCert × List String := Id.run do
+  let mut dbgLog : List String := []
+  let some p := env.sigs[self]? | return (none, [])
+  let sigs := env.sigs
+  let V := (List.range p.nvars).filter (nonOut p.outs)
+  let n := p.impl.length + p.ins.length + p.outs.length
+  let cls := (List.range P.length).filter fun ci => match P[ci]!.head with
+    | .node _ (.sym m) args => m == p.name && args.length == n
+    | _ => false
+  for j in List.range (max 1 p.ins.length) do
+    let mut cases : List CaseCert := []
+    for ci in cls do
+      let c := P[ci]!
+      let ins := headIns p c
+      let outs := headOuts p c
+      let args := match c.head with | .node _ _ as => as | _ => []
+      let tvs := V.filter (isTyVar p)
+      -- 頭の写し
+      let mut ρ : List (Nat × Term) := []
+      for (v, t) in p.impl.zip args do ρ := ρ ++ [(v, t)]
+      for (a, t) in p.ins.zip ins do
+        if let some b := a.binder then ρ := ρ ++ [(b, t)]
+      for (a, t) in p.outs.zip outs do
+        if let some b := a.binder then ρ := ρ ++ [(b, t)]
+      for (v, k) in tvs.zip (List.range tvs.length) do ρ := ρ ++ [(v, .var (c.nvars + k))]
+      let r := ofListTop ρ
+      let D0 := ((p.impl.map r ++ ins).flatMap Term.vars).eraseDups ++
+        (List.range tvs.length).map (c.nvars + ·)
+      -- 頭の文脈の候補
+      let prod (xss yss : List (List (Nat × Term))) := xss.flatMap fun xs => yss.map (xs ++ ·)
+      let pats := (ins.zip (p.ins.map (·.ty.sub r))) ++ ((p.impl.map r).zip (p.implTypes.map (·.sub r)))
+      let Γs := pats.foldl (fun acc (t, T) => prod acc (patAll env 40 t T)) [[]]
+      for Γ0 in Γs.take 16 do
+        -- 本体のゴール
+        let mut Γ := Γ0
+        let mut D := D0
+        let mut goals : List GoalCert := []
+        for g in c.body do
+          match g with
+          | .node _ (.sym qn) gargs =>
+            let some qi := sigs.findIdx? fun q =>
+                q.name == qn && q.impl.length + q.ins.length + q.outs.length == gargs.length
+              | break
+            let some q := sigs[qi]? | break
+            let outs := (gargs.drop (q.impl.length + q.ins.length)).filterMap fun
+              | .var y => some y
+              | _ => none
+            let ρq := goalRho q gargs outs Γ
+            goals := goals ++ [{ callee := qi, ρ := ρq, outs }]
+            Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
+            D := outs ++ D
+          | _ => break
+        let cc : CaseCert := { ci, D0, ρ, Γ0, goals }
+        if caseB env P sigs self j V K cc then
+          -- 要らない項目を落とす（網羅の葉で型付けできないことがあるため）
+          let mut Γm := Γ0.eraseDups
+          for e in Γ0.eraseDups do
+            let Γt := Γm.erase e
+            if caseB env P sigs self j V K { cc with Γ0 := Γt } then Γm := Γt
+          cases := cases ++ [{ cc with Γ0 := Γm }]
+        else if dbg then dbgLog := dbgLog ++ [s!"case {ci} j={j} Γ0={dbgL Γ0} ρ={dbgL ρ} goals={goals.map (dbgL ·.ρ)}"]
+    let hs := cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)
+    let (cov, st) := (genCov env K hs 10 V (V.map .var) (inCtx p)).run { next := 100000 }
+    if dbg then dbgLog := dbgLog ++ st.log.take 12
+    if dbg then dbgLog := dbgLog ++ [s!"j={j} cases={cases.map (·.ci)} cov={cov.isSome} V={V} Δ={dbgL (inCtx p)} hs={hs.map fun h => (h.1.map dbgT, dbgL h.2)}"]
+    if let some cov := cov then
+      let pc : PredCert := { V, j, cases, cov }
+      if predB env P sigs self K pc then return (some pc, dbgLog)
+  return (none, dbgLog)
+
+end UDep.Sem

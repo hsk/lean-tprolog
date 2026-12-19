@@ -149,10 +149,20 @@ def main : IO UInt32 := do
   let files := [("udep", ← IO.FS.readFile "lib/udep.mf")]
   let mut fails := 0
   let mut semInputs := 0
+  let mut certOk := 0
+  let mut certNg : List String := []
   for (name, body) in good do
     match run files body with
-    | .ok r => unless r.errors.isEmpty do
+    | .ok r =>
+      unless r.errors.isEmpty do
         fails := fails + 1; IO.println s!"✗ {name}: 通るはずが {r.errors}"
+      if let .ok src := UDep.parseSource (header ++ body) files then
+        let P := src.rules ++ r.program
+        for i in List.range src.env.sigs.length do
+          let some p := src.env.sigs[i]? | continue
+          match (Sem.genPred src.env P i).1 with
+          | some _ => certOk := certOk + 1
+          | none => certNg := certNg ++ [s!"{name} {p.name}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   for (name, body, word) in bad do
     match run files body with
@@ -173,6 +183,13 @@ def main : IO UInt32 := do
         let (n, bad) := Sem.testValid src.env (src.rules ++ r.program) src.ops p
         semInputs := semInputs + n
         for b in bad do fails := fails + 1; IO.println s!"✗ 物差し {path}: {b}"
+      -- 証明書: 作って核で確かめる
+      let P := src.rules ++ r.program
+      for i in List.range src.env.sigs.length do
+        let some p := src.env.sigs[i]? | continue
+        match (Sem.genPred src.env P i).1 with
+        | some _ => certOk := certOk + 1
+        | none => certNg := certNg ++ [s!"{path} {p.name}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {path}: {e}"
   -- 物差しが反例を見つけること（検査器を通さずに、偽の述語を調べる）
   let wrong := "p :: N : nat -> ev[N]
@@ -188,6 +205,7 @@ p[N, evZ]"
     let (_, bad) := Sem.testValid src.env prog src.ops p
     if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
   | .error e => IO.println s!"✗ {e}"
+  IO.println s!"核が確かめた述語: {certOk} 個、確かめられない: {certNg}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"{good.length + bad.length + 4} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

@@ -24,3 +24,7 @@ root = "Test"
 # 証明。`lake build UDepProofs` で確かめる
 [[lean_lib]]
 name = "UDepProofs"
+
+[[lean_exe]]
+name = "certdbg"
+root = "CertDbg"

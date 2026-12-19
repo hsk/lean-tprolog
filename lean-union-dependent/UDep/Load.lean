@@ -157,8 +157,16 @@ def prepareSig (env : Env) (p : Sig) : Except String Sig := do
     | none, some j => .var (p.nvars + j)
     | none, none => .var v
   let arg (a : Arg) : Arg := { a with ty := ren (fix a.ty) }
-  return { p with impl, implTypes := implTypes.map ren, ins := p.ins.map arg, outs := p.outs.map arg,
-                  nvars := p.nvars + extra.length, names := p.names ++ extra.map fun _ => "_" }
+  -- 名前のない入力にも名前を振る（核は入力の名前で網羅を調べる）
+  let base := p.nvars + extra.length
+  let unnamed := (p.ins.filter (·.binder.isNone)).length
+  let (ins, _) := p.ins.foldl (init := ([], base)) fun (acc, k) a =>
+    match a.binder with
+    | some _ => (acc ++ [arg a], k)
+    | none => (acc ++ [{ arg a with binder := some k }], k + 1)
+  return { p with impl, implTypes := implTypes.map ren, ins, outs := p.outs.map arg,
+                  nvars := base + unnamed,
+                  names := p.names ++ extra.map (fun _ => "_") ++ (List.range unnamed).map fun _ => "_" }
 
 /-- 規則を Prolog の節にする: `plus[succ[M], N, succ[R], plusS[M, N, R, D]] :- plus[M, N, R, D]`。 -/
 def ruleClause (k : Ktor) : Prolog.Clause :=
