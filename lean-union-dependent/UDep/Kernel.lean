@@ -271,13 +271,18 @@ def headOuts (p : Sig) (c : Prolog.Clause) : List Term := match c.head with
   | .node _ _ args => args.drop (p.impl.length + p.ins.length)
   | _ => []
 
-/-- 自分を呼ぶのは、入力の `j` 番目が頭の真部分項の時だけ。前の述語は呼んでよい。 -/
-def callOkB (self j : Nat) (hIns : List Term) (qi : Nat) (ins : List Term) : Bool :=
-  decide (qi < self) || (decide (qi = self) && match ins[j]?, hIns[j]? with
-    | some a, some h => properSub a h
-    | _, _ => false)
+/-- 呼んでよい: 前の群の述語（`done`）か、同じ群（`grp`、述語の番号と測る位置）の述語で、
+その位置 `jq` の引数が、頭の入力の `j` 番目の真部分項の時。 -/
+def callOkB (done : List Nat) (grp : List (Nat × Nat)) (j : Nat) (hIns : List Term) (qi : Nat)
+    (ins : List Term) : Bool :=
+  done.contains qi || match grp.lookup qi with
+    | some jq => (match ins[jq]?, hIns[j]? with
+      | some a, some h => properSub a h
+      | _, _ => false)
+    | none => false
 
-def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self j : Nat) (V : List Nat)
+def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat))
+    (self j : Nat) (V : List Nat)
     (K : KParam) (cc : CaseCert) : Bool :=
   match P[cc.ci]?, sigs[self]? with
   | some c, some p =>
@@ -288,7 +293,7 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self j : Nat) (V :
     decide (ins.length = p.ins.length) && decide (outs.length = p.outs.length) &&
     bindsAll ρ p.ins ins && bindsAll ρ p.outs outs &&
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
-    (match bodyB env sigs (callOkB self j ins) K cc.D0 cc.Γ0 c.body cc.goals with
+    (match bodyB env sigs (callOkB done grp j ins) K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
       | none => false)
   | _, _ => false
@@ -304,7 +309,8 @@ structure PredCert where
   cov : CovCert
   deriving Inhabited
 
-def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self : Nat) (K : KParam)
+def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat))
+    (self : Nat) (K : KParam)
     (pc : PredCert) : Bool :=
   match sigs[self]? with
   | some p =>
@@ -314,8 +320,26 @@ def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (self : Nat) (K : K
     p.ins.all (fun a => a.ty.vars.all V.contains) &&
     p.ins.all (fun a => match a.binder with | some b => V.contains b | none => false) &&
     p.implTypes.all (fun a => a.vars.all V.contains) &&
-    pc.cases.all (caseB env P sigs self pc.j V K) &&
+    pc.cases.all (caseB env P sigs done grp self pc.j V K) &&
     covB env (pc.cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)) K pc.cov V (V.map .var) (inCtx p)
   | none => false
+
+/-! ## プログラム全体
+
+証明書は群の列。群は（述語の番号、証明書）の列で、測る位置は証明書の `j`。
+群は前から順に確かめ、前の群の述語は自由に呼べる。すべての述語がどれかの群に入っていること。 -/
+
+abbrev GroupCert := List (Nat × PredCert)
+
+def GroupCert.grp (g : GroupCert) : List (Nat × Nat) := g.map fun (i, pc) => (i, pc.j)
+
+def progB (env : Env) (P : Prolog.Program) (K : KParam) (gs : List GroupCert) : Bool :=
+  wfB env && go [] gs &&
+    (List.range env.sigs.length).all fun i => gs.any fun g => g.any (·.1 == i)
+where
+  go (done : List Nat) : List GroupCert → Bool
+    | [] => true
+    | g :: rest => g.all (fun (i, pc) => predB env P env.sigs done g.grp i K pc) &&
+        go (done ++ g.map (·.1)) rest
 
 end UDep.Sem

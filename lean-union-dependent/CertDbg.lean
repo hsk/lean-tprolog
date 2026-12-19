@@ -7,12 +7,18 @@ def main (args : List String) : IO Unit := do
     | .ok s => pure s | .error e => throw (IO.userError (toString e))
   let r := checkAll src
   let P := src.rules ++ r.program
-  for i in List.range src.env.sigs.length do
-    let some p := src.env.sigs[i]? | continue
-    let t0 ← IO.monoMsNow
-    let (res, log) := Sem.genPred src.env P i (dbg := args.length > 1)
-    for l in log do IO.println l
-    let ok := res.isSome
-    let t1 ← IO.monoMsNow
-    IO.println s!"{p.name}: {ok} {t1 - t0}ms"
-    (← IO.getStdout).flush
+  let groups := UDep.sccs (Sem.progGraph src.env P)
+  IO.println s!"群: {groups.map fun g => g.filterMap fun i => src.env.sigs[i]?.map (·.name)}"
+  let t0 ← IO.monoMsNow
+  let (gs, ng) := Sem.genProg src.env P
+  let t1 ← IO.monoMsNow
+  IO.println s!"作れない: {ng}、核: {Sem.progB src.env P {} gs}、{t1 - t0}ms"
+  if args.length > 1 then
+    let mut done : List Nat := []
+    for g in gs do
+      for (i, pc) in g do
+        let some p := src.env.sigs[i]? | continue
+        let (_, log) := Sem.genPred src.env P done (Sem.GroupCert.grp g) i pc.j (dbg := true)
+        IO.println s!"{p.name} j={pc.j}"
+        for l in log do IO.println l
+      done := done ++ g.map (·.1)

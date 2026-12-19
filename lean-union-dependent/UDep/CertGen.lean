@@ -171,8 +171,9 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
     | _ => continue
   return none
 
-/-- 述語 `sigs[self]` の証明書を作る。 -/
-def genPred (env : Env) (P : Prolog.Program) (self : Nat) (K : KParam := {}) (dbg := false) : Option PredCert × List String := Id.run do
+/-- 述語 `sigs[self]` の証明書を、測る位置 `j` で作る。`done` は前の群、`grp` はこの群。 -/
+def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat × Nat)) (self j : Nat)
+    (K : KParam := {}) (dbg := false) : Option PredCert × List String := Id.run do
   let mut dbgLog : List String := []
   let some p := env.sigs[self]? | return (none, [])
   let sigs := env.sigs
@@ -181,7 +182,7 @@ def genPred (env : Env) (P : Prolog.Program) (self : Nat) (K : KParam := {}) (db
   let cls := (List.range P.length).filter fun ci => match P[ci]!.head with
     | .node _ (.sym m) args => m == p.name && args.length == n
     | _ => false
-  for j in List.range (max 1 p.ins.length) do
+  do
     let mut cases : List CaseCert := []
     for ci in cls do
       let c := P[ci]!
@@ -225,12 +226,12 @@ def genPred (env : Env) (P : Prolog.Program) (self : Nat) (K : KParam := {}) (db
             D := outs ++ D
           | _ => break
         let cc : CaseCert := { ci, D0, ρ, Γ0, goals }
-        if caseB env P sigs self j V K cc then
+        if caseB env P sigs done grp self j V K cc then
           -- 要らない項目を落とす（網羅の葉で型付けできないことがあるため）
           let mut Γm := Γ0.eraseDups
           for e in Γ0.eraseDups do
             let Γt := Γm.erase e
-            if caseB env P sigs self j V K { cc with Γ0 := Γt } then Γm := Γt
+            if caseB env P sigs done grp self j V K { cc with Γ0 := Γt } then Γm := Γt
           cases := cases ++ [{ cc with Γ0 := Γm }]
         else if dbg then dbgLog := dbgLog ++ [s!"case {ci} j={j} Γ0={dbgL Γ0} ρ={dbgL ρ} goals={goals.map (dbgL ·.ρ)}"]
     let hs := cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)
@@ -239,7 +240,37 @@ def genPred (env : Env) (P : Prolog.Program) (self : Nat) (K : KParam := {}) (db
     if dbg then dbgLog := dbgLog ++ [s!"j={j} cases={cases.map (·.ci)} cov={cov.isSome} V={V} Δ={dbgL (inCtx p)} hs={hs.map fun h => (h.1.map dbgT, dbgL h.2)}"]
     if let some cov := cov then
       let pc : PredCert := { V, j, cases, cov }
-      if predB env P sigs self K pc then return (some pc, dbgLog)
+      if predB env P sigs done grp self K pc then return (some pc, dbgLog)
   return (none, dbgLog)
+
+/-- 補った節での、述語の番号ごとの呼ぶ述語の番号。 -/
+def progGraph (env : Env) (P : Prolog.Program) : List (List Nat) :=
+  (List.range env.sigs.length).map fun i => match env.sigs[i]? with
+    | none => []
+    | some p => (P.filter fun c => symName c.head == some p.name).flatMap fun c =>
+        c.body.filterMap fun g => match symName g with
+          | some n => env.sigs.findIdx? (·.name == n)
+          | none => none
+
+/-- プログラム全体の証明書（群の列）。作れなかった述語の名前も返す。 -/
+def genProg (env : Env) (P : Prolog.Program) (K : KParam := {}) : List GroupCert × List String := Id.run do
+  let mut done : List Nat := []
+  let mut out : List GroupCert := []
+  let mut bad : List String := []
+  for grp in sccs (progGraph env P) do
+    let choices := grp.foldr (fun i acc => match env.sigs[i]? with
+      | some p => (List.range (max 1 p.ins.length)).flatMap fun j => acc.map ((i, j) :: ·)
+      | none => []) [[]]
+    let mut found : Option GroupCert := none
+    for js in choices do
+      let certs := js.map fun (i, j) => (i, (genPred env P done js i j K).1)
+      if certs.all (·.2.isSome) then
+        found := some (certs.filterMap fun (i, c) => c.map (i, ·))
+        break
+    match found with
+    | some g => out := out ++ [g]
+    | none => bad := bad ++ grp.filterMap fun i => env.sigs[i]?.map (·.name)
+    done := done ++ grp
+  return (out, bad)
 
 end UDep.Sem

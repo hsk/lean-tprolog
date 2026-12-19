@@ -98,4 +98,14 @@ theorem calls_of_properSub {p : Sig} {others : List Sig} {j : Nat} {headIns ins 
     List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
   exact (properSub_sound _ _ h).lt θ
 
+/-- 群の中の呼び出し: 呼ぶ述語の位置 `jq` の引数が、頭の位置 `j` の真部分項なら、`CallsG` の条件が成り立つ。 -/
+theorem callsG_of_properSub {G : List (Sig × (List Term → Nat))} {others : List Sig} {q : Sig}
+    {j jq : Nat} {headIns ins : List Term} (hq : (q, sizeAt jq) ∈ G)
+    (hj : jq < ins.length) (hj' : j < headIns.length)
+    (h : properSub ins[jq] headIns[j] = true) : CallsG G others (sizeAt j) headIns q ins := by
+  refine .inr ⟨sizeAt jq, hq, fun θ => ?_⟩
+  simp only [sizeAt, List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
+  exact (properSub_sound _ _ h).lt θ
+
 end UDep.Sem

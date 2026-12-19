@@ -537,13 +537,12 @@ theorem det_of_vars {D : List Nat} {t : Term} (h : ∀ v ∈ t.vars, v ∈ D) : 
   fun θ1 θ2 hag => sub_congr t fun v hv => hag v (h v hv)
 
 /-- 述語の健全性。網羅性も、頭の文脈も、場合分けの木 `CovD` で確かめる。仮定は
-1. 呼ぶほかの述語が証明で、自分を呼ぶのは入力が小さくなる時だけ
+1. 呼ぶのは群の外の述語か、入力が小さくなる群の中の述語（結論は `Covered`。`valid_of_group` で証明になる）
 2. 入力には名前があり、述語の型の変数は `V` にある（読み込みで決まること）
 3. 各場合は `ClauseD` を満たす
 4. 根の文脈から、各場合の頭（`V` の写し）と文脈に届く網羅の木がある -/
-theorem valid_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
-    (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
-    (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
+theorem covered_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
+    (G : List (Sig × (List Term → Nat))) (others : List Sig) (μ : List Term → Nat)
     (V : List Nat) (hV : ∀ v ∈ V, (p.outs.all fun a => a.binder != some v) = true)
     (himplV : ∀ v ∈ p.impl, v ∈ V)
     (houtV : ∀ a ∈ p.outs, ∀ v ∈ a.ty.vars, v ∈ V ∨ (p.outs.all fun a => a.binder != some v) = false)
@@ -555,10 +554,10 @@ theorem valid_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.P
       cl.ins.length = p.ins.length ∧
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
-      ClauseD env (p :: others) (CallsOf p others μ cl.ins) p cl.c cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
+      ClauseD env (G.map (·.1) ++ others) (CallsG G others μ cl.ins) p cl.c cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
     (hcov : CovD env (cls.map fun cl => (V.map cl.ρ, cl.Γ0)) V (V.map .var) (inCtx p)) :
-    Valid env P p := by
-  refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV ?_
+    Covered env P G others p μ := by
+  refine ⟨V, hV, himplV, houtV, ?_⟩
   intro σ xs hσc hxc hlen hbi hmi hmimpl
   have hwfc : WFC V (inCtx p) := by
     intro y B hy

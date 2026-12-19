@@ -177,7 +177,7 @@ theorem all_zip' {α β : Type} {xs : List α} {ys : List β} {p : α × β → 
   have := h _ (List.getElem_mem hi)
   simpa [List.getElem_zip] using this
 
-theorem lookup_mem {l : List (Nat × Term)} {v : Nat} {t : Term} (h : l.lookup v = some t) :
+theorem lookup_mem {β : Type} {l : List (Nat × β)} {v : Nat} {t : β} (h : l.lookup v = some t) :
     (v, t) ∈ l := by
   induction l with
   | nil => simp at h
@@ -445,15 +445,24 @@ theorem headIns_strip {p : Sig} {c : Prolog.Clause} {ρ : Nat → Term} :
     c.head.strip = (Term.node none (.sym p.name) (p.impl.map ρ ++ headIns p c ++ headOuts p c)).strip :=
   same_strip _ _
 
-theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {self j : Nat} {V : List Nat}
+/-- 群 `grp`（述語の番号と測る位置）の、述語と大きさの組。 -/
+def grpG (sigs : List Sig) (grp : List (Nat × Nat)) : List (Sig × (List Term → Nat)) :=
+  grp.filterMap fun e => sigs[e.1]?.map fun q => (q, sizeAt e.2)
+
+/-- 前の群の述語。 -/
+def doneSigs (sigs : List Sig) (done : List Nat) : List Sig := done.filterMap (sigs[·]?)
+
+theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : List Nat}
+    {grp : List (Nat × Nat)} {self j : Nat} {V : List Nat}
     {K : KParam} {cc : CaseCert} {p : Sig} (hp : sigs[self]? = some p)
-    (h : caseB env P sigs self j V K cc = true) :
+    (h : caseB env P sigs done grp self j V K cc = true) :
     let cl := toCase P p cc
     cl.c ∈ P ∧ (∀ t ∈ cl.ins, Det cl.D0 t) ∧ (∀ v ∈ V, Det cl.D0 (cl.ρ v)) ∧
       cl.ins.length = p.ins.length ∧
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
-      ClauseD env (p :: sigs.take self) (CallsOf p (sigs.take self) (sizeAt j) cl.ins) p cl.c cl.D0
+      ClauseD env ((grpG sigs grp).map (·.1) ++ doneSigs sigs done)
+        (CallsG (grpG sigs grp) (doneSigs sigs done) (sizeAt j) cl.ins) p cl.c cl.D0
         cl.Γ0 cl.ρ cl.ins cl.outs := by
   cases hc : P[cc.ci]? with
   | none => simp [caseB, hp, hc] at h
@@ -465,25 +474,26 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {self j :
     simp only [toCase, hcc]
     split at hbody
     · rename_i D' Γ' hb
-      have hcall : ∀ qi q ins, sigs[qi]? = some q → callOkB self j (headIns p c) qi ins = true →
-          q ∈ p :: sigs.take self ∧ CallsOf p (sigs.take self) (sizeAt j) (headIns p c) q ins := by
+      have hcall : ∀ qi q ins, sigs[qi]? = some q → callOkB done grp j (headIns p c) qi ins = true →
+          q ∈ (grpG sigs grp).map (·.1) ++ doneSigs sigs done ∧
+            CallsG (grpG sigs grp) (doneSigs sigs done) (sizeAt j) (headIns p c) q ins := by
         intro qi q ins hq hok
-        simp only [callOkB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hok
-        rcases hok with hlt | ⟨rfl, hps⟩
-        · have hm : q ∈ sigs.take self := by
-            obtain ⟨hqi, e⟩ := List.getElem?_eq_some_iff.1 hq
-            rw [← e]
-            exact List.mem_iff_getElem.2 ⟨qi, by simp; omega, by simp⟩
-          exact ⟨.tail _ hm, .inl hm⟩
-        · rw [hp] at hq
-          cases hq
-          refine ⟨.head _, ?_⟩
-          split at hps
-          · rename_i a hh ha hh'
-            obtain ⟨hj, rfl⟩ := List.getElem?_eq_some_iff.1 ha
-            obtain ⟨hj', rfl⟩ := List.getElem?_eq_some_iff.1 hh'
-            exact calls_of_properSub hj hj' hps
-          · simp at hps
+        simp only [callOkB, Bool.or_eq_true, List.contains_iff_mem] at hok
+        rcases hok with hd | hg
+        · have hm : q ∈ doneSigs sigs done := List.mem_filterMap.2 ⟨qi, hd, hq⟩
+          exact ⟨List.mem_append_right _ hm, .inl hm⟩
+        · split at hg
+          · rename_i jq hl
+            have hG : (q, sizeAt jq) ∈ grpG sigs grp :=
+              List.mem_filterMap.2 ⟨(qi, jq), lookup_mem hl, by simp [hq]⟩
+            refine ⟨List.mem_append_left _ (List.mem_map.2 ⟨_, hG, rfl⟩), ?_⟩
+            split at hg
+            · rename_i a hh ha hh'
+              obtain ⟨hj, rfl⟩ := List.getElem?_eq_some_iff.1 ha
+              obtain ⟨hj', rfl⟩ := List.getElem?_eq_some_iff.1 hh'
+              exact callsG_of_properSub hG hj hj' hg
+            · simp at hg
+          · simp at hg
       refine ⟨List.mem_of_getElem? hc, fun t ht => detB_sound (hdi t ht),
         fun v hv => detB_sound (hdv v hv), hil, binds_of_bindsAll hbi, wfcB_sound hwfc, ?_⟩
       exact {
@@ -497,14 +507,15 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {self j :
 
 /-! ## 述語 -/
 
-/-- 証明書の検査器が通せば、述語は証明である。前の述語は証明であると仮定する。 -/
+/-- 証明書の検査器が通せば、述語は群の中で `Covered` である。 -/
 theorem predB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program}
-    {sigs : List Sig} {self : Nat} {K : KParam} {pc : PredCert} {p : Sig}
-    (hp : sigs[self]? = some p) (h : predB env P sigs self K pc = true)
-    (hothers : ∀ q ∈ sigs.take self, Valid env P q) : Valid env P p := by
+    {sigs : List Sig} {done : List Nat} {grp : List (Nat × Nat)} {self : Nat} {K : KParam}
+    {pc : PredCert} {p : Sig}
+    (hp : sigs[self]? = some p) (h : predB env P sigs done grp self K pc = true) :
+    Covered env P (grpG sigs grp) (doneSigs sigs done) p (sizeAt pc.j) := by
   simp only [predB, hp, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨hV, himplV⟩, houtV⟩, hins⟩, hinb⟩, himplT⟩, hcases⟩, hcov⟩ := h
-  refine valid_of_cover hwf hwfk p (sigs.take self) hothers (sizeAt pc.j) (sizeAt_strip pc.j) pc.V
+  refine covered_of_cover hwf hwfk p (grpG sigs grp) (doneSigs sigs done) (sizeAt pc.j) pc.V
     (fun v hv => by simpa [nonOut] using hV v hv)
     (fun v hv => by simpa using himplV v hv)
     (fun a ha v hv => by
@@ -531,26 +542,62 @@ theorem predB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Prog
   rw [e]
   exact covB_sound hwfk _ _ _ _ hcov
 
-/-- プログラム全体: 環境の検査と、すべての述語の証明書が通れば、すべての述語は証明である。 -/
-theorem all_valid {env : Env} {P : Prolog.Program} {K : KParam} (certs : List PredCert)
-    (hwfB : wfB env = true)
-    (hall : ∀ i (hi : i < env.sigs.length), predB env P env.sigs i K (certs.getD i default) = true) :
-    ∀ p ∈ env.sigs, Valid env P p := by
+/-- 群を前から順に: 前の群の述語が証明なら、この群とその後の群の述語も証明である。 -/
+theorem go_valid {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} {K : KParam} :
+    ∀ (gs : List GroupCert) (done : List Nat),
+      (∀ i ∈ done, ∀ q, env.sigs[i]? = some q → Valid env P q) →
+      progB.go env P K done gs = true →
+      ∀ g ∈ gs, ∀ e ∈ g, ∀ q, env.sigs[e.1]? = some q → Valid env P q
+  | [], _, _, _ => by simp
+  | g :: rest, done, hdone, h => by
+    simp only [progB.go, Bool.and_eq_true, List.all_eq_true] at h
+    obtain ⟨hg, hrest⟩ := h
+    have hG : ∀ pm ∈ grpG env.sigs g.grp, Valid env P pm.1 := by
+      refine valid_of_group hwf _ (doneSigs env.sigs done) ?_ ?_ ?_
+      · intro q hq
+        obtain ⟨i, hi, hq⟩ := List.mem_filterMap.1 hq
+        exact hdone i hi q hq
+      · intro pm hpm
+        obtain ⟨e, _, he⟩ := List.mem_filterMap.1 hpm
+        cases hs : env.sigs[e.1]? with
+        | none => simp [hs] at he
+        | some q =>
+          simp only [hs, Option.map_some, Option.some.injEq] at he
+          subst he
+          exact sizeAt_strip e.2
+      · intro pm hpm
+        obtain ⟨e, he, hpe⟩ := List.mem_filterMap.1 hpm
+        obtain ⟨⟨i, pc⟩, hipc, rfl⟩ := List.mem_map.1 he
+        cases hs : env.sigs[i]? with
+        | none => simp [hs] at hpe
+        | some q =>
+          simp only [hs, Option.map_some, Option.some.injEq] at hpe
+          subst hpe
+          exact predB_sound hwf hwfk hs (hg _ hipc)
+    have hnew : ∀ e ∈ g, ∀ q, env.sigs[e.1]? = some q → Valid env P q := by
+      intro ⟨i, pc⟩ he q hq
+      refine hG (q, sizeAt pc.j) (List.mem_filterMap.2 ⟨(i, pc.j), List.mem_map.2 ⟨_, he, rfl⟩, ?_⟩)
+      simp [hq]
+    intro g' hg' e he q hq
+    rcases List.mem_cons.1 hg' with rfl | hg'
+    · exact hnew e he q hq
+    · refine go_valid hwf hwfk rest _ ?_ hrest g' hg' e he q hq
+      intro i hi q hq
+      rcases List.mem_append.1 hi with hi | hi
+      · exact hdone i hi q hq
+      · obtain ⟨e, he, rfl⟩ := List.mem_map.1 hi
+        exact hnew e he q hq
+
+/-- プログラム全体: 環境の検査と、群の列の証明書が通れば、すべての述語は証明である。 -/
+theorem all_valid {env : Env} {P : Prolog.Program} {K : KParam} (gs : List GroupCert)
+    (h : progB env P K gs = true) : ∀ p ∈ env.sigs, Valid env P p := by
+  simp only [progB, Bool.and_eq_true, List.all_eq_true, List.mem_range, List.any_eq_true,
+    beq_iff_eq] at h
+  obtain ⟨⟨hwfB, hgo⟩, hcover⟩ := h
   obtain ⟨hwf, hwfk⟩ := wfB_sound hwfB
-  have key : ∀ n, ∀ i (hi : i < env.sigs.length), i < n → Valid env P env.sigs[i] := by
-    intro n
-    induction n with
-    | zero => intro i _ h; omega
-    | succ n ih =>
-      intro i hi hlt
-      refine predB_sound hwf hwfk (List.getElem?_eq_getElem hi) (hall i hi) ?_
-      intro q hq
-      obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hq
-      simp only [List.length_take] at hk
-      simp only [List.getElem_take]
-      exact ih k (by omega) (by omega)
   intro p hp
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
-  exact key (i + 1) i hi (by omega)
+  obtain ⟨g, hg, e, he, rfl⟩ := hcover i hi
+  exact go_valid hwf hwfk gs [] (by simp) hgo g hg e he _ (List.getElem?_eq_getElem hi)
 
 end UDep.Sem

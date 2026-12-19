@@ -1,0 +1,39 @@
+-- 相互再帰: 呼び合う述語は 1 つの群にして、群の中で呼ぶ時に入力が小さくなることを調べる
+#use udep
+
+nat ::= zero | succ[nat]
+evenV ::= zero | succ[oddV]
+oddV ::= succ[evenV]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[zero]
+
+odd[N]
+---------------- evS
+even[succ[N]]
+
+even[N]
+---------------- odS
+odd[succ[N]]
+
+-- 偶数の値から判断 even を、奇数の値から判断 odd を、互いに呼んで導く
+evP :: N : evenV -> even[N]
+evP[zero, evZ]
+evP[succ[M], evS[D]] :- odP[M, D]
+
+odP :: N : oddV -> odd[N]
+odP[succ[M], odS[D]] :- evP[M, D]
+
+-- 判断から値へ（逆向き）。even の導出を分けて、odd の述語を呼ぶ
+evV :: even[N] -> evenV
+evV[evZ, zero]
+evV[evS[D], succ[V]] :- odV[D, V]
+
+odV :: odd[N] -> oddV
+odV[odS[D], succ[V]] :- evV[D, V]
+
+?- evP[succ[succ[succ[succ[zero]]]], D]
+?- evV[evS[odS[evZ]], V]

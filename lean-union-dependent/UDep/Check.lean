@@ -6,9 +6,10 @@ import UDep.Load
 述語 `p :: X : A -> Y : B` が証明になるのは、次の 3 つが成り立つとき。
 1. 型: どの節も、入力が型に合えば、出力が型に合う。検査しながら暗黙の引数を補い、実行する節を作る
 2. 網羅性: どんな入力にも、頭の合う節がある（`cover`）
-3. 停止性: 自分を呼ぶときは、ある入力の位置で、引数が頭の形の真部分項（`decreasing`）
+3. 停止性: 呼び合う述語の群（呼び出しのグラフの強連結成分）の中で呼ぶときは、述語ごとに決めた
+   入力の位置で、引数が頭の形の真部分項（`decreasingGroup`）
 
-述語が呼べるのは、自分と、前に型を書いた述語だけ（相互再帰はまだない）。
+述語は、型を書いたどの述語も呼べる（相互再帰）。
 -/
 namespace UDep
 open Mixfix (Ops)
@@ -56,7 +57,10 @@ def bindArg (a : Arg) (t : Term) : M Unit :=
 
 def showSig (ops : Ops) (s : Sig) : String :=
   let arg (a : Arg) := match a.binder with
-    | some b => s!"{s.names.getD b "?"} : {Prolog.show' ops a.ty s.names}"
+    | some b =>
+      -- 読み込みで振った名前（`_`）は書かない
+      if s.names.getD b "?" == "_" then Prolog.show' ops a.ty s.names
+      else s!"{s.names.getD b "?"} : {Prolog.show' ops a.ty s.names}"
     | none => Prolog.show' ops a.ty s.names
   let ins := ", ".intercalate (s.ins.map arg)
   if s.outs.isEmpty then ins else s!"{ins} -> {", ".intercalate (s.outs.map arg)}"
@@ -100,9 +104,6 @@ structure Elab where
 def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) (g : Term) :
     Except String (List (List Term × St) × List Nat) := do
   let some q := sigOf x.env g | throw s!"{x.label}: 型のない述語を呼んでいます: {x.show {} g}"
-  let qi := (x.env.sigs.findIdx? (·.name == q.name)).getD 0
-  if qi > x.self then
-    throw s!"{x.label}: 後で型を書いた述語 {q.name} は呼べません（相互再帰はまだありません）"
   let .node sp l args := g | throw s!"{x.label}: ゴールが述語ではありません"
   let ins := args.take q.ins.length
   let outs := args.drop q.ins.length
@@ -305,16 +306,59 @@ where
     | [] => false
     | c :: cs => c.same a || properSub a c || properSubList cs
 
-def decreasing (p : Sig) (cs : List PClause) : Option Nat :=
-  let calls := cs.flatMap fun c =>
-    let hs := match c.head with | .node _ _ as => as | _ => []
-    c.body.filterMap fun g => match g with
-      | .node _ (.sym n) as => if n == p.name && as.length == hs.length then some (hs, as) else none
-      | _ => none
-  (List.range p.ins.length).find? fun i =>
-    calls.all fun (hs, as) => match hs[i]?, as[i]? with
+/-- 述語の番号ごとの、呼ぶ述語の番号（節の本体から）。 -/
+def callGraph (env : Env) (cs : List PClause) : List (List Nat) :=
+  (List.range env.sigs.length).map fun i => match env.sigs[i]? with
+    | none => []
+    | some p =>
+      let mine := cs.filter fun c => match sigOf env c.head with
+        | some q => q.name == p.name
+        | none => false
+      mine.flatMap fun c => c.body.filterMap fun g => match sigOf env g with
+        | some q => env.sigs.findIdx? (·.name == q.name)
+        | none => none
+
+/-- 呼び合う述語の群（強連結成分）。呼ばれる側の群が先に来る順に並べる。 -/
+def sccs (g : List (List Nat)) : List (List Nat) := Id.run do
+  let n := g.length
+  -- 到達できる述語（推移閉包）
+  let mut reach : Array (List Nat) := (g.map (·.eraseDups)).toArray
+  for _ in List.range n do
+    reach := reach.map fun r => (r ++ r.flatMap fun k => reach.getD k []).eraseDups
+  let comp (i : Nat) := (List.range n).filter fun k => k == i || ((reach.getD i []).contains k && (reach.getD k []).contains i)
+  let mut done : List Nat := []
+  let mut out : List (List Nat) := []
+  for _ in List.range n do
+    for i in List.range n do
+      if !done.contains i then
+        let c := comp i
+        -- 群の外で呼ぶ述語が、すべて済んでいる
+        if c.all fun k => (g.getD k []).all fun m => c.contains m || done.contains m then
+          out := out ++ [c]
+          done := done ++ c
+  return out
+
+/-- 群の述語ごとに入力の位置を選び、群の中の呼び出しで、引数が頭の真部分項になるようにする。 -/
+def decreasingGroup (env : Env) (grp : List Nat) (cs : List PClause) : Option (List (Nat × Nat)) :=
+  let calls := grp.flatMap fun i => match env.sigs[i]? with
+    | none => []
+    | some p => (cs.filter fun c => symName c.head == some p.name).flatMap fun c =>
+      let hs := match c.head with | .node _ _ as => as | _ => []
+      c.body.filterMap fun g => match sigOf env g with
+        | some q => match env.sigs.findIdx? (·.name == q.name) with
+          | some qi => if grp.contains qi then
+              some (i, qi, hs, match g with | .node _ _ as => as | _ => []) else none
+          | none => none
+        | none => none
+  let choices := grp.foldr (fun i acc => match env.sigs[i]? with
+    | some p => (List.range p.ins.length).flatMap fun j => acc.map ((i, j) :: ·)
+    | none => []) [[]]
+  choices.find? fun js => calls.all fun (i, qi, hs, as) =>
+    match js.lookup i, js.lookup qi with
+    | some j, some jq => match hs[j]?, as[jq]? with
       | some h, some a => properSub a h
       | _, _ => false
+    | _, _ => false
 
 /-! ## 全体 -/
 
@@ -332,6 +376,8 @@ def checkAll (src : Source) : Report := Id.run do
       errs := errs ++ [s!"{c.line} 行の節: 型のない述語の節です: {Prolog.show' src.ops c.head c.names}"]
   let mut proved := []
   let mut program := []
+  let graph := callGraph env src.clauses
+  let groups := sccs graph
   for (p, i) in env.sigs.zipIdx do
     let cs := src.clauses.filter fun c => match sigOf env c.head with
       | some q => q.name == p.name
@@ -347,9 +393,14 @@ def checkAll (src : Source) : Report := Id.run do
         | .node _ _ as => (as.drop p.impl.length).take p.ins.length
         | _ => []
       if let .error e := cover env src.ops p pats then es := es ++ [s!"{p.name}: {e}"]
-    let recursive := cs.any fun c => c.body.any fun g => symName g == some p.name
-    if recursive && (decreasing p cs).isNone then
-      es := es ++ [s!"{p.name}: 自分を呼ぶ所で、小さくなる入力が見つかりません"]
+    let some grp := groups.find? (·.contains i) | continue
+    let recursive := grp.any fun k => (graph.getD k []).any grp.contains
+    if recursive && (decreasingGroup env grp src.clauses).isNone then
+      if grp.length == 1 then
+        es := es ++ [s!"{p.name}: 自分を呼ぶ所で、小さくなる入力が見つかりません"]
+      else
+        let names := grp.filterMap fun k => env.sigs[k]?.map (·.name)
+        es := es ++ [s!"{p.name}: 呼び合う述語 {names} で、小さくなる入力が見つかりません"]
     if es.isEmpty then proved := proved ++ [s!"{p.name} :: {showSig src.ops p}"]
     errs := errs ++ es
     program := program ++ elabs

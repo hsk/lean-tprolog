@@ -86,10 +86,18 @@ p[L, L]"),
   ("細分から判断", "p :: N : evenV -> ev[N]
 p[zero, evZ]
 p[succ[succ[N]], evS[odS[D]]] :- p[N, D]"),
+  ("後で型を書いた述語を呼ぶ", "p :: N : nat -> nat
+p[N, M] :- r[N, M]
+r :: N : nat -> nat
+r[N, N]"),
   ("前の定理を使う", "p :: N : nat -> plus[succ[N], zero, succ[N]]
 p[N, plusS[D]] :- q[N, D]")]
 
 def bad : List (String × String × String) := [
+  ("相互再帰で小さくならない", "p :: N : nat -> plus[N, zero, N]
+p[N, D] :- r[N, D]
+r :: N : nat -> plus[N, zero, N]
+r[N, D] :- p[N, D]", "呼び合う述語"),
   ("偽の結論", "p :: N : nat -> plus[N, zero, succ[N]]
 p[zero, plusZ]
 p[succ[M], plusS[D]] :- p[M, D]", "型に合いません"),
@@ -121,10 +129,6 @@ p[cons[zero, L], zero]
 p[nil, zero]", "型に合いません"),
   ("出力に形", "p :: N : nat -> plus[N, zero, N]
 p[N, plusS[D]] :- q[N, plusS[D]]", "変数にします"),
-  ("後の述語", "p :: N : nat -> nat
-p[N, M] :- r[N, M]
-r :: N : nat -> nat
-r[N, N]", "後で型を書いた"),
   ("型のない述語", "p :: N : nat -> nat
 p[N, M] :- s[N, M]", "型のない述語"),
   ("union の片方を忘れる", "p :: D : ev[N] | od[N] -> nat
@@ -158,11 +162,9 @@ def main : IO UInt32 := do
         fails := fails + 1; IO.println s!"✗ {name}: 通るはずが {r.errors}"
       if let .ok src := UDep.parseSource (header ++ body) files then
         let P := src.rules ++ r.program
-        for i in List.range src.env.sigs.length do
-          let some p := src.env.sigs[i]? | continue
-          match (Sem.genPred src.env P i).1 with
-          | some _ => certOk := certOk + 1
-          | none => certNg := certNg ++ [s!"{name} {p.name}"]
+        let (gs, ng) := Sem.genProg src.env P
+        if ng.isEmpty && Sem.progB src.env P {} gs then certOk := certOk + src.env.sigs.length
+        else certNg := certNg ++ [s!"{name} {ng}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   for (name, body, word) in bad do
     match run files body with
@@ -171,7 +173,7 @@ def main : IO UInt32 := do
         fails := fails + 1; IO.println s!"✗ {name}: 「{word}」のエラーが出ない {r.errors}"
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>
@@ -185,11 +187,9 @@ def main : IO UInt32 := do
         for b in bad do fails := fails + 1; IO.println s!"✗ 物差し {path}: {b}"
       -- 証明書: 作って核で確かめる
       let P := src.rules ++ r.program
-      for i in List.range src.env.sigs.length do
-        let some p := src.env.sigs[i]? | continue
-        match (Sem.genPred src.env P i).1 with
-        | some _ => certOk := certOk + 1
-        | none => certNg := certNg ++ [s!"{path} {p.name}"]
+      let (gs, ng) := Sem.genProg src.env P
+      if ng.isEmpty && Sem.progB src.env P {} gs then certOk := certOk + src.env.sigs.length
+      else certNg := certNg ++ [s!"{path} {ng}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {path}: {e}"
   -- 物差しが反例を見つけること（検査器を通さずに、偽の述語を調べる）
   let wrong := "p :: N : nat -> ev[N]
