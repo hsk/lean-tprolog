@@ -28,8 +28,8 @@ theorem Mem.inter_inv {env : Env} {t T A B : Term} (hs : shape env T = .inter A 
 theorem Mem.bot_inv {env : Env} {t T : Term} (hs : shape env T = .bot) (h : Mem env t T) : False := by
   cases h <;> simp_all
 
-theorem memF_iff {env : Env} {σ : Nat → Term} (hσ : ∀ v, closed (σ v)) :
-    ∀ n t T, Holds env (memF n t T) σ ↔ Mem env (t.sub σ) (T.sub σ)
+theorem memF_iff {env : Env} {P : Prolog.Program} {σ : Nat → Term} (hσ : ∀ v, closed (σ v)) :
+    ∀ n t T, Holds env P (memF n t T) σ ↔ Mem env (t.sub σ) (T.sub σ)
   | 0, t, T => by simp [memF, Holds]
   | n + 1, t, T => by
     unfold memF
@@ -54,8 +54,8 @@ theorem memF_iff {env : Env} {σ : Nat → Term} (hσ : ∀ v, closed (σ v)) :
       exact Mem.bot_inv hs
     · simp [Holds]
 
-theorem inhF_iff {env : Env} {σ : Nat → Term} :
-    ∀ n T, Holds env (inhF n T) σ ↔ ∃ d, Mem env d (T.sub σ)
+theorem inhF_iff {env : Env} {P : Prolog.Program} {σ : Nat → Term} :
+    ∀ n T, Holds env P (inhF n T) σ ↔ ∃ d, Mem env d (T.sub σ)
   | 0, T => by simp [inhF, Holds]
   | n + 1, T => by
     unfold inhF
@@ -80,8 +80,8 @@ theorem inhF_iff {env : Env} {σ : Nat → Term} :
 
 /-! ## 量化子と `conj` -/
 
-theorem allN_of {env : Env} {F : Form} (h : ∀ σ : Nat → Term, (∀ v, closed (σ v)) → Holds env F σ) :
-    ∀ (vs : List Nat) (σ : Nat → Term), (∀ v, closed (σ v)) → Holds env (allN vs F) σ
+theorem allN_of {env : Env} {P : Prolog.Program} {F : Form} (h : ∀ σ : Nat → Term, (∀ v, closed (σ v)) → Holds env P F σ) :
+    ∀ (vs : List Nat) (σ : Nat → Term), (∀ v, closed (σ v)) → Holds env P (allN vs F) σ
   | [], σ, hσ => h σ hσ
   | v :: vs, σ, hσ => by
     intro x hx
@@ -90,9 +90,9 @@ theorem allN_of {env : Env} {F : Form} (h : ∀ σ : Nat → Term, (∀ v, close
     · exact hx
     · exact hσ u
 
-theorem exN_of {env : Env} {F : Form} {τ : Nat → Term} :
+theorem exN_of {env : Env} {P : Prolog.Program} {F : Form} {τ : Nat → Term} :
     ∀ (vs : List Nat) (σ : Nat → Term), (∀ v ∈ vs, closed (τ v)) →
-      Holds env F (fun v => if v ∈ vs then τ v else σ v) → Holds env (exN vs F) σ
+      Holds env P F (fun v => if v ∈ vs then τ v else σ v) → Holds env P (exN vs F) σ
   | [], σ, _, h => by simpa [exN] using h
   | v :: vs, σ, hτ, h => by
     refine ⟨τ v, hτ v (List.mem_cons_self ..), ?_⟩
@@ -107,7 +107,7 @@ theorem exN_of {env : Env} {F : Form} {τ : Nat → Term} :
         · simp [h1, h2, update]
     rw [e]; exact h
 
-theorem conj_iff {env : Env} {σ : Nat → Term} : ∀ fs : List Form, Holds env (conj fs) σ ↔ ∀ f ∈ fs, Holds env f σ
+theorem conj_iff {env : Env} {P : Prolog.Program} {σ : Nat → Term} : ∀ fs : List Form, Holds env P (conj fs) σ ↔ ∀ f ∈ fs, Holds env P f σ
   | [] => by simp [conj, Holds]
   | [a] => by simp [conj]
   | a :: b :: fs => by
@@ -128,50 +128,88 @@ theorem choose_list {α β : Type} {Q : α → β → Prop} :
     | zero => exact hx
     | succ k => exact hq k (by simpa using hi) (by simpa using hi')
 
-theorem mem_sigTyVars_in {p : Sig} {i : Nat} (hi : i < p.ins.length) {v : Nat} (hv : v ∈ p.ins[i].ty.vars) :
-    v ∈ sigTyVars p :=
+theorem mem_sigTyVars_in {p : Sig} {i : Nat} (hi : i < p.ins.length) {v : Nat}
+    (hv : v ∈ sigTyVars.argVars p.ins[i]) : v ∈ sigTyVars p :=
   List.mem_append_right _ (List.mem_flatMap.2 ⟨_, List.mem_append_left _ (List.getElem_mem hi), hv⟩)
 
-theorem mem_sigTyVars_out {p : Sig} {i : Nat} (hi : i < p.outs.length) {v : Nat} (hv : v ∈ p.outs[i].ty.vars) :
-    v ∈ sigTyVars p :=
+theorem mem_sigTyVars_out {p : Sig} {i : Nat} (hi : i < p.outs.length) {v : Nat}
+    (hv : v ∈ sigTyVars.argVars p.outs[i]) : v ∈ sigTyVars p :=
   List.mem_append_right _ (List.mem_flatMap.2 ⟨_, List.mem_append_right _ (List.getElem_mem hi), hv⟩)
 
 theorem mem_sigTyVars_impl {p : Sig} {i : Nat} (hi : i < p.implTypes.length) {v : Nat}
     (hv : v ∈ p.implTypes[i].vars) : v ∈ sigTyVars p :=
   List.mem_append_left _ (List.mem_flatMap.2 ⟨_, List.getElem_mem hi, hv⟩)
 
+theorem argVars_of_none {a : Arg} (h : predTy? a.ty = none) : sigTyVars.argVars a = a.ty.vars := by
+  simp [sigTyVars.argVars, h]
+
+theorem argVars_of_some {a : Arg} {pt : PredTy} (h : predTy? a.ty = some pt) :
+    sigTyVars.argVars a = predOuter pt := by
+  simp [sigTyVars.argVars, h]
+
+/-- 意味で使う入力の型の変数は、論理式で数える変数。 -/
+theorem semTy_argVars (a : Arg) : ∀ v ∈ (semTy a).vars, v ∈ sigTyVars.argVars a := by
+  intro v hv
+  cases h : predTy? a.ty with
+  | none => rw [argVars_of_none h]; rw [semTy_eq h] at hv; exact hv
+  | some pt => simp [semTy, h, top, Term.vars] at hv
+
 theorem used_of_mem {p : Sig} {v : Nat} (h : v ∈ sigTyVars p ∨ v ∈ p.impl) : unusedB p v = false := by
   simp only [unusedB, Bool.and_eq_false_iff, Bool.not_eq_false', List.contains_iff_mem]
   exact h
 
-/-- 述語が証明なら、その型を写した論理式は真。 -/
+theorem mem_top_sub {env : Env} {x : Term} {σ : Nat → Term} (h : closed x) : Mem env x (top.sub σ) :=
+  .top (by simp [top, Term.sub, shape]) h
+
+/-- 述語が証明なら、その型を写した論理式は真。述語の型の入力 `F : (A -> B)` は、仮定 `F ⊩ (A → B)`
+（`F` は `P` の中で `A -> B` の証明）として読む。 -/
 theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid env P p)
-    (hfo : foSigB p = true) (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) : Holds env (formOf p) σ0 := by
-  simp only [foSigB, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none, decide_eq_true_eq] at hfo
-  obtain ⟨hfo, hnd⟩ := hfo
+    (hlog : logSigB p = true) (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) :
+    Holds env P (formOf p) σ0 := by
+  simp only [logSigB, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none,
+    decide_eq_true_eq] at hlog
+  obtain ⟨hpo, hnd⟩ := hlog
   refine allN_of (fun σ hσ => ?_) _ σ0 hσ0
   intro hH
   rw [conj_iff] at hH
-  -- 入力の値を選ぶ（名前が型に出てくる入力は σ の値、出てこない入力は仮定から）
-  let Q : Arg → Term → Prop := fun a x => closed x ∧ Mem env x (a.ty.sub σ) ∧
-    ∀ b, a.binder = some b → unusedB p b = false → x = σ b
+  have hIn : ∀ i (hi : i < p.ins.length), Holds env P (inHyp p p.ins[i]) σ := fun i hi =>
+    hH _ (List.mem_append_right _ (List.mem_map_of_mem (List.getElem_mem hi)))
+  -- 入力の値を選ぶ（「どの」で束縛した名前は σ の値、ほかは仮定から）
+  let Q : Arg → Term → Prop := fun a x => closed x ∧ Mem env x ((semTy a).sub σ) ∧
+    ∀ b, a.binder = some b → boundB p a b = true → x = σ b
   obtain ⟨xs, hxl, hq⟩ := choose_list (Q := Q) p.ins fun a ha => by
-    have h := hH (inHyp p a) (List.mem_append_right _ (List.mem_map_of_mem ha))
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+    have h := hIn i hi
     unfold inHyp at h
     split at h
-    · rename_i b hb
+    · rename_i pt hpt
+      have hs : semTy p.ins[i] = top := by simp [semTy, hpt]
+      simp only [Q]
       split at h
-      · rename_i hu
+      · rename_i b hb
+        exact ⟨σ b, hσ b, by rw [hs]; exact mem_top_sub (hσ b),
+          fun b' hb' _ => by rw [hb] at hb'; cases hb'; rfl⟩
+      · rename_i hb
+        exact ⟨top, top_closed, by rw [hs]; exact mem_top_sub top_closed,
+          fun b' hb' => by rw [hb] at hb'; cases hb'⟩
+    · rename_i hpt
+      simp only [Q]
+      rw [semTy_eq hpt]
+      have hbd : ∀ b, boundB p p.ins[i] b = !unusedB p b := fun b => by simp [boundB, hpt]
+      split at h
+      · rename_i b hb
+        split at h
+        · rename_i hu
+          obtain ⟨d, hd⟩ := (inhF_iff _ _).1 h
+          exact ⟨d, hd.closed, hd, fun b' hb' hu' => by
+            rw [hb] at hb'; cases hb'; rw [hbd, hu] at hu'; cases hu'⟩
+        · rename_i hu
+          have hd := (memF_iff hσ _ _ _).1 h
+          simp only [Term.sub] at hd
+          exact ⟨σ b, hd.closed, hd, fun b' hb' _ => by rw [hb] at hb'; cases hb'; rfl⟩
+      · rename_i hb
         obtain ⟨d, hd⟩ := (inhF_iff _ _).1 h
-        exact ⟨d, hd.closed, hd, fun b' hb' hu' => by
-          rw [hb] at hb'; cases hb'; rw [hu] at hu'; cases hu'⟩
-      · rename_i hu
-        have hd := (memF_iff hσ _ _ _).1 h
-        simp only [Term.sub] at hd
-        exact ⟨σ b, hd.closed, hd, fun b' hb' _ => by rw [hb] at hb'; cases hb'; rfl⟩
-    · rename_i hb
-      obtain ⟨d, hd⟩ := (inhF_iff _ _).1 h
-      exact ⟨d, hd.closed, hd, fun b' hb' => by rw [hb] at hb'; cases hb'⟩
+        exact ⟨d, hd.closed, hd, fun b' hb' => by rw [hb] at hb'; cases hb'⟩
   let bl := p.ins.map (·.binder)
   let σ' := updB σ bl xs
   have hat : ∀ i (hi : i < p.ins.length) b, p.ins[i].binder = some b → σ' b = xs[i]'(by omega) := by
@@ -184,7 +222,7 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
     · obtain ⟨i, hi, he⟩ := List.getElem_of_mem hm
       simp only [bl, List.length_map, List.getElem_map] at hi he
       rw [hat i hi v he]
-      exact (hq i hi (by omega)).2.2 v he (used_of_mem hv)
+      exact (hq i hi (by omega)).2.2 v he (by simp [boundB, used_of_mem hv])
     · simp [σ', updB, hm]
   have hcl' : ∀ v, closed (σ' v) := updB_closed hσ fun x hx => by
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
@@ -196,8 +234,7 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
     hxl
     (fun i hi hi' b hb => by rw [hat i hi b hb])
     (fun i hi hi' => by
-      rw [semTy_eq (hfo _ (List.getElem_mem hi)),
-        sub_congr _ fun v hv => hagree v (.inl (mem_sigTyVars_in hi hv))]
+      rw [sub_congr _ fun v hv => hagree v (.inl (mem_sigTyVars_in hi (semTy_argVars _ v hv)))]
       exact (hq i hi hi').2.1)
     (fun i hi hi' => by
       have hz : (p.impl[i], p.implTypes[i]) ∈ p.impl.zip p.implTypes := by
@@ -210,7 +247,14 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
       rw [hagree _ (.inr (List.getElem_mem hi)),
         sub_congr _ fun v hv => hagree v (.inl (mem_sigTyVars_impl hi' hv))]
       exact hd)
-    (fun i hi _ pt b hpt => by rw [hfo _ (List.getElem_mem hi)] at hpt; cases hpt)
+    -- 述語の型の入力: 仮定 `F ⊩ φ` が、そのまま渡された述語が証明であること
+    (fun i hi hi' pt b hpt hb => by
+      have h := hIn i hi
+      simp only [inHyp, hpt, hb, Holds, Term.sub] at h
+      have hx : xs[i] = σ b := (hq i hi hi').2.2 b hb (by simp [boundB, hpt])
+      rw [hx]
+      refine h.congr fun v hv => ?_
+      rw [hagree v (.inl (mem_sigTyVars_in hi (by rw [argVars_of_some hpt]; exact hv)))])
   -- 出力: 型に出てくる名前は σ'' の値で「ある」を満たす
   let σf : Nat → Term := fun v => if v ∈ outEx p then σ'' v else σ v
   have hf : ∀ v ∈ sigTyVars p, σf v = σ'' v := by
@@ -236,9 +280,11 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hfm
   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem ha
   have hj' : j < ys.length := by omega
+  have hvo : ∀ v ∈ p.outs[j].ty.vars, v ∈ sigTyVars p := fun v hv =>
+    mem_sigTyVars_out hj (by rw [argVars_of_none (hpo _ (List.getElem_mem hj))]; exact hv)
   have hB : p.outs[j].ty.sub σf = p.outs[j].ty.sub σ'' :=
-    sub_congr _ fun v hv => hf v (mem_sigTyVars_out hj hv)
-  have hinh : Holds env (inhF formFuel p.outs[j].ty) σf := by
+    sub_congr _ fun v hv => hf v (hvo v hv)
+  have hinh : Holds env P (inhF formFuel p.outs[j].ty) σf := by
     rw [inhF_iff, hB]
     exact ⟨_, hmo j hj hj'⟩
   unfold outConc
@@ -259,10 +305,10 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
       exact (hmo j hj hj').of_strip (hbo j hj hj' y hy).symm
   · exact hinh
 
-/-- 核が通したプログラムの、一階の述語の型は、論理式として真。 -/
+/-- 核が通したプログラムの述語の型は、論理式として真（述語の型の入力は `F ⊩ φ` と読む）。 -/
 theorem holds_of_progB {env : Env} {P : Prolog.Program} {K : KParam} {gs : List GroupCert}
-    (h : progB env P K gs = true) {p : Sig} (hp : p ∈ env.sigs) (hfo : foSigB p = true)
-    (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) : Holds env (formOf p) σ0 :=
-  holds_of_valid (all_valid gs h p hp) hfo σ0 hσ0
+    (h : progB env P K gs = true) {p : Sig} (hp : p ∈ env.sigs) (hlog : logSigB p = true)
+    (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) : Holds env P (formOf p) σ0 :=
+  holds_of_valid (all_valid gs h p hp) hlog σ0 hσ0
 
 end UDep.Sem

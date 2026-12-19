@@ -292,17 +292,20 @@ def main : IO UInt32 := do
       else certNg := certNg ++ [s!"{path} {ng}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {path}: {e}"
   -- 述語の型を論理式として読む（Curry–Howard。`holds_of_progB` で真と示した）
-  let formulas := [("leTotal", "∀ M N. (M ∈ nat ∧ N ∈ nat) → le[M, N] ∨ le[N, M]"),
-    ("doubleEven", "nat → ∃ M. M ∈ nat ∧ even[M]")]
-  match UDep.parseSource (← IO.FS.readFile "examples/union.mf") files with
-  | .ok src =>
-    for (n, want) in formulas do
+  let formulas := [("union.mf", "leTotal", "∀ M N. (M ∈ nat ∧ N ∈ nat) → le[M, N] ∨ le[N, M]"),
+    ("union.mf", "doubleEven", "nat → ∃ M. M ∈ nat ∧ even[M]"),
+    ("forall.mf", "allParity",
+      "∀ F L. (F ⊩ (∀ N. N ∈ nat → parity[N]) ∧ L ∈ list[nat]) → allP[L]"),
+    ("maplist.mf", "mapTwice", "∀ F A. (F ⊩ (A → A) ∧ list[A]) → list[A]")]
+  for (file, n, want) in formulas do
+    match UDep.parseSource (← IO.FS.readFile s!"examples/{file}") files with
+    | .ok src =>
       match src.env.sigs.find? (·.name == n) with
       | some q =>
         let got := (Sem.formOf q).show src.ops q.names (showTy src.ops q.names)
-        unless Sem.foSigB q && got == want do fails := fails + 1; IO.println s!"✗ 論理式 {n}: {got}"
+        unless Sem.logSigB q && got == want do fails := fails + 1; IO.println s!"✗ 論理式 {n}: {got}"
       | none => fails := fails + 1; IO.println s!"✗ 論理式 {n} がない"
-  | .error e => fails := fails + 1; IO.println s!"✗ {e}"
+    | .error e => fails := fails + 1; IO.println s!"✗ {e}"
   -- 物差しが反例を見つけること（検査器を通さずに、偽の述語を調べる）
   let wrong := "p :: N : nat -> ev[N]
 p[N, evZ]"
@@ -320,5 +323,5 @@ p[N, evZ]"
   IO.println s!"核が確かめた述語: {certOk} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
-  IO.println s!"{good.length + bad.length + 5} 件中 {fails} 件失敗"
+  IO.println s!"{good.length + bad.length + 7} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

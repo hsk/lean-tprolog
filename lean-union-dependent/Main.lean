@@ -32,7 +32,7 @@ def main (args : List String) : IO UInt32 := do
     for (p, q) in r.proved.zip r.provedSigs do
       IO.println s!"証明できた（核が確かめた）: {p}"
       -- 述語の型を論理式として読んだもの（`UDep/Logic.lean` の `formOf`。核が通せば真: `holds_of_progB`）
-      if Sem.foSigB q then
+      if Sem.logSigB q then
         IO.println s!"  論理式: {(Sem.formOf q).show src.ops q.names (showTy src.ops q.names)}"
     for q in src.queries do
       if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"

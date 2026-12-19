@@ -26,22 +26,27 @@ inductive Form where
   | imp (a b : Form)
   | all (v : Nat) (a : Form)
   | ex (v : Nat) (a : Form)
+  /-- 値 `t` は述語の型 `pt` の証明である（`t ⊩ φ`。`φ` は `pt` を写した論理式）。`b` は `pt` の中で
+  `t` を指す名前。述語の型の入力の仮定に使う（実現可能性の読み）。 -/
+  | real (t : Term) (b : Nat) (pt : PredTy)
   deriving Inhabited
 
 /-- 変数 `v` の値を `x` にした写し。 -/
 def update (σ : Nat → Term) (v : Nat) (x : Term) : Nat → Term := fun u => if u = v then x else σ u
 
-/-- 論理式の真偽。量化子は閉じた項の上を動く。 -/
-def Holds (env : Env) : Form → (Nat → Term) → Prop
+/-- 論理式の真偽。量化子は閉じた項の上を動く。`t ⊩ φ` だけがプログラム `P` を見る
+（`t` は `P` の中で証明になっている述語）。 -/
+def Holds (env : Env) (P : Prolog.Program) : Form → (Nat → Term) → Prop
   | .tt, _ => True
   | .ff, _ => False
   | .mem t T, σ => Mem env (t.sub σ) (T.sub σ)
   | .inh T, σ => ∃ d, Mem env d (T.sub σ)
-  | .and a b, σ => Holds env a σ ∧ Holds env b σ
-  | .or a b, σ => Holds env a σ ∨ Holds env b σ
-  | .imp a b, σ => Holds env a σ → Holds env b σ
-  | .all v a, σ => ∀ x, closed x → Holds env a (update σ v x)
-  | .ex v a, σ => ∃ x, closed x ∧ Holds env a (update σ v x)
+  | .and a b, σ => Holds env P a σ ∧ Holds env P b σ
+  | .or a b, σ => Holds env P a σ ∨ Holds env P b σ
+  | .imp a b, σ => Holds env P a σ → Holds env P b σ
+  | .all v a, σ => ∀ x, closed x → Holds env P a (update σ v x)
+  | .ex v a, σ => ∃ x, closed x ∧ Holds env P a (update σ v x)
+  | .real t b pt, σ => PredOK env P (t.sub σ) b pt σ
 
 /-- `t ∈ T` を、型の `|`、`&`、`top`、`bot` について論理の結合子に開く。 -/
 def memF : Nat → Term → Term → Form
@@ -72,7 +77,12 @@ def conj : List Form → Form
 
 /-- 述語の型に出てくる変数（名前、暗黙の引数、型の中の変数）。 -/
 def sigTyVars (p : Sig) : List Nat :=
-  p.implTypes.flatMap Term.vars ++ (p.ins ++ p.outs).flatMap (fun a => a.ty.vars)
+  p.implTypes.flatMap Term.vars ++ (p.ins ++ p.outs).flatMap argVars
+where
+  /-- 引数の型の変数。述語の型なら、外の変数だけ（局所の変数と中の名前は `⊩` の中で束縛する）。 -/
+  argVars (a : Arg) : List Nat := match predTy? a.ty with
+    | some pt => predOuter pt
+    | none => a.ty.vars
 
 /-- 名前 `b` は、ほかのどこにも出てこない（`∀ b. b ∈ A → ..` を `A → ..` と読める）。 -/
 def unusedB (p : Sig) (b : Nat) : Bool := !(sigTyVars p).contains b && !p.impl.contains b
@@ -80,11 +90,19 @@ def unusedB (p : Sig) (b : Nat) : Bool := !(sigTyVars p).contains b && !p.impl.c
 /-- 開く深さ。 -/
 def formFuel : Nat := 64
 
-/-- 入力の仮定: 名前が型に出てくれば `b ∈ A`、出てこなければ `A`（`A` に入る値がある）。 -/
+/-- 入力の名前 `b` を「どの」で束縛する: 型に出てくるか、述語の型の入力の名前。 -/
+def boundB (p : Sig) (a : Arg) (b : Nat) : Bool := !unusedB p b || (predTy? a.ty).isSome
+
+/-- 入力の仮定: 名前が型に出てくれば `b ∈ A`、出てこなければ `A`（`A` に入る値がある）。
+述語の型の入力 `F : (A -> B)` は `F ⊩ (A → B)`（`F` は `A → B` の証明）。 -/
 def inHyp (p : Sig) (a : Arg) : Form :=
-  match a.binder with
-  | some b => if unusedB p b then inhF formFuel a.ty else memF formFuel (.var b) a.ty
-  | none => inhF formFuel a.ty
+  match predTy? a.ty with
+  | some pt => match a.binder with
+    | some b => .real (.var b) b pt
+    | none => .tt
+  | none => match a.binder with
+    | some b => if unusedB p b then inhF formFuel a.ty else memF formFuel (.var b) a.ty
+    | none => inhF formFuel a.ty
 
 /-- 出力の結論: 名前が型に出てくれば `y ∈ B`（`y` は「ある」で束縛する）、出てこなければ `B`。 -/
 def outConc (p : Sig) (a : Arg) : Form :=
@@ -99,18 +117,25 @@ def outEx (p : Sig) : List Nat :=
 /-- 「どの」で束縛する変数: 型の中の変数と、暗黙の引数と、型に出てくる入力の名前（出力の名前を除く）。 -/
 def allVars (p : Sig) : List Nat :=
   let outB := p.outs.filterMap (·.binder)
-  let inB := p.ins.filterMap fun a => a.binder.bind fun b => if unusedB p b then none else some b
+  let inB := p.ins.filterMap fun a => a.binder.bind fun b => if boundB p a b then some b else none
   (p.impl ++ inB ++ sigTyVars p).eraseDups.filter (!outB.contains ·)
 
-/-- 述語の型を論理式に写す: `∀ 変数. 暗黙の引数と入力の仮定 → ∃ 出力の名前. 出力の結論`。 -/
-def formOf (p : Sig) : Form :=
-  allN (allVars p)
+/-- 述語の型を論理式に写す: `∀ 変数. 暗黙の引数と入力の仮定 → ∃ 出力の名前. 出力の結論`。
+`ex` の変数は外で束縛されているので、「どの」で束縛しない。 -/
+def formOfEx (ex : List Nat) (p : Sig) : Form :=
+  allN ((allVars p).filter (!ex.contains ·))
     (.imp (conj ((p.impl.zip p.implTypes).map (fun (v, A) => memF formFuel (.var v) A) ++ p.ins.map (inHyp p)))
       (exN (outEx p) (conj (p.outs.map (outConc p)))))
 
-/-- 一階の述語（述語の型の入力がない）で、入力の名前が重ならない。論理式として読める述語。 -/
-def foSigB (p : Sig) : Bool :=
-  p.ins.all (fun a => (predTy? a.ty).isNone) &&
+def formOf (p : Sig) : Form := formOfEx [] p
+
+/-- 述語の型 `pt`（`F ⊩ φ` の `φ`）を、述語の型として読む。外の変数は束縛しない。 -/
+def ptForm (pt : PredTy) : Form :=
+  formOfEx (predOuter pt) { predSig 0 pt with impl := [], implTypes := [] }
+
+/-- 入力の名前が重ならず、出力に述語の型がない。論理式として読める述語。 -/
+def logSigB (p : Sig) : Bool :=
+  p.outs.all (fun a => (predTy? a.ty).isNone) &&
     decide ((p.ins.map (·.binder)).filterMap id).Nodup
 
 /-! ## 表示 -/
@@ -126,10 +151,13 @@ partial def Form.show (ops : Ops) (names : List String) (showT : Term → String
   | .imp a b => s!"{paren a} → {Form.show ops names showT b}"
   | .all v a => quant "∀" [v] a
   | .ex v a => quant "∃" [v] a
+  | .real t _ pt => s!"{match t with | .var v => nm v | _ => showT t} ⊩ ({Form.show ops names showT (ptForm pt)})"
 where
-  nm (v : Nat) : String := names.getD v s!"_{v}"
+  nm (v : Nat) : String := match names[v]? with
+    | some n => if n == "" || n == "_" then s!"_{v}" else n
+    | none => s!"_{v}"
   paren (f : Form) : String := match f with
-    | .mem .. | .inh _ | .tt | .ff => Form.show ops names showT f
+    | .mem .. | .inh _ | .tt | .ff | .real .. => Form.show ops names showT f
     | _ => s!"({Form.show ops names showT f})"
   quant (q : String) (vs : List Nat) : Form → String
     | .all v a => if q == "∀" then quant q (vs ++ [v]) a else s!"{q} {" ".intercalate (vs.map nm)}. {Form.show ops names showT (.all v a)}"

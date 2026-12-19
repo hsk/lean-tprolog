@@ -115,14 +115,16 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 
 ### 述語の型を論理式として読む（[UDep/Logic.lean](UDep/Logic.lean)、[UDepProofs/Logic.lean](UDepProofs/Logic.lean)）
 
-Curry–Howard の対応を定理にした。述語の型を論理式に写し（`formOf`。`|` は `∨`、`bot` は `⊥`、入力は `∀`、出力は `∃`）、論理式の真偽 `Holds` を Lean の普通の論理で定義した。核が通したプログラムの、一階の述語の型は、論理式として真（`holds_of_progB`）。`ludep` は証明できた述語ごとに論理式を表示する。
+Curry–Howard の対応を定理にした。述語の型を論理式に写し（`formOf`。`|` は `∨`、`bot` は `⊥`、入力は `∀`、出力は `∃`）、論理式の真偽 `Holds` を Lean の普通の論理で定義した。核が通したプログラムの述語の型は、論理式として真（`holds_of_progB`）。述語の型の入力 `F : (A -> B)` は、仮定 `F ⊩ (A → B)`（`F` はプログラムの中で `A -> B` の証明。実現可能性の読み）と読む。`ludep` は証明できた述語ごとに論理式を表示する。
 
 ```
 証明できた（核が確かめた）: leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]
   論理式: ∀ M N. (M ∈ nat ∧ N ∈ nat) → le[M, N] ∨ le[N, M]
+証明できた（核が確かめた）: allParity :: F : (N : nat -> parity[N]), L : list[nat] -> allP[L]
+  論理式: ∀ F L. (F ⊩ (∀ N. N ∈ nat → parity[N]) ∧ L ∈ list[nat]) → allP[L]
 ```
 
-高階の述語（述語の型の入力を持つ述語）は対象外。
+まだ: `F ⊩ φ` から `φ` が真であること。仮定を真偽だけで読んだ論理式（仮定が真なだけでは実行できる述語が手に入らない）。
 
 ### 核と証明書（[UDep/Kernel.lean](UDep/Kernel.lean)、[UDepProofs/Kernel.lean](UDepProofs/Kernel.lean)）
 
