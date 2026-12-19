@@ -7,6 +7,7 @@
 ```sh
 lake build
 lake test
+lake build UDepProofs                 # 証明
 lake exe ludep examples/union.mf      # このフォルダで実行する
 ```
 
@@ -68,7 +69,9 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 
 テストでは、実行できる近似 `memB` を使って、検査器が通した述語を、型に入る入力を並べて実際に実行し、出力が型に入るかを確かめる（`Sem.testValid`。今は 75 個の入力で反例 0）。検査器を通さない偽の述語では、反例が見つかることも確かめた。調べられるのは、暗黙の入力のない述語だけ（判断の型の入力を並べる仕組みがまだない）。
 
-次は、`checkAll` が通した述語は `Valid` を満たす、の証明。まず `memB` が `Mem` に対して正しいこと、次に節の検査の健全性。
+証明したもの: `memB` が `true` なら `Mem` が成り立つ（`memB_sound`、[UDepProofs/MemB.lean](UDepProofs/MemB.lean)）。テストで使う近似は、物差しより広くない。
+
+次は、`checkAll` が通した述語は `Valid` を満たす、の証明。節の検査の健全性から。
 
 ## 分かったこと
 

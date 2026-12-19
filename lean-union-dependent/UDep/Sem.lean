@@ -73,7 +73,7 @@ def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
 /-! ## 実行できる近似（テスト用）
 
 `memB` は `Mem` を、深さを決めて調べる。判断の型の、型の引数は `top` にする（`Mem.rule` の `σ` の選び方の 1 つ）。
-`memB` が `true` なら `Mem` が成り立つはず（未証明）。 -/
+`memB` が `true` なら `Mem` が成り立つ（`UDepProofs/MemB.lean` の `memB_sound`）。 -/
 
 def top : Term := .node none (.sym "top") []
 
@@ -88,8 +88,8 @@ def memB (env : Env) : Nat → Term → Term → Bool
     | .data d us => memB env fuel t (unfold d us)
     | .con l Ts =>
       match t with
-      | .node _ l' ts => l == l' && ts.length == Ts.length &&
-          (ts.zip Ts).attach.all fun ⟨(u, U), _⟩ => memB env fuel u U
+      | .node _ l' ts => decide (l' = l) && decide (ts.length = Ts.length) &&
+          (ts.zip Ts).all fun p => memB env fuel p.1 p.2
       | .var _ => false
     | .fam f _ =>
       match t with
@@ -98,12 +98,10 @@ def memB (env : Env) : Nat → Term → Term → Bool
         | none => false
         | some k =>
           let σ : Nat → Term := fun i => if i < k.nimpl then args.getD i top else top
-          symName k.result == some f && args.length == k.nimpl + k.args.length &&
-          (k.result.sub σ).strip.same T.strip &&
-          ((args.drop k.nimpl).zip (k.args.map (·.sub σ))).attach.all
-            (fun ⟨(u, U), _⟩ => memB env fuel u U) &&
-          ((args.take k.nimpl).zip (k.implTypes.map (·.sub σ))).attach.all
-            (fun ⟨(u, U), _⟩ => memB env fuel u U)
+          decide (symName k.result = some f) && decide (args.length = k.nimpl + k.args.length) &&
+          (k.result.sub σ).same T &&
+          ((args.drop k.nimpl).zip (k.args.map (·.sub σ))).all (fun p => memB env fuel p.1 p.2) &&
+          ((args.take k.nimpl).zip (k.implTypes.map (·.sub σ))).all (fun p => memB env fuel p.1 p.2)
       | _ => false
 
 instance : BEq Term := ⟨Term.same⟩
