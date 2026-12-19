@@ -233,17 +233,29 @@ where
 
 /-! ## 節 -/
 
+/-- 述語を渡す所の証明書: 渡す述語の型の写しと、先に渡した述語の分（その入力の名前ごと）。 -/
+inductive PassW where
+  | mk (τ : List (Nat × Term)) (sub : List (Nat × PassW))
+
+instance : Inhabited PassW := ⟨.mk [] []⟩
+
+def PassW.τ : PassW → List (Nat × Term)
+  | .mk t _ => t
+
+def PassW.sub : PassW → List (Nat × PassW)
+  | .mk _ s => s
+
 /-- 本体のゴール 1 つの証明書: 呼ぶ述語（`sigs` の何番目か）、その型の変数の写し、出力の変数。 -/
 structure GoalCert where
   callee : Nat
   ρ : List (Nat × Term)
   outs : List Nat
   /-- 名前で述語を渡す所の、渡す述語の型の写し（渡す先の入力の名前ごと）。 -/
-  pass : List (Nat × List (Nat × Term)) := []
+  pass : List (Nat × PassW) := []
   deriving Inhabited
 
 def bodyB (env : Env) (sigs : List Sig)
-    (callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → List (Nat × Term) → Bool)
+    (callOk : Nat → List Term → (Nat → Term) → List (Nat × PassW) → List (Nat × Term) → Bool)
     (K : KParam) :
     List Nat → List (Nat × Term) → List Term → List GoalCert → Option (List Nat × List (Nat × Term))
   | D, Γ, [], [] => some (D, Γ)
@@ -312,14 +324,16 @@ def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : 
   let bindOk := bindOkB f τ
   let κ := ofListVar κl
   decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
-  (f.ins.take k).all (fun a => a.ty.ground && match a.binder with
+  (f.ins.take k).all (fun a => (match predTy? a.ty with
+    | some pt => (predOuter pt).all fun v => !(f.ins.map (·.binder)).contains (some v)
+    | none => a.ty.ground) && match a.binder with
     | some v => !(tyVarsB f).contains v
     | none => true) &&
   ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
   (f.outs.zip s.outs).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
   κl.all (fun e => (s.outs.all fun a => a.binder != some e.1) &&
     e.2.vars.all fun u => s.outs.all fun a => a.binder != some u) &&
-  f.ins.all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
+  (f.ins.drop k).all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
   decide ((f.ins.map (·.binder)).filterMap id).Nodup && decide ((s.outs.map (·.binder)).filterMap id).Nodup &&
   (tyVarsB f).all fun v => !(f.outs.all fun a => a.binder != some v) ||
     (τ v).vars.all fun x => s.outs.all fun a => a.binder != some x
@@ -338,7 +352,7 @@ def idxTypedB (env : Env) (fuel : Nat) (fm : String) (j : Nat) (A : Term) : Bool
 
 /-- 述語 `f` の暗黙の引数は、閉じた型を持ち、入力の判断の型の索引にそのまま出てくる。 -/
 def implTypedB (env : Env) (fuel : Nat) (f : Sig) : Bool :=
-  (f.impl.zip f.implTypes).all fun (v, A) => A.ground && f.ins.any fun a => match a.ty with
+  (f.impl.zip f.implTypes).all fun (v, A) => A.ground && f.ins.any fun a => (predTy? a.ty).isNone && match a.ty with
     | .node _ (.sym fm) us => (List.range us.length).any fun j =>
       (match us[j]? with | some (.var w) => w == v | _ => false) && idxTypedB env fuel fm j A
     | _ => false
@@ -369,25 +383,38 @@ def passParB (pars : List (Nat × PredTy)) (ρh ρ : Nat → Term) (b : Nat) (pt
     (predOuter pt').all fun v => !bs.contains (some v) && (τ v).vars.all (predOuter pt).contains &&
       ((τ v).sub ρ).same (ρh v)
 
+/-- 述語の型 `(b, pt)` の値として項 `t` を渡す（`Sem.PassA`）: 前に確かめた述語の名前（先に渡す入力は、
+値なら文脈 `Γ` で型を確かめ、述語ならまた同じように確かめる）か、頭で受け取った述語。写しは `w` にある。 -/
+def passArgB (env : Env) (P : Prolog.Program) (K : KParam) (others : List Sig) (pars : List (Nat × PredTy))
+    (ρh : Nat → Term) (Γ : List (Nat × Term)) : Nat → Term → Nat → PredTy → (Nat → Term) → PassW → Bool
+  | 0, _, _, _, _, _ => false
+  | n + 1, t, b, pt, ρ, w =>
+    let τ := ofListTop w.τ
+    (match t with
+      | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
+        | some f => simB f (predSig b pt) τ (kapList pt ρ) cs.length &&
+          implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f) &&
+          (cs.zip f.ins).all (fun (c, a) => match predTy? a.ty, a.binder with
+            | none, _ => hasB env K.fuel Γ c a.ty
+            | some ptj, some bj =>
+              (predOuter ptj).all (fun v => (τ v).vars.all (predOuter pt).contains) &&
+              passArgB env P K others pars ρh Γ n c bj ptj (fun v => (τ v).sub ρ) ((w.sub.lookup bj).getD default)
+            | some _, none => true)
+        | none => false
+      | _ => false) ||
+    passParB pars ρh ρ b pt t τ
+
 /-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
-そのまま渡す（型の局所でない変数は、頭と同じ）か、前の群の述語の名前を渡す（写しは `w` にある）か、
-頭で受け取った述語をほかの述語に渡す。 -/
+そのまま渡す（型の局所でない変数は、頭と同じ）か、`passArgB`。 -/
 def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others : List Sig)
     (pars : List (Nat × PredTy)) (self : Nat) (ρh : Nat → Term)
-    (qi : Nat) (ins : List Term) (ρ : Nat → Term) (w : List (Nat × List (Nat × Term)))
+    (qi : Nat) (ins : List Term) (ρ : Nat → Term) (w : List (Nat × PassW))
     (Γ : List (Nat × Term)) : Bool :=
   match qs[qi]? with
   | some q => (q.ins.zip ins).all fun (a, t) => match predTy? a.ty, a.binder with
     | some pt, some b =>
       (qi == self && t.same (ρh b) && (predOuter pt).all fun v => (ρ v).same (ρh v)) ||
-      (match t with
-        | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
-          | some f => simB f (predSig b pt) (ofListTop ((w.lookup b).getD [])) (kapList pt ρ) cs.length &&
-            (cs.zip f.ins).all (fun (c, a) => hasB env K.fuel Γ c a.ty) &&
-            implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f)
-          | none => false
-        | _ => false) ||
-      passParB pars ρh ρ b pt t (ofListTop ((w.lookup b).getD []))
+      passArgB env P K others pars ρh Γ K.fuel t b pt ρ ((w.lookup b).getD default)
     | _, _ => true
   | none => false
 

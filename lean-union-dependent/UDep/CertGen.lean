@@ -112,6 +112,55 @@ def outerFrom (f : Sig) (pt : PredTy) (k : Nat) : List (Nat × Term) := Id.run d
     if let some m' := matchT m (pat st) ft then m := m'
   return m.filter fun (v, t) => outer.contains v && t.ground
 
+/-- 決まらない型の変数に使う、大きな番号。 -/
+def wild : Nat := 1000000
+
+/-- 述語の型の値として渡す項 `t` の、入力（先に渡した分の後）と出力の型。前に確かめた述語の名前なら、
+その型の変数を、先に渡した述語の型から決める（決まらないものは `wild` 以上の変数）。頭で受け取った
+述語なら、その型を頭の写し `r` で写したもの。 -/
+partial def passTy (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat → Term) (t : Term) :
+    Option (List Term × List Term) :=
+  let named := match t with
+    | .node _ (.sym nm) cs => (others.find? (fun (g : Sig) => g.name == nm)).map (·, cs)
+    | _ => none
+  match named with
+  | some (f, cs) =>
+    let m := (List.range cs.length).foldl (fun (m : List (Nat × Term)) (j : Nat) => match f.ins[j]?, cs[j]? with
+      | some (a : Arg), some c => match predTy? a.ty, passTy others pars r c with
+        | some ptj, some (is, os) =>
+          ((ptj.ins.map (fun (x : Option Term × Term) => x.2)).zip is ++
+            (ptj.outs.map (fun (x : Option Term × Term) => x.2)).zip os).foldl
+            (fun m (p, u) => (matchT m p u).getD m) m
+        | _, _ => m
+      | _, _ => m) []
+    let σ (v : Nat) : Term := (m.lookup v).getD (.var (wild + v))
+    some ((f.ins.drop cs.length).map (fun (a : Arg) => a.ty.sub σ), f.outs.map (fun (a : Arg) => a.ty.sub σ))
+  | none => match pars.find? (fun (e : Nat × PredTy) => (r e.1).same t) with
+    | some (_, pt') => some (pt'.ins.map (fun (x : Option Term × Term) => x.2.sub r),
+        pt'.outs.map (fun (x : Option Term × Term) => x.2.sub r))
+    | none => none
+
+/-- 述語の型 `(b, pt)` の値として項 `t` を渡す所の証明書（核の `passArgB` が確かめる）。 -/
+partial def passWit (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat → Term) (t : Term) (b : Nat)
+    (pt : PredTy) (ρ : Nat → Term) : Option PassW :=
+  let κ := ofListVar (kapList pt ρ)
+  let named := match t with
+    | .node _ (.sym nm) cs => (others.find? (fun (g : Sig) => g.name == nm)).map (·, cs)
+    | _ => none
+  match named with
+  | some (f, cs) =>
+    let τl := simTau f (predSig b pt) κ cs.length
+    let τ := ofListTop τl
+    let subs := (List.range cs.length).filterMap fun j => match f.ins[j]?, cs[j]? with
+      | some (a : Arg), some c => match predTy? a.ty, a.binder with
+        | some ptj, some bj => (passWit others pars r c bj ptj (fun v => (τ v).sub ρ)).map (bj, ·)
+        | _, _ => none
+      | _, _ => none
+    some (.mk τl subs)
+  | none => match pars.find? (fun (e : Nat × PredTy) => (r e.1).same t) with
+    | some (b', pt') => some (.mk ((b', .var b) :: simTau (predSig b' pt') (predSig b pt) κ 0) [])
+    | none => none
+
 structure GenSt where
   next : Nat
   log : List String := []
@@ -272,35 +321,25 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
               | _ => none
             -- 受け取った述語をそのまま渡す所: その型の局所でない変数は、頭と同じ
             let qins := (gargs.drop q.impl.length).take q.ins.length
-            let named (t : Term) : Option (Sig × Nat) := match t with
-              | .node _ (.sym nm) cs => ((done.filterMap (sigs[·]?)).find? (·.name == nm)).map (·, cs.length)
-              | _ => none
-            -- 頭で受け取った述語（の値の項が t）
-            let parOf (t : Term) : Option (Nat × PredTy) := (sigPars p).find? fun e => (r e.1).same t
+            let others := done.filterMap (sigs[·]?)
             let pre := (q.ins.zip qins).flatMap fun (a, t) => match predTy? a.ty, a.binder with
               | some pt, some b =>
                 if qi == self && (r b).same t then (predOuter pt).map fun v => (v, r v)
-                else match named t, parOf t with
-                  | some (f, k), _ => outerFrom f pt k
-                  | none, some (_, pt') =>
-                    -- 呼ぶ先の外の変数を、受け取った述語の型（頭の写しで写したもの）と照合して決める
+                else match passTy others (sigPars p) r t with
+                  | some (fis, fos) =>
+                    -- 呼ぶ先の外の変数を、渡す項の型（決まらない所は大きな番号の変数）と照合して決める
                     let outer := predOuter pt
-                    let pat (t : Term) := t.sub fun v => if outer.contains v then .var v else .var (1000000 + v)
-                    let m := ((pt.ins.zip pt'.ins) ++ (pt.outs.zip pt'.outs)).foldl (fun m ((_, st), (_, ft)) =>
-                      (matchT m (pat st) (ft.sub r)).getD m) []
-                    m.filter fun (v, _) => outer.contains v
-                  | none, none => []
+                    let pat (t : Term) := t.sub fun v => if outer.contains v then .var v else .var (wild + v)
+                    let m := ((pt.ins.map (·.2)).zip fis ++ (pt.outs.map (·.2)).zip fos).foldl (fun m (st, ft) =>
+                      (matchT m (pat st) ft).getD m) []
+                    m.filter fun (v, u) => outer.contains v && u.vars.all (· < wild)
+                  | none => []
               | _, _ => []
             let ρq := goalRhoG q (List.range q.nvars) pre gargs outs Γ
             -- 名前で渡す述語の写し
             let ρqf := ofListTop ρq
             let pass := (q.ins.zip qins).filterMap fun (a, t) => match predTy? a.ty, a.binder with
-              | some pt, some b =>
-                let κ := ofListVar (kapList pt ρqf)
-                match named t, parOf t with
-                | some (f, k), _ => some (b, simTau f (predSig b pt) κ k)
-                | none, some (b', pt') => some (b, (b', .var b) :: simTau (predSig b' pt') (predSig b pt) κ 0)
-                | none, none => none
+              | some pt, some b => (passWit others (sigPars p) r t b pt ρqf).map (b, ·)
               | _, _ => none
             goals := goals ++ [{ callee := qi, ρ := ρq, outs, pass }]
             Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
