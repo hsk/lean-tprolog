@@ -455,7 +455,17 @@ Dunfield [Dunfield 2012] は、交差を対、union を和に翻訳し、型の�
 
 ### 11.5 union を持つ型理論: Nuprl
 
-Nuprl の計算的型理論 [Allen ほか 2006] は、タグ付きの和 `A + B` とは別に、union 型を持つ（Hickey、Kopylov による導入）。型が等しさを持つので、`A ∪ B` の要素の区別が `A` や `B` より少なくなることがある（情報を隠す）。論文では互いに素な union だけを使っている。本稿の等しさは項の構文上の等しさなので、union は項の集合の和そのもので、この現象は起きない。Nuprl は論理型言語ではない。
+Nuprl の計算的型理論 [Allen ほか 2006] は、タグ付きの和 `A + B` とは別に、union 型を持つ（Hickey、Kopylov による導入）。型が等しさを持つので、`A ∪ B` の要素の区別が `A` や `B` より少なくなることがある（情報を隠す）。論文では互いに素な union だけを使っている。
+
+MetaPRL の型理論 [Hickey 2001] の §14.23、§14.24 では、union は依存する形 `∪x:A. B[x]`（`B[a]` のどれかの要素）が基本で、2 項の `A ∪ B` は Bool の上の `∪x:Bool. if x then A else B` として定義される。2 つの要素は、どれかの `B[a]` で等しければ等しい。そのため、たとえば `∪T:U. T → T` は `Void → Void` の場合を含み、そこではすべての関数が等しいので、union 全体の等しさが自明になる。除去規則は、場合ごとに `t1 = t2 ∈ C` を示すもので、等式のゴール（計算の内容を持たない証明）にしか使えない。命題としての `∪x:A. B[x]` は、`∃x:A. B[x]` と同じく住む。
+
+本稿の union は、この 3 点で違う。
+
+- 等しさは項の構文上の等しさなので、union は項の集合の和そのもので、等しさが潰れることはない
+- 除去は計算の内容を持つ。同じ判断の union の入力からも、節を実行して出力（導出の木）を作る（§4.2）。どちらの側かを示すタグは使わず、値そのものを節の頭と照合するので、隠された証拠を取り出す必要がない
+- 依存する union `∪x:A. B[x]` はない。述語の出力の `∃` がその役をする（§3）
+
+Nuprl は論理型言語ではない。
 
 ### 11.6 交差を持つ依存型: Cedille
 
@@ -482,7 +492,7 @@ TypeScript と Scala 3 は union 型を持ち、型の計算で具体的な等�
 
 ## 草稿の残り
 
-- §11.5 の Nuprl の union の導入（Hickey 2001、Kopylov 2004 の博士論文）は未入手で、確かめていない。nuprl.org にはこの環境から接続できなかった
+- §11.5 の Kopylov 2004（博士論文）は未入手。Hickey 2001 は Volume I の §14.23、§14.24 を読んだ
 - 主張の順と、§9 の数を、測り直した版に合わせて見直す（数は 2026-12-20 の測定）
 
 ## 参考文献
@@ -493,11 +503,12 @@ TypeScript と Scala 3 は union 型を持ち、型の計算で具体的な等�
 2. ○ F. Pfenning, C. Schürmann. System Description: Twelf — A Meta-Logical Framework for Deductive Systems. *CADE-16*, LNAI 1632, 202–206, 1999.（要旨と §1）
 3. ○ E. Rohwedder, F. Pfenning. Mode and Termination Checking for Higher-Order Logic Programs. *ESOP 1996*, LNCS 1058, 296–310.（要旨と §1）
 4. ○ C. Schürmann, F. Pfenning. A Coverage Checking Algorithm for LF. *TPHOLs 2003*, LNCS 2758, 120–135.（要旨と §1）
-5. △ Y. Wang, G. Nadathur. Towards Extracting Explicit Proofs from Totality Checking in Twelf. arXiv:1307.1738, 2013.
-6. ○ W. Lovas, F. Pfenning. Refinement Types for Logical Frameworks and Their Interpretation as Proof Irrelevance. *Logical Methods in Computer Science* 6(4:5), 2010.（§1、§2、§7）
+5. ○ Y. Wang, G. Nadathur. Towards Extracting Explicit Proofs from Totality Checking in Twelf. arXiv:1307.1738, 2013.（要旨、§1、§3、定理 37、§6）
+6. ○ W. Lovas, F. Pfenning. Refinement Types for Logical Frameworks and Their Interpretation as Proof Irrelevance. *Logical Methods in Computer Science* 6(4:5), 2010.（§1〜§7。§3 の証明の細部は除く）
 7. ○ J. Dunfield. Elaborating Intersection and Union Types. *ICFP 2012*. arXiv:1206.5386v2, 2020.（要旨、§2、§3、§7）
-8. ○ F. Honsell, L. Liquori, C. Stolze, I. Scagnetto. The ∆-framework. arXiv:1808.04193, 2018.（要旨、§1、型の規則の図）
+8. ○ F. Honsell, L. Liquori, C. Stolze, I. Scagnetto. The ∆-framework. arXiv:1808.04193, 2018.（要旨、§1、§2.2 のメタ理論、型の規則の図）
 9. ○ C. Stolze, L. Liquori. A Type Checker for a Logical Framework with Union and Intersection Types. *FSCD 2020*. arXiv:2002.10803.（要旨と今後の課題）
 10. ○ S. Allen, M. Bickford, R. Constable, R. Eaton, C. Kreitz, L. Lorigo, E. Moran. Innovations in Computational Type Theory using Nuprl. *Journal of Applied Logic* 4(4), 2006.（§2.3.3、§2.7）
 11. ○ A. Stump, C. Jenkins. Syntax and Semantics of Cedille. arXiv:1806.04709v3, 2021.（§1 と依存交差型の箇所）
 12. ○ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008.（序論と結び）
+13. ○ J. Hickey. The MetaPRL Logical Programming Environment, Volume I. PhD thesis, Cornell University, 2001.（§14.10、§14.23、§14.24）
