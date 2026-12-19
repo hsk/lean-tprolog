@@ -167,6 +167,10 @@ s :: N : nat -> nat
 s[N, succ[N]]
 p :: L : list[nat] -> list[nat]
 p[L, R] :- app[rev, s, L, R]", "app の入力 rev が型に合いません"),
+  ("3 段の述語の型", "h :: H : (((A -> B), list[A] -> list[B]), (A -> B), list[A] -> list[B]), L : list[nat] -> list[nat]
+h[H, L, L]", "2 段までです"),
+  ("中の述語の型に名前", "app :: G : ((N : nat -> nat), nat -> nat), X : nat -> nat
+app[G, X, X]", "名前を付けられません"),
   ("値の型と判断の型で同じ名前", "ev ::= zero | succ[succ[ev]]", "ev はもう型として定義されています"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),

@@ -187,9 +187,24 @@ def sigLocals (p : Sig) : List Nat :=
     | some pt => pt.locals.filterMap fun | .var v => some v | _ => none
     | none => []
 
+/-- 読んだままの矢印 `_->_` を含む。 -/
+partial def hasArrow : Term → Bool
+  | .node _ (.mix "_->_") _ => true
+  | .node _ _ as => as.any hasArrow
+  | _ => false
+
 /-- 述語の型を調べ、暗黙の入力（索引の変数）を決める。 -/
 def prepareSig (env : Env) (p : Sig) : Except String Sig := do
   let p := normPredTypes p
+  -- 入力に述語を取る述語の型は 2 段まで。中の述語の型には名前を付けない（核が扱う範囲）
+  for a in p.ins do
+    if let some pt := predTy? a.ty then
+      for (_, t) in pt.ins ++ pt.outs do
+        if let some pj := predTy? t then
+          if (pj.ins ++ pj.outs).any (fun c => (predTy? c.2).isSome || hasArrow c.2) then
+            throw s!"述語 {p.name} の型: 述語の型の入れ子は 2 段までです（3 段以上はまだ書けません）"
+          if (pj.ins ++ pj.outs).any (·.1.isSome) then
+            throw s!"述語 {p.name} の型: 入力に取る述語の型の中の述語の型には、名前を付けられません（まだ書けません）"
   let locals := sigLocals p
   let binders := (p.ins ++ p.outs).filterMap (·.binder)
   let m : M St := do
