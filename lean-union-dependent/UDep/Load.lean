@@ -224,15 +224,43 @@ def renameGoal (sigs : List Sig) : Term → Term
     | none => g
   | g => g
 
+/-- 付け替えた名前 `maplist/3` を元の名前 `maplist` に戻す。 -/
+def plainName (n : String) : String :=
+  match n.splitOn "/" with
+  | [a, b] => if b.toNat?.isSome && !a.isEmpty then a else n
+  | _ => n
+
 /-- 表示のために、付け替えた名前 `maplist/3` を元の名前に戻す。 -/
 partial def plainNames : Term → Term
   | .node sp (.sym n) args =>
-    let n' := match n.splitOn "/" with
-      | [a, b] => if b.toNat?.isSome && !a.isEmpty then a else n
-      | _ => n
-    .node sp (.sym n') (args.map plainNames)
+    .node sp (.sym (plainName n)) (args.map plainNames)
   | .node sp l args => .node sp l (args.map plainNames)
   | t => t
+
+/-- エラーの文の中の `maplist/3` を、項の頭（すぐ後が `[`）なら `maplist`、
+そうでなければ `maplist（引数 3 個）` にする。 -/
+def showOverloads (msg : String) : String := Id.run do
+  let cs := msg.toList.toArray
+  let isName (c : Char) := c.isAlphanum || c == '_' || c == '\''
+  let mut out : String := ""
+  let mut i := 0
+  while i < cs.size do
+    let c := cs[i]!
+    -- 名前の後の `/数字`
+    if c == '/' && i > 0 && isName cs[i-1]! && i + 1 < cs.size && cs[i+1]!.isDigit then
+      let mut j := i + 1
+      let mut num := ""
+      while j < cs.size && cs[j]!.isDigit do
+        num := num.push cs[j]!
+        j := j + 1
+      if j < cs.size && isName cs[j]! then
+        out := out.push c; i := i + 1
+      else
+        if !(j < cs.size && cs[j]! == '[') then out := out ++ s!"（引数 {num} 個）"
+        i := j
+    else
+      out := out.push c; i := i + 1
+  return out
 
 def overload (sigs : List Sig) (clauses : List PClause) (queries : List Prolog.Query) :
     List Sig × List PClause × List Prolog.Query :=

@@ -88,8 +88,37 @@ structure Ctx where
 
 def Ctx.label (x : Ctx) : String := s!"{x.c.line} 行の節"
 
+/-- 表示の名前: 節の変数は節の名前、名前のない変数（呼んだ述語の型の変数など）は、出てきた順に `?A`、`?B` … -/
+def dispNames (base : List String) (ts : List Term) : List String :=
+  let all := ts.flatMap Term.vars
+  let fresh := (all.eraseDups.filter (· ≥ base.length))
+  let mx := all.foldl max 0
+  let letter (k : Nat) : String :=
+    if k < 26 then "?" ++ toString (Char.ofNat ('A'.toNat + k)) else s!"?T{k}"
+  (List.range (max (mx + 1) base.length)).map fun i =>
+    if h : i < base.length then base[i] else match fresh.idxOf? i with
+      | some k => letter k
+      | none => s!"?{i}"
+
+/-- 型の表示。述語の型は `(A -> B)` の形にする。 -/
+partial def showTy (ops : Ops) (names : List String) (T : Term) : String :=
+  match predTy? T with
+  | some pt =>
+    let one : Option Term × Term → String := fun (b, A) => match b with
+      | some v => s!"{Prolog.show' ops v names} : {showTy ops names A}"
+      | none => showTy ops names A
+    let os := if pt.outs.isEmpty then "" else s!" -> {", ".intercalate (pt.outs.map one)}"
+    s!"({", ".intercalate (pt.ins.map one)}{os})"
+  | none => Prolog.show' ops (plainNames T) names
+
+/-- いくつかの項を、名前を揃えて表示する。 -/
+def Ctx.showMany (x : Ctx) (s : St) (ts : List Term) : List String :=
+  let ts := ts.map fun t => hide x.env (resolve s.σ t)
+  let names := dispNames x.c.names ts
+  ts.map (showTy x.ops names)
+
 def Ctx.show (x : Ctx) (s : St) (t : Term) : String :=
-  Prolog.show' x.ops (hide x.env (resolve s.σ t)) x.c.names
+  (x.showMany s [t]).headD ""
 
 def mismatch (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
   let unbound := (resolve s.σ t).vars.filter fun v => (typeOf? s v).isNone
@@ -97,12 +126,20 @@ def mismatch (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
     s!"{x.label}: {what} {x.show s t} に、値の決まっていない変数があります: " ++
       ", ".intercalate (unbound.map fun v => x.show s (.var v))
   else
-    let got := match walk s.σ t with
-      | .var v => match typeOf? s v with
-        | some A => s!"\n    項の型:   {x.show s A}"
-        | none => ""
-      | _ => ""
-    s!"{x.label}: {what} {x.show s t} が型に合いません\n    求める型: {x.show s T}{got}"
+    let gotT := match walk s.σ t with
+      | .var v => typeOf? s v
+      | _ => none
+    let shown := x.showMany s ([t, T] ++ gotT.toList)
+    let got := match shown[2]? with
+      | some A => s!"\n    項の型:   {A}"
+      | none => ""
+    -- 述語を渡した所なら、渡した述語の型も出す
+    let passed := match predTy? (resolve s.σ T), walk s.σ t with
+      | some _, .node _ (.sym f) _ =>
+        let qs := x.env.sigs.filter fun (q : Sig) => q.name == f || q.name.startsWith (f ++ "/")
+        String.join (qs.map fun q => s!"\n    渡した述語: {f} :: {showSig x.ops q}")
+      | _, _ => ""
+    s!"{x.label}: {what} {shown.headD ""} が型に合いません\n    求める型: {shown[1]?.getD ""}{got}{passed}"
 
 /-- 補った節（まだ状態の置き換えをしていない）。 -/
 structure Elab where
@@ -499,7 +536,7 @@ def checkAll (src : Source) : Report := Id.run do
       else
         let names := grp.filterMap fun k => env.sigs[k]?.map (·.name)
         es := es ++ [s!"{p.name}: 呼び合う述語 {names} で、小さくなる入力が見つかりません"]
-    if es.isEmpty then proved := proved ++ [s!"{p.name} :: {showSig src.ops p}"]
+    if es.isEmpty then proved := proved ++ [s!"{plainName p.name} :: {showSig src.ops p}"]
     errs := errs ++ es
     program := program ++ elabs
   -- 暗黙の引数のある述語を call で呼べるように、暗黙の引数を補う中継ぎの節
@@ -510,7 +547,7 @@ def checkAll (src : Source) : Report := Id.run do
     let is := (List.range p.impl.length).map fun i => Term.var (n + i)
     some { name := "", head := .node none (.sym p.name) xs,
            body := [.node none (.sym p.name) (is ++ xs)], nvars := n + p.impl.length : Prolog.Clause }
-  return { errors := errs, proved, program := program ++ wrappers }
+  return { errors := errs.map showOverloads, proved, program := program ++ wrappers }
 
 /-! ## 問い合わせ -/
 

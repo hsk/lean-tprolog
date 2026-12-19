@@ -117,7 +117,18 @@ app[F, X, Y] :- call[F, X, Y]
 two :: M : nat, N : nat -> nat
 two[M, N, M]
 p :: N : nat -> nat
-p[N, M] :- app[two, N, M]", "型に合いません"),
+p[N, M] :- app[two, N, M]", "渡した述語: two :: M : nat, N : nat -> nat"),
+  ("述語の型の表示", "app :: F : (A -> B), X : A -> B
+app[F, X, Y] :- call[F, X, Y]
+two :: M : nat, N : nat -> nat
+two[M, N, M]
+p :: N : nat -> nat
+p[N, M] :- app[two, N, M]", "求める型: (?A -> ?B)"),
+  ("引数の数で分けた名前の表示", "m :: F : (A -> B), L : list[A] -> list[B]
+m[F, nil, nil]
+m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
+m :: F : (A, B -> C), L : list[A], K : list[B] -> list[C]
+m[F, nil, nil, nil]", "m（引数 4 個）: 入力"),
   ("相互再帰で小さくならない", "p :: N : nat -> plus[N, zero, N]
 p[N, D] :- r[N, D]
 r :: N : nat -> plus[N, zero, N]
