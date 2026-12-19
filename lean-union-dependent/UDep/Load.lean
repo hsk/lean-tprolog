@@ -100,16 +100,28 @@ def addItem (raw : Raw) (t : Tree) : Except Error Raw := do
     let (head, names) := toTerm [] t
     return { raw with src := { src with clauses := src.clauses ++ [{ head, body := [], names, line := sp.start.line }] } }
 
-/-- 規則の変数の型を、索引の型から推論する。 -/
+/-- 規則の変数の型を、索引の型から推論する。前提の `X : nat` は、変数 `X` の型の注釈（引数ではない）。 -/
 def ruleKtor (env : Env) (r : RawRule) : Except Error Ktor := do
   let some result := r.ts.getLast? | throw ⟨r.pos, "規則に結論がありません"⟩
   unless (symName result).any (fun n => env.fams.any (·.name == n)) do
     throw ⟨r.pos, s!"規則 {r.name} の結論は、type で宣言した判断にします"⟩
   let n := r.names.length
+  let annots := r.ts.dropLast.filterMap fun
+    | .node _ (.mix "_:_") [.var v, T] => some (v, T)
+    | _ => none
+  let prems := r.ts.dropLast.filter fun
+    | .node _ (.mix "_:_") [.var _, _] => false
+    | _ => true
   let m : M (List Term) := do
-    r.ts.forM (wfType env .pat)
+    (prems ++ [result]).forM (wfType env .pat)
+    for (v, T) in annots do
+      wfType env .pat T
+      typeVar env .pat v T
     let s ← M.get
-    return (List.range n).map fun i => resolve s.σ ((s.Γ.lookup i).getD (.var i))
+    -- 型がいくつも付いた変数（索引の型と注釈）は、その交差
+    return (List.range n).map fun i => match (s.Γ.filter (·.1 == i)).map (resolve s.σ ·.2) with
+      | [] => .var i
+      | tys => mkInter (tys.foldl (fun acc t => if acc.any (·.same t) then acc else acc ++ [t]) [])
   match m { next := n } with
   | (tys, s) :: _ =>
     -- 型の中に残った変数は、型の引数。番号を n から振り直す
@@ -121,7 +133,7 @@ def ruleKtor (env : Env) (r : RawRule) : Except Error Ktor := do
     unless untyped.isEmpty do
       throw ⟨r.pos, s!"規則 {r.name}: 型の分からない変数があります: {untyped.map (r.names.getD · "?")}"⟩
     return { name := r.name, nimpl := n, nall := n + extra.length, implTypes := tys.map ren,
-             args := r.ts.dropLast, result, isRule := true, names := r.names }
+             args := prems, result, isRule := true, names := r.names }
   | [] => throw ⟨r.pos, s!"規則 {r.name}: 索引の型が合いません"⟩
 
 /-- 読んだままの述語の型 `(N : nat -> even[N])` を `#pred` の形に直す。局所の変数は、

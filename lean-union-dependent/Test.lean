@@ -57,6 +57,14 @@ def run (files : List (String × String)) (body : String) : Except String Report
 /-- 通るべき証明。 -/
 def good : List (String × String) := [
   ("n + 0 = n", ""),
+  ("規則の前提に値の型を書く", "type isEv[nat]
+
+X : evenV
+---------------- byV
+isEv[X]
+
+p :: N : evenV -> isEv[N]
+p[N, byV]"),
   ("Σ の出力", "p :: M : nat, N : nat -> R : nat, plus[M, N, R]
 p[zero, N, N, plusZ]
 p[succ[M], N, succ[R], plusS[D]] :- p[M, N, R, D]"),
@@ -98,6 +106,14 @@ r[N, N]"),
 p[N, plusS[D]] :- q[N, D]")]
 
 def bad : List (String × String × String) := [
+  ("規則の前提の値の型を満たさない", "type isEv[nat]
+
+X : evenV
+---------------- byV
+isEv[X]
+
+r :: N : nat -> isEv[N]
+r[N, byV]", "出力 byV が型に合いません"),
   ("どの N でもは言えない述語を渡す", "app :: F : (N : nat -> plus[N, zero, N]), X : nat -> plus[X, zero, X]
 app[F, X, D] :- call[F, X, D]
 qq :: N : nat -> plus[zero, zero, zero]
