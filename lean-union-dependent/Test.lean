@@ -147,6 +147,7 @@ id :: N : nat -> nat
 id[N, N]
 p :: N : nat -> pos
 p[N, M] :- app[id, N, M]", "app の入力 id が型に合いません"),
+  ("値の型と判断の型で同じ名前", "ev ::= zero | succ[succ[ev]]", "ev はもう型として定義されています"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),
   ("型の合わない述語を渡す", "app :: F : (A -> B), X : A -> B
@@ -243,7 +244,9 @@ def main : IO UInt32 := do
     | .ok r =>
       unless r.errors.any (fun e => (e.splitOn word).length > 1) do
         fails := fails + 1; IO.println s!"✗ {name}: 「{word}」のエラーが出ない {r.errors}"
-    | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
+    | .error e =>
+      -- 読み込みで断るのも、言葉が合えばよい
+      unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
   for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf"] do
     let text ← IO.FS.readFile path

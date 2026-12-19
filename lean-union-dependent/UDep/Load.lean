@@ -70,10 +70,14 @@ def addItem (raw : Raw) (t : Tree) : Except Error Raw := do
     let (pts, names) := toTerms [] ps
     unless pts.all (fun p => match p with | .var _ => true | _ => false) && names.length == ps.length do
       throw ⟨sp.start, "型の引数は、違う名前の変数にします"⟩
+    if env.datas.any (·.name == n) || env.fams.any (·.name == n) then
+      throw ⟨sp.start, s!"{n} はもう型として定義されています"⟩
     let datas := env.datas ++ [{ name := n, params := ps.length }]
     return { raw with src := { src with env := { env with datas } },
                       alts := raw.alts ++ (bars rhs).map fun a => (n, names, a, sp.start) }
-  | .node _ (.mix "type_") [.node _ (.sym n) idx] =>
+  | .node sp (.mix "type_") [.node _ (.sym n) idx] =>
+    if env.datas.any (·.name == n) || env.fams.any (·.name == n) then
+      throw ⟨sp.start, s!"{n} はもう型として定義されています"⟩
     let (idx, names) := toTerms [] idx
     return { raw with src := { src with env := { env with fams := env.fams ++ [{ name := n, params := names.length, idx }] } } }
   | .node sp (.mix "_::_") [.node _ (.sym n) [], ty] =>
