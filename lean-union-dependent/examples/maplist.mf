@@ -16,8 +16,10 @@ maplist :: F : (A -> B), L : list[A] -> list[B]
 maplist[F, nil, nil]
 maplist[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], maplist[F, L, R]
 
+-- 長さが違えば、短い方で止める（どの入力にも節があるように）
 maplist :: F : (A, B -> C), L : list[A], K : list[B] -> list[C]
-maplist[F, nil, nil, nil]
+maplist[F, nil, K, nil]
+maplist[F, cons[X, L], nil, nil]
 maplist[F, cons[X, L], cons[Y, K], cons[Z, R]] :- call[F, X, Y, Z], maplist[F, L, K, R]
 
 -- 述語の名前を渡す。plus[N] は、入力の先頭を渡した形

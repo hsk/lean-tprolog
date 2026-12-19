@@ -315,12 +315,7 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
         ∀ Γ0, PatsD env ins (p.ins.map fun a => a.ty.sub ρ) Γ0 →
           WFC D0 Γ0 ∧ ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs) :
     Valid env P p := by
-  have hpar : ∀ e ∈ sigPars p, e.1 ∈ V ∧ ∀ v ∈ predOuter e.2, v ∈ V := by
-    intro e he
-    obtain ⟨i, hi, hpt, _⟩ := mem_sigPars he
-    rw [hnop _ (List.getElem_mem hi)] at hpt
-    cases hpt
-  refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV hpar ?_
+  refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV hnop ?_
   intro σ xs hσc hxc hlen hbi hmi0 hmimpl
   have hmi : ∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ) :=
     fun i h h' => by rw [← semTy_eq (hnop _ (List.getElem_mem h))]; exact hmi0 i h h'

@@ -319,6 +319,8 @@ partial def coverCase (env : Env) (ops : Ops) (pats : List (List Term)) (fuel : 
   let shown := ", ".intercalate (case.map fun t => Prolog.show' ops (hide env (blank t)) [])
   let split (x : Nat) : Option (List St) := do
     let T ← typeOf? s x
+    -- 述語の型の値は分けられない（構成子がないのは、値がないからではない）
+    if (predTy? (resolve s.σ T)).isSome then none
     let ks ← candidates env 20 (resolve s.σ T)
     return ks.eraseDups.flatMap fun (l, n) =>
       let m : M Unit := do

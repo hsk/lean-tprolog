@@ -242,7 +242,12 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
             let outs := (gargs.drop (q.impl.length + q.ins.length)).filterMap fun
               | .var y => some y
               | _ => none
-            let ρq := goalRho q gargs outs Γ
+            -- 受け取った述語をそのまま渡す所: その型の局所でない変数は、頭と同じ
+            let qins := (gargs.drop q.impl.length).take q.ins.length
+            let pre := (q.ins.zip qins).flatMap fun (a, t) => match predTy? a.ty, a.binder with
+              | some pt, some b => if (r b).same t then (predOuter pt).map fun v => (v, r v) else []
+              | _, _ => []
+            let ρq := goalRhoG q (List.range q.nvars) pre gargs outs Γ
             goals := goals ++ [{ callee := qi, ρ := ρq, outs }]
             Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
             D := outs ++ D

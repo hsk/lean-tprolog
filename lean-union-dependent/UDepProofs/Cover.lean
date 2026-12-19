@@ -555,7 +555,7 @@ theorem covered_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog
       cl.ins.length = p.ins.length ∧
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
-      ClauseD env (G.map (·.1) ++ others ++ parSigs p) (CallsG G others (sigPars p) μ cl.ins cl.ρ) p cl.c
+      ClauseD env (G.map (·.1) ++ others ++ parSigs p) (CallsP G others (sigPars p) μ cl.ins cl.ρ) p cl.c
         cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
     (hcov : CovD env (cls.map fun cl => (V.map cl.ρ, cl.Γ0)) V (V.map .var) (inCtx p)) :
     Covered env P G others p μ := by

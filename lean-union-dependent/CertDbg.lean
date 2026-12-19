@@ -22,3 +22,9 @@ def main (args : List String) : IO Unit := do
         IO.println s!"{p.name} j={pc.j}"
         for l in log do IO.println l
       done := done ++ g.map (·.1)
+  if args.length > 2 then
+    let some i := src.env.sigs.findIdx? (·.name == args[2]!) | return
+    for j in List.range 3 do
+      let (_, log) := Sem.genPred src.env P (List.range i) [(i, j)] i j (dbg := true)
+      IO.println s!"-- j={j}"
+      for l in log do IO.println l
