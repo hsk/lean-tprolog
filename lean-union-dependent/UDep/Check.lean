@@ -141,6 +141,21 @@ def mismatch (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
       | _, _ => ""
     s!"{x.label}: {what} {shown.headD ""} が型に合いません\n    求める型: {shown[1]?.getD ""}{got}{passed}"
 
+/-- 型に合わない理由: 述語を渡した所なら、先に渡した引数のどれが合わないかを探して、そこを指す。 -/
+partial def explain (x : Ctx) (what : String) (t T : Term) (s : St) : String :=
+  match predTy? (resolve s.σ T), walk s.σ t with
+  | some pt, .node _ l args =>
+    match (passPrep x.env l args pt s).head? with
+    | some ((q, r), s1) => Id.run do
+      let mut cur := s1
+      for (u, a) in args.zip q.ins do
+        match (check x.env .body 60 u (r a.ty) cur).head? with
+        | some (_, c) => cur := c
+        | none => return explain x s!"{q.name} に先に渡した入力" u (r a.ty) cur
+      return mismatch x what t T s
+    | none => mismatch x what t T s
+  | _, _ => mismatch x what t T s
+
 /-- 補った節（まだ状態の置き換えをしていない）。 -/
 structure Elab where
   head : Term := .var 0
@@ -194,7 +209,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
           for (t, (_, T)) in ins.zip ai do
             match (check x.env .body 60 t T cur).head? with
             | some (_, c) => cur := c
-            | none => return mismatch x s!"call の入力" t T cur
+            | none => return explain x s!"call の入力" t T cur
           return s!"{x.label}: call が型に合いません"
         firstErr := firstErr <|> some err
     if res.isEmpty then throw (firstErr.getD s!"{x.label}: call が型に合いません")
@@ -238,7 +253,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
         for (t, a) in ins.zip qs.ins do
           match (check x.env .body 60 t a.ty cur).head? with
           | some (_, c) => cur := c
-          | none => return mismatch x s!"{q.name} の入力" t a.ty cur
+          | none => return explain x s!"{q.name} の入力" t a.ty cur
         return s!"{x.label}: {q.name} が呼べません"
       firstErr := firstErr <|> some err
   if res.isEmpty then throw (firstErr.getD s!"{x.label}: {q.name} が呼べません")

@@ -278,6 +278,26 @@ def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
   | .body, some A => if (predTy? T).isSome then unify A T else sub env 40 [] A T
   | .body, none => M.fail
 
+/-- 述語の型 `pt` の値として渡す `l[args..]`（述語の名前か、入力の先頭を渡した形）の準備: 述語を探し、
+型の変数を新しくし、残りの引数の型を述語の型の各々と同じにする。先に渡す引数の型は、呼ぶ側で調べる。 -/
+def passPrep (env : Env) (l : Mixfix.Label) (args : List Term) (pt : PredTy) : M (Sig × (Term → Term)) := do
+  let .sym f := l | M.fail
+  let n := args.length + pt.ins.length + pt.outs.length
+  let some q := env.sigs.find? (fun q =>
+      (q.name == f || q.name == s!"{f}/{n}") && q.ins.length + q.outs.length == n) | M.fail
+  unless args.length ≤ q.ins.length do M.fail
+  let r ← fresh q.nvars
+  for (a, u) in q.ins.zip args do
+    if let some b := a.binder then unify (r (.var b)) u
+  let rest := (q.ins ++ q.outs).drop args.length
+  for (a, (pb, pT)) in rest.zip (pt.ins ++ pt.outs) do
+    unify (r a.ty) pT
+    match a.binder, pb with
+    | some b, some v => unify (r (.var b)) v
+    | some b, none => if rest.any (fun a' => a'.ty.vars.contains b) then M.fail
+    | none, _ => pure ()
+  return (q, r)
+
 /-- 項 `t` が型 `T` に入るか。判断の構成子に暗黙の引数を補った項を返す。解はいくつもありうる。 -/
 partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term := do
   if fuel == 0 then M.fail else
@@ -288,23 +308,8 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
   | t@(.node sp l args) =>
     match predTy? (resolve s.σ T) with
     | some pt =>
-      -- 述語の名前か、入力の先頭を渡した形。渡す述語の残りの引数の型は、述語の型の各々と同じ
-      let .sym f := l | M.fail
-      let n := args.length + pt.ins.length + pt.outs.length
-      let some q := env.sigs.find? (fun q =>
-          (q.name == f || q.name == s!"{f}/{n}") && q.ins.length + q.outs.length == n) | M.fail
-      unless args.length ≤ q.ins.length do M.fail
-      let r ← fresh q.nvars
-      for (a, u) in q.ins.zip args do
-        if let some b := a.binder then unify (r (.var b)) u
+      let (q, r) ← passPrep env l args pt
       let args' ← (args.zip q.ins).mapM fun (u, a) => go u (r a.ty)
-      let rest := (q.ins ++ q.outs).drop args.length
-      for (a, (pb, pT)) in rest.zip (pt.ins ++ pt.outs) do
-        unify (r a.ty) pT
-        match a.binder, pb with
-        | some b, some v => unify (r (.var b)) v
-        | some b, none => if rest.any (fun a' => a'.ty.vars.contains b) then M.fail
-        | none, _ => pure ()
       -- 一般性: 局所の変数は、互いに違う変数のままで、外の型と渡した引数に出てこない
       let s' ← M.get
       let locals := pt.locals.map (walk s'.σ)
