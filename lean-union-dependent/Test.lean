@@ -133,6 +133,13 @@ tw :: F : (A -> A), L : list[A] -> list[A]
 tw[F, L, R] :- m[F, L, L1], m[F, L1, R]
 bad :: F : (A -> B), L : list[A] -> list[B]
 bad[F, L, R] :- tw[F, L, R]", "求める型: (?A -> ?A)"),
+  ("先に渡した述語の型が合わない", "m :: F : (A -> B), L : list[A] -> list[B]
+m[F, nil, nil]
+m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
+two :: M : nat, N : nat -> nat
+two[M, N, M]
+bad :: L : list[list[nat]] -> list[list[nat]]
+bad[L, R] :- m[m[two], L, R]", "m の入力 m[two] が型に合いません"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),
   ("型の合わない述語を渡す", "app :: F : (A -> B), X : A -> B

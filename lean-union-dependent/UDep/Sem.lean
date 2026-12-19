@@ -93,6 +93,16 @@ def predOuter (pt : PredTy) : List Nat :=
   ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).filter
     (!locals.contains ·)
 
+/-- 述語の型に出てくる変数（名前、型、局所の変数）。 -/
+def ptVars (pt : PredTy) : List Nat :=
+  ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).eraseDups
+
+/-- 述語の型 `call[b, ..]` に出てくる変数。これ以外の変数（拡張の変数）は、渡す所で自由に使える。 -/
+def predVars (b : Nat) (pt : PredTy) : List Nat := b :: ptVars pt
+
+/-- 外の変数は `ρ`、ほかは `η` で写す。 -/
+def extS (pt : PredTy) (ρ η : Nat → Term) (u : Nat) : Term := if u ∈ predOuter pt then ρ u else η u
+
 /-- 値 `t` は、型の変数の値 `σ` のもとで、述語の型 `pt` の証明である: 局所の変数をどう決めても、
 `call[t, 入力.., 出力..]` について述語として証明になっている。 -/
 def PredOK (env : Env) (P : Prolog.Program) (t : Term) (b : Nat) (pt : PredTy) (σ : Nat → Term) : Prop :=

@@ -88,10 +88,6 @@ def goalRhoG (q : Sig) (tvs : List Nat) (pre : List (Nat × Term)) (args : List 
 def goalRho (q : Sig) (args : List Term) (outs : List Nat) (Γ : List (Nat × Term)) :
     List (Nat × Term) := goalRhoG q (List.range q.nvars) [] args outs Γ
 
-/-- 述語の型 `pt` の変数（局所と外の両方）。 -/
-def ptVars (pt : PredTy) : List Nat :=
-  ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).eraseDups
-
 /-- 述語 `f` を述語の型 `s` に重ねる写し（`simB` で確かめる）。 -/
 def simTau (f s : Sig) (κ : Nat → Term) (k : Nat) : List (Nat × Term) := Id.run do
   let mut m : List (Nat × Term) := []
@@ -153,7 +149,7 @@ partial def passWit (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat �
     let τ := ofListTop τl
     let subs := (List.range cs.length).filterMap fun j => match f.ins[j]?, cs[j]? with
       | some (a : Arg), some c => match predTy? a.ty, a.binder with
-        | some ptj, some bj => (passWit others pars r c bj ptj (fun v => (τ v).sub ρ)).map (bj, ·)
+        | some ptj, some bj => (passWit others pars r c bj ptj (fun v => (τ v).sub (extS pt ρ extη))).map (bj, ·)
         | _, _ => none
       | _, _ => none
     some (.mk τl subs)

@@ -366,22 +366,32 @@ def wrapperB (P : Prolog.Program) (f : Sig) : Bool :=
         (List.range n).map .var))
     | _ => false
 
-/-- 呼ぶ所で決まる、述語の型の外の変数: 閉じた値か、同じ項に決まった最初の外の変数。 -/
+/-- 拡張の変数の始まり。呼ぶ所の変数 `x` を、拡張の変数 `extBase + x` で表す。 -/
+def extBase : Nat := 3000000
+
+/-- 拡張の変数の値（呼ぶ所の変数）。 -/
+def extη (u : Nat) : Term := .var (u - extBase)
+
+/-- 述語の型の外の変数を、呼ぶ所で決まった項に決める（呼ぶ所の変数は拡張の変数に変える）。 -/
 def kapList (pt : PredTy) (ρ : Nat → Term) : List (Nat × Term) :=
-  (predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else
-    match (predOuter pt).find? (fun u => (ρ u).same (ρ v)) with
-    | some u => if u == v then none else some (v, .var u)
-    | none => none
+  (predOuter pt).map fun v => (v, (ρ v).sub fun x => .var (extBase + x))
+
+/-- 拡張の変数は述語の型に出てこず、`κ` の項を写すと `ρ` に戻る（`Sem.KapOK`）。 -/
+def kapOkB (b : Nat) (pt : PredTy) (κl : List (Nat × Term)) (ρ : Nat → Term) : Bool :=
+  κl.all fun e => (predOuter pt).contains e.1 &&
+    e.2.vars.all (fun u => (predOuter pt).contains u || !(predVars b pt).contains u) &&
+    (e.2.sub (extS pt ρ extη)).same (ρ e.1)
 
 /-- 頭で受け取った述語（`pars` のどれか）を、述語の型 `(b, pt)` の入力に渡す（`Sem.PassG` の 3 つ目）。 -/
 def passParB (pars : List (Nat × PredTy)) (ρh ρ : Nat → Term) (b : Nat) (pt : PredTy) (t : Term)
     (τ : Nat → Term) : Bool :=
   pars.any fun (b', pt') =>
     let bs := (predSig b' pt').ins.map (·.binder)
-    t.same (ρh b') && simB (predSig b' pt') (predSig b pt) τ (kapList pt ρ) 0 && (τ b').same (.var b) &&
-    !bs.contains (some b') &&
-    (predOuter pt').all fun v => !bs.contains (some v) && (τ v).vars.all (predOuter pt).contains &&
-      ((τ v).sub ρ).same (ρh v)
+    t.same (ρh b') && simB (predSig b' pt') (predSig b pt) τ (kapList pt ρ) 0 && kapOkB b pt (kapList pt ρ) ρ &&
+    (τ b').same (.var b) && !bs.contains (some b') &&
+    (predOuter pt').all fun v => !bs.contains (some v) &&
+      (τ v).vars.all (fun u => (predOuter pt).contains u || !(predVars b pt).contains u) &&
+      ((τ v).sub (extS pt ρ extη)).same (ρh v)
 
 /-- 述語の型 `(b, pt)` の値として項 `t` を渡す（`Sem.PassA`）: 前に確かめた述語の名前（先に渡す入力は、
 値なら文脈 `Γ` で型を確かめ、述語ならまた同じように確かめる）か、頭で受け取った述語。写しは `w` にある。 -/
@@ -392,13 +402,15 @@ def passArgB (env : Env) (P : Prolog.Program) (K : KParam) (others : List Sig) (
     let τ := ofListTop w.τ
     (match t with
       | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
-        | some f => simB f (predSig b pt) τ (kapList pt ρ) cs.length &&
+        | some f => simB f (predSig b pt) τ (kapList pt ρ) cs.length && kapOkB b pt (kapList pt ρ) ρ &&
           implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f) &&
           (cs.zip f.ins).all (fun (c, a) => match predTy? a.ty, a.binder with
             | none, _ => hasB env K.fuel Γ c a.ty
             | some ptj, some bj =>
-              (predOuter ptj).all (fun v => (τ v).vars.all (predOuter pt).contains) &&
-              passArgB env P K others pars ρh Γ n c bj ptj (fun v => (τ v).sub ρ) ((w.sub.lookup bj).getD default)
+              (predOuter ptj).all (fun v => (τ v).vars.all fun u =>
+                (predOuter pt).contains u || !(predVars b pt).contains u) &&
+              passArgB env P K others pars ρh Γ n c bj ptj (fun v => (τ v).sub (extS pt ρ extη))
+                ((w.sub.lookup bj).getD default)
             | some _, none => true)
         | none => false
       | _ => false) ||

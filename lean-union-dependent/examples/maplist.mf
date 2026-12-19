@@ -36,6 +36,16 @@ mapTwice[F, L, R] :- maplist[F, L, L1], maplist[F, L1, R]
 addTwo :: L : list[nat] -> list[nat]
 addTwo[L, R] :- mapTwice[succP, L, R]
 
+-- 述語を受け取る述語に、述語を先に渡して渡す（リストのリスト）
+incAll2 :: L : list[list[nat]] -> list[list[nat]]
+incAll2[L, R] :- maplist[maplist[succP], L, R]
+
+mapAll2 :: F : (A -> B), L : list[list[A]] -> list[list[B]]
+mapAll2[F, L, R] :- maplist[maplist[F], L, R]
+
+addAll2 :: N : nat, L : list[list[nat]] -> list[list[nat]]
+addAll2[N, L, R] :- mapAll2[plus[N], L, R]
+
 -- 呼び合う述語の間でも渡せる（1 つおきに F を使う）
 mapOdd :: F : (A -> A), L : list[A] -> list[A]
 mapOdd[F, nil, nil]
@@ -48,4 +58,6 @@ mapEven[F, cons[X, L], cons[X, R]] :- mapOdd[F, L, R]
 ?- addAll[succ[succ[zero]], cons[zero, cons[succ[zero], nil]], R]
 ?- addTwo[cons[zero, cons[succ[zero], nil]], R]
 ?- mapOdd[succP, cons[zero, cons[zero, cons[zero, nil]]], R]
+?- incAll2[cons[cons[zero, nil], cons[nil, nil]], R]
+?- addAll2[succ[zero], cons[cons[zero, cons[zero, nil]], nil], R]
 ?- maplist[plus, cons[zero, nil], cons[succ[zero], nil], R]

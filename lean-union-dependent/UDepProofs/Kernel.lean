@@ -605,48 +605,41 @@ theorem vars_closed : (t : Term) → closed t → ∀ u, u ∉ t.vars
     intro ⟨a, ha⟩ _
     exact vars_closed a (h ⟨a, ha⟩ (by simp)) u
 
-theorem kapList_ok {pt : PredTy} {ρ : Nat → Term} : KapOK pt (ofListVar (kapList pt ρ)) ρ := by
+theorem kapOkB_sound {b : Nat} {pt : PredTy} {κl : List (Nat × Term)} {ρ : Nat → Term}
+    (h : kapOkB b pt κl ρ = true) : KapOK b pt (ofListVar κl) ρ extη := by
   intro v hne
-  rcases ofListVar_cases (kapList pt ρ) v with he | hm
+  rcases ofListVar_cases κl v with he | hm
   · exact absurd he hne
-  obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hm
-  split at he
-  · simp only [Option.some.injEq, Prod.mk.injEq] at he
-    obtain ⟨rfl, he⟩ := he
-    rw [← he]
-    rename_i hg
-    exact ⟨hu, fun x hx => absurd hx (vars_closed _ hg x), by rw [sub_closed _ hg]⟩
-  · split at he
-    · rename_i w hw
-      split at he
-      · cases he
-      · simp only [Option.some.injEq, Prod.mk.injEq] at he
-        obtain ⟨rfl, he⟩ := he
-        rw [← he]
-        have hwm := List.mem_of_find?_eq_some hw
-        have hws := List.find?_some hw
-        refine ⟨hu, fun x hx => by simp [Term.vars] at hx; subst hx; exact hwm, ?_⟩
-        simp only [Term.sub]
-        exact same_strip _ _ hws
-    · cases he
+  have := List.all_eq_true.1 h _ hm
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    List.contains_iff_mem] at this
+  obtain ⟨⟨h1, h2⟩, h3⟩ := this
+  refine ⟨h1, fun u hu => ?_, same_strip _ _ h3⟩
+  rcases h2 u hu with h | h
+  · exact .inl h
+  · right; intro hm'
+    have : (predVars b pt).contains u = true := List.contains_iff_mem.2 hm'
+    rw [this] at h; cases h
 
-theorem passParB_sound {pars : List (Nat × PredTy)} {ρh ρ : Nat → Term} {b : Nat} {pt : PredTy} {t : Term}
-    {τ : Nat → Term} (h : passParB pars ρh ρ b pt t τ = true) :
-    ∃ b' pt', (b', pt') ∈ pars ∧ t.strip = (ρh b').strip ∧ ∃ τ κ,
-      Simulates (predSig b' pt') (predSig b pt) τ κ 0 ∧ τ b' = .var b ∧
-      some b' ∉ (predSig b' pt').ins.map (·.binder) ∧
-      (∀ v ∈ predOuter pt', some v ∉ (predSig b' pt').ins.map (·.binder) ∧
-        (∀ u ∈ (τ v).vars, u ∈ predOuter pt) ∧ ((τ v).sub ρ).strip = (ρh v).strip) ∧
-      KapOK pt κ ρ := by
+theorem passParB_sound {env : Env} {P : Prolog.Program} {others : List Sig} {Γ : List (Nat × Term)}
+    {pars : List (Nat × PredTy)} {ρh ρ : Nat → Term} {b : Nat} {pt : PredTy} {t : Term}
+    {τ : Nat → Term} (h : passParB pars ρh ρ b pt t τ = true) : PassA env P others pars ρh Γ t b pt ρ := by
   simp only [passParB, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
-  obtain ⟨⟨b', pt'⟩, hm, ⟨⟨⟨⟨hs, hsim⟩, hτ⟩, hnb⟩, hall⟩⟩ := h
+  obtain ⟨⟨b', pt'⟩, hm, ⟨⟨⟨⟨⟨hs, hsim⟩, hk⟩, hτ⟩, hnb⟩, hall⟩⟩ := h
   have notin : ∀ {x : Option Nat} {l : List (Option Nat)}, l.contains x = false → x ∉ l := by
     intro x l h hm
     rw [List.contains_iff_mem.2 hm] at h; cases h
-  refine ⟨b', pt', hm, same_strip _ _ hs, τ, _, simB_sound hsim, strip_eq_var (same_strip _ _ hτ),
-    notin hnb, fun v hv => ?_, kapList_ok⟩
+  refine .par b' pt' τ _ _ hm (same_strip _ _ hs) (simB_sound hsim) (strip_eq_var (same_strip _ _ hτ))
+    (notin hnb) (fun v hv => ?_) (kapOkB_sound hk)
   obtain ⟨⟨h1, h2⟩, h3⟩ := hall v hv
-  exact ⟨notin h1, fun u hu => by simpa using h2 u hu, same_strip _ _ h3⟩
+  refine ⟨notin h1, fun u hu => ?_, same_strip _ _ h3⟩
+  have := h2 u hu
+  simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at this
+  rcases this with h | h
+  · exact .inl h
+  · right; intro hm'
+    have : (predVars b pt).contains u = true := List.contains_iff_mem.2 hm'
+    rw [this] at h; cases h
 
 theorem passArgB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} {K : KParam}
     {others : List Sig} {pars : List (Nat × PredTy)} {ρh : Nat → Term} {Γ : List (Nat × Term)} :
@@ -663,25 +656,29 @@ theorem passArgB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.P
           have hfm := List.mem_of_find?_eq_some hf
           have hfn : f.name = nm := by simpa using List.find?_some hf
           simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hnm
-          obtain ⟨⟨⟨hsim, hit⟩, hw⟩, hcs⟩ := hnm
-          refine .named f _ _ cs hfm (simB_sound hsim) (implTypedB_sound hwf hwfk hit)
-            (hw.imp id wrapperB_sound) kapList_ok (by simp [Term.strip, hfn]) ?_ ?_ ?_
+          obtain ⟨⟨⟨⟨hsim, hk⟩, hit⟩, hw⟩, hcs⟩ := hnm
+          refine .named f _ _ _ cs hfm (simB_sound hsim) (implTypedB_sound hwf hwfk hit)
+            (hw.imp id wrapperB_sound) (kapOkB_sound hk) (by simp [Term.strip, hfn]) ?_ ?_ ?_
           · intro j h1 h2 hp
             have := all_zip' hcs j h1 h2
             simp only [hp] at this
             exact hasB_sound env _ _ _ _ this
           · intro j h1 h2 ptj bj hp hb v hv u hu
             have := all_zip' hcs j h1 h2
-            simp only [hp, hb, Bool.and_eq_true, List.all_eq_true] at this
-            simpa using this.1 v hv u hu
+            simp only [hp, hb, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+              List.contains_iff_mem] at this
+            rcases this.1 v hv u hu with h | h
+            · exact .inl h
+            · right; intro hm'
+              have : (predVars b pt).contains u = true := List.contains_iff_mem.2 hm'
+              rw [this] at h; cases h
           · intro j h1 h2 ptj bj hp hb
             have := all_zip' hcs j h1 h2
             simp only [hp, hb, Bool.and_eq_true] at this
             exact passArgB_sound hwf hwfk n _ _ _ _ _ this.2
         · simp at hnm
       · simp at hnm
-    · obtain ⟨b', pt', hm, ht, τ, κ, hsim, hτ, hnb, hout, hκ⟩ := passParB_sound hpp
-      exact .par b' pt' τ κ hm ht hsim hτ hnb hout hκ
+    · exact passParB_sound hpp
 
 theorem bodyB_sound {env : Env} {sigs : List Sig}
     {callOk : Nat → List Term → (Nat → Term) → List (Nat × PassW) → List (Nat × Term) → Bool}
