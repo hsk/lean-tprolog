@@ -56,12 +56,16 @@ def bindArg (a : Arg) (t : Term) : M Unit :=
 /-! ## 表示 -/
 
 def showSig (ops : Ops) (s : Sig) : String :=
+  let ty (T : Term) := match arrowOf? T with
+    | some (ai, ao) => s!"({", ".intercalate (ai.map (Prolog.show' ops · s.names))} -> " ++
+        s!"{", ".intercalate (ao.map (Prolog.show' ops · s.names))})"
+    | none => Prolog.show' ops T s.names
   let arg (a : Arg) := match a.binder with
     | some b =>
       -- 読み込みで振った名前（`_`）は書かない
-      if s.names.getD b "?" == "_" then Prolog.show' ops a.ty s.names
-      else s!"{s.names.getD b "?"} : {Prolog.show' ops a.ty s.names}"
-    | none => Prolog.show' ops a.ty s.names
+      if s.names.getD b "?" == "_" then ty a.ty
+      else s!"{s.names.getD b "?"} : {ty a.ty}"
+    | none => ty a.ty
   let ins := ", ".intercalate (s.ins.map arg)
   if s.outs.isEmpty then ins else s!"{ins} -> {", ".intercalate (s.outs.map arg)}"
 
@@ -101,8 +105,52 @@ structure Elab where
   body : List Term := []
 
 /-- 本体のゴールを 1 つ進める。補ったゴールを返す。 -/
-def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) (g : Term) :
+partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) (g : Term) :
     Except String (List (List Term × St) × List Nat) := do
+  -- 述語の引数を呼ぶ: call[F, 入力.., 出力..]
+  if let .node sp (.sym "call") (f :: rest) := g then
+    -- 名前を直接書いたなら、ふつうの呼び出し
+    if let .node _ (.sym n) caps := f then
+      return ← goalStep x used sts (.node sp (.sym n) (caps ++ rest))
+    let .var fv := f | throw s!"{x.label}: call の最初の引数は、述語の引数（変数）か述語の名前にします"
+    let mut res := []
+    let mut outVars : List Nat := []
+    let mut firstErr : Option String := none
+    for (done, s) in sts do
+      let some A := typeOf? s fv | throw s!"{x.label}: call の {x.show {} f} は、述語の型の引数ではありません"
+      let some (ai, ao) := arrowOf? (resolve s.σ A)
+        | throw s!"{x.label}: call の {x.show {} f} の型 {x.show s A} は、述語の型ではありません"
+      unless ai.length + ao.length == rest.length do
+        throw s!"{x.label}: call の {x.show {} f} は、引数を {ai.length + ao.length} 個取ります"
+      let ins := rest.take ai.length
+      let outs := rest.drop ai.length
+      outVars := []
+      for o in outs do
+        match o with
+        | .var v =>
+          if used.contains v || outVars.contains v then
+            throw s!"{x.label}: call の出力 {x.show {} o} は、新しい変数にします"
+          outVars := outVars ++ [v]
+        | _ => throw s!"{x.label}: call の出力 {x.show {} o} は、変数にします"
+      let m : M Term := do
+        let ins' ← (ins.zip ai).mapM fun (t, T) => check x.env .body 60 t T
+        for (v, T) in outVars.zip ao do
+          M.modify fun s => { s with Γ := s.Γ ++ [(v, T)] }
+        freeze
+        return .node sp (.sym "call") (f :: ins' ++ outs)
+      match m s with
+      | r@(_ :: _) => res := res ++ r.map fun (g', s') => (done ++ [g'], s')
+      | [] =>
+        let err := Id.run do
+          let mut cur := s
+          for (t, T) in ins.zip ai do
+            match (check x.env .body 60 t T cur).head? with
+            | some (_, c) => cur := c
+            | none => return mismatch x s!"call の入力" t T cur
+          return s!"{x.label}: call が型に合いません"
+        firstErr := firstErr <|> some err
+    if res.isEmpty then throw (firstErr.getD s!"{x.label}: call が型に合いません")
+    return (res, used ++ outVars)
   let some q := sigOf x.env g | throw s!"{x.label}: 型のない述語を呼んでいます: {x.show {} g}"
   let .node sp l args := g | throw s!"{x.label}: ゴールが述語ではありません"
   let ins := args.take q.ins.length
@@ -306,6 +354,38 @@ where
     | [] => false
     | c :: cs => c.same a || properSub a c || properSubList cs
 
+/-- `call[f[..], ..]` は `f[.., ..]` の呼び出し。 -/
+def directCall : Term → Term
+  | .node sp (.sym "call") (.node _ (.sym n) caps :: rest) => .node sp (.sym n) (caps ++ rest)
+  | g => g
+
+/-- ゴールが述語の引数に渡す述語の番号（名前が同じものはすべて）。渡した述語は、後で呼ばれうる。 -/
+def passedPreds (env : Env) (g : Term) : List Nat :=
+  match sigOf env g, g with
+  | some q, .node _ _ args =>
+    (List.range q.ins.length).flatMap fun i =>
+      match q.ins[i]?, (args[i]? : Option Term) with
+      | some a, some (Term.node _ (.sym f) _) =>
+        if (arrowOf? a.ty).isSome then
+          (List.range env.sigs.length).filter fun k => match env.sigs[k]? with
+            | some s => s.name == f || s.name.startsWith (f ++ "/")
+            | none => false
+        else []
+      | _, _ => []
+  | _, _ => []
+
+/-- 高階に関わる述語: 述語の型の引数を持つか、本体で述語を渡すか `call` を使う。
+意味（`Sem.ValidAt`）と核はまだ高階を扱わないので、物差しと証明書の対象から外す。 -/
+def usesHO (env : Env) (cs : List PClause) : List String :=
+  env.sigs.filterMap fun p =>
+    let hasArrow := p.ins.any fun a => (arrowOf? a.ty).isSome
+    let mine := cs.filter fun c => match sigOf env c.head with
+      | some q => q.name == p.name
+      | none => false
+    let passes := mine.any fun c => c.body.any fun g =>
+      symName g == some "call" || !(passedPreds env g).isEmpty
+    if hasArrow || passes then some p.name else none
+
 /-- 述語の番号ごとの、呼ぶ述語の番号（節の本体から）。 -/
 def callGraph (env : Env) (cs : List PClause) : List (List Nat) :=
   (List.range env.sigs.length).map fun i => match env.sigs[i]? with
@@ -314,9 +394,11 @@ def callGraph (env : Env) (cs : List PClause) : List (List Nat) :=
       let mine := cs.filter fun c => match sigOf env c.head with
         | some q => q.name == p.name
         | none => false
-      mine.flatMap fun c => c.body.filterMap fun g => match sigOf env g with
-        | some q => env.sigs.findIdx? (·.name == q.name)
-        | none => none
+      mine.flatMap fun c => c.body.flatMap fun g =>
+        let direct := match sigOf env (directCall g) with
+          | some q => (env.sigs.findIdx? (·.name == q.name)).toList
+          | none => []
+        direct ++ passedPreds env g
 
 /-- 呼び合う述語の群（強連結成分）。呼ばれる側の群が先に来る順に並べる。 -/
 def sccs (g : List (List Nat)) : List (List Nat) := Id.run do
@@ -344,10 +426,10 @@ def decreasingGroup (env : Env) (grp : List Nat) (cs : List PClause) : Option (L
     | none => []
     | some p => (cs.filter fun c => symName c.head == some p.name).flatMap fun c =>
       let hs := match c.head with | .node _ _ as => as | _ => []
-      c.body.filterMap fun g => match sigOf env g with
+      c.body.filterMap fun g => match sigOf env (directCall g) with
         | some q => match env.sigs.findIdx? (·.name == q.name) with
           | some qi => if grp.contains qi then
-              some (i, qi, hs, match g with | .node _ _ as => as | _ => []) else none
+              some (i, qi, hs, match directCall g with | .node _ _ as => as | _ => []) else none
           | none => none
         | none => none
   let choices := grp.foldr (fun i acc => match env.sigs[i]? with
@@ -394,6 +476,9 @@ def checkAll (src : Source) : Report := Id.run do
         | _ => []
       if let .error e := cover env src.ops p pats then es := es ++ [s!"{p.name}: {e}"]
     let some grp := groups.find? (·.contains i) | continue
+    let passesGroup := cs.any fun c => c.body.any fun g => (passedPreds env g).any grp.contains
+    if passesGroup then
+      es := es ++ [s!"{p.name}: 呼び合う述語（自分も）を、述語の引数に渡しています。停止が確かめられません"]
     let recursive := grp.any fun k => (graph.getD k []).any grp.contains
     if recursive && (decreasingGroup env grp src.clauses).isNone then
       if grp.length == 1 then

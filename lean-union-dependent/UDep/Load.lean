@@ -82,7 +82,8 @@ def addItem (raw : Raw) (t : Tree) : Except Error Raw := do
       | t => (commas t, [])
     let (ins, names) ← readArgs [] ins
     let (outs, names) ← readArgs names outs
-    if env.sigs.any (·.name == n) then throw ⟨sp.start, s!"述語 '{n}' の型が 2 つあります"⟩
+    if env.sigs.any (fun s => s.name == n && s.ins.length + s.outs.length == ins.length + outs.length) then
+      throw ⟨sp.start, s!"述語 '{n}' の、引数が {ins.length + outs.length} 個の型が 2 つあります"⟩
     return { raw with src := { src with env := { env with sigs := env.sigs ++ [{ name := n, nvars := names.length, names, ins, outs }] } } }
   | .node _ (.mix "?-_") [g] =>
     let (goal, names) := toTerm [] g
@@ -178,6 +179,39 @@ def ruleClause (k : Ktor) : Prolog.Clause :=
   { name := k.name, head := addArg k.result (.node none (.sym k.name) (impl ++ ds)),
     body := (k.args.zip ds).map fun (a, d) => addArg a d, nvars := k.nall + k.args.length }
 
+/-! ## 引数の数が違う同じ名前の述語
+
+`maplist :: F : (A -> top), L : list[A]` と `maplist :: F : (A -> B), L : list[A] -> list[B]` のように、
+同じ名前でも引数の数が違えば別の述語。中では `maplist/2`、`maplist/3` と名前を付け替える
+（暗黙の引数を補うと、実行する時の引数の数が重なりうるため）。 -/
+
+def renameGoal (sigs : List Sig) : Term → Term
+  | .node sp (.mix "_,_") [a, b] => .node sp (.mix "_,_") [renameGoal sigs a, renameGoal sigs b]
+  | g@(.node sp (.sym n) args) =>
+    match sigs.find? fun s => s.name == n && s.ins.length + s.outs.length == args.length with
+    | some _ =>
+      if (sigs.filter (·.name == n)).length > 1 then .node sp (.sym s!"{n}/{args.length}") args else g
+    | none => g
+  | g => g
+
+/-- 表示のために、付け替えた名前 `maplist/3` を元の名前に戻す。 -/
+partial def plainNames : Term → Term
+  | .node sp (.sym n) args =>
+    let n' := match n.splitOn "/" with
+      | [a, b] => if b.toNat?.isSome && !a.isEmpty then a else n
+      | _ => n
+    .node sp (.sym n') (args.map plainNames)
+  | .node sp l args => .node sp l (args.map plainNames)
+  | t => t
+
+def overload (sigs : List Sig) (clauses : List PClause) (queries : List Prolog.Query) :
+    List Sig × List PClause × List Prolog.Query :=
+  let many (n : String) := (sigs.filter (·.name == n)).length > 1
+  let sigs' := sigs.map fun s => if many s.name then { s with name := s!"{s.name}/{s.ins.length + s.outs.length}" } else s
+  let cs := clauses.map fun c => { c with head := renameGoal sigs c.head, body := c.body.map (renameGoal sigs) }
+  let qs := queries.map fun q => { q with goal := renameGoal sigs q.goal }
+  (sigs', cs, qs)
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
   let raw ← trees.foldlM addItem {}
@@ -198,9 +232,10 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
     if shapes.contains r.name then throw ⟨r.pos, s!"規則の名前 '{r.name}' は、値の型の構成子と同じです"⟩
     let k ← ruleKtor env r
     env := { env with ktors := env.ktors ++ [k] }
-  let sigs ← (env.sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
+  let (sigs, clauses, queries) := overload env.sigs raw.src.clauses raw.src.queries
+  let sigs ← (sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
   env := { env with sigs }
   let rules := env.ktors.map ruleClause
-  return { raw.src with env, ops, rules }
+  return { raw.src with env, ops, rules, clauses, queries }
 
 end UDep

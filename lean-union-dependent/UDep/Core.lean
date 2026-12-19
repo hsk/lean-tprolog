@@ -226,6 +226,19 @@ def typeOf? (s : St) (x : Nat) : Option Term :=
   | [] => none
   | ts => some (mkInter (ts.map (·.2)))
 
+/-! ## 述語の型（高階の述語の引数）
+
+`F : (A, B -> C)` の型は、`A`、`B` を入力に `C` を出力にする、型を書いた述語。値は述語の名前か、
+入力の先頭を渡した形（`plus[N]`）。データの中には書けない（述語の型の引数にだけ書ける）。 -/
+
+partial def termCommas : Term → List Term
+  | .node _ (.mix "_,_") [a, b] => a :: termCommas b
+  | t => [t]
+
+def arrowOf? : Term → Option (List Term × List Term)
+  | .node _ (.mix "_->_") [i, o] => some (termCommas i, termCommas o)
+  | _ => none
+
 /-- 変数 `x` が型 `T` に入るか。`pat` なら型を足す（複数あれば交差型）。 -/
 def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
   let s ← M.get
@@ -235,7 +248,8 @@ def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
   | .pat, some A => match unifySt s A T with
     | some s' => M.set s'
     | none => M.set { s with Γ := s.Γ ++ [(x, T)] }
-  | .body, some A => sub env 40 [] A T
+  -- 述語の型は、同じ型の時だけ（入力と出力で向きが違うので）
+  | .body, some A => if (arrowOf? T).isSome then unify A T else sub env 40 [] A T
   | .body, none => M.fail
 
 /-- 項 `t` が型 `T` に入るか。判断の構成子に暗黙の引数を補った項を返す。解はいくつもありうる。 -/
@@ -246,6 +260,25 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
   match walk s.σ t with
   | .var x => typeVar env mode x T; return .var x
   | t@(.node sp l args) =>
+    match arrowOf? (walk s.σ T) with
+    | some (ai, ao) =>
+      -- 述語の名前か、入力の先頭を渡した形。渡す述語の残りの引数の型は、述語の型の各々と同じ
+      let .sym f := l | M.fail
+      let n := args.length + ai.length + ao.length
+      let some q := env.sigs.find? (fun q =>
+          (q.name == f || q.name == s!"{f}/{n}") && q.ins.length + q.outs.length == n) | M.fail
+      -- 暗黙の引数のある述語は、実行の時に補えないので渡せない（まだ）
+      unless q.impl.isEmpty && args.length ≤ q.ins.length do M.fail
+      let rest := (q.ins ++ q.outs).drop args.length
+      let restBs := rest.filterMap (·.binder)
+      unless rest.all (fun a => a.ty.vars.all (!restBs.contains ·)) do M.fail
+      let r ← fresh q.nvars
+      for (a, u) in q.ins.zip args do
+        if let some b := a.binder then unify (r (.var b)) u
+      let args' ← (args.zip q.ins).mapM fun (u, a) => go u (r a.ty)
+      for (a, A) in rest.zip (ai ++ ao) do unify (r a.ty) A
+      return .node sp (.sym q.name) args'
+    | none =>
     match shape env (walk s.σ T) with
     | .union a b => M.orElse (go t a) (go t b)
     | .inter a b => do let t' ← go t a; discard (go t b); return t'
@@ -292,6 +325,9 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
 /-- 型が正しいか。索引に型を付ける（`pat` なら索引の変数に型が付く）。 -/
 partial def wfType (env : Env) (mode : Mode) (T : Term) : M Unit := do
   let s ← M.get
+  if let some (ai, ao) := arrowOf? (walk s.σ T) then
+    (ai ++ ao).forM (wfType env mode)
+    return
   match shape env (walk s.σ T) with
   | .var _ | .top | .bot => return ()
   | .union a b | .inter a b => wfType env mode a; wfType env mode b

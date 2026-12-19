@@ -21,7 +21,7 @@ def main (args : List String) : IO UInt32 := do
     for p in r.proved do IO.println s!"証明できた: {p}"
     let program := src.rules ++ r.program
     for q in src.queries do
-      if !quiet then IO.println s!"?- {show' src.ops q.goal q.names}"
+      if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"
       match elabQuery src.env q with
       | .error e => IO.println s!"  エラー: {e}"
       | .ok q' =>
