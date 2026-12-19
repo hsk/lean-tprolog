@@ -179,7 +179,6 @@ def main : IO UInt32 := do
   let mut semInputs := 0
   let mut certOk := 0
   let mut certNg : List String := []
-  let mut certSkip := 0
   for (name, body) in good do
     match run files body with
     | .ok r =>
@@ -188,12 +187,8 @@ def main : IO UInt32 := do
       if let .ok src := UDep.parseSource (header ++ body) files then
         let P := src.rules ++ r.program
         let (gs, ng) := Sem.genProg src.env P
-        let ho := usesHO src.env src.clauses
         if ng.isEmpty && Sem.progB src.env P {} gs then certOk := certOk + src.env.sigs.length
-        else if ng.all ho.contains then
-          certOk := certOk + src.env.sigs.length - ng.length
-          certSkip := certSkip + ng.length
-        else certNg := certNg ++ [s!"{name} {ng.filter (!ho.contains ·)}"]
+        else certNg := certNg ++ [s!"{name} {ng}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   for (name, body, word) in bad do
     match run files body with
@@ -219,10 +214,7 @@ def main : IO UInt32 := do
       let P := src.rules ++ r.program
       let (gs, ng) := Sem.genProg src.env P
       if ng.isEmpty && Sem.progB src.env P {} gs then certOk := certOk + src.env.sigs.length
-      else if ng.all ho.contains then
-        certOk := certOk + src.env.sigs.length - ng.length
-        certSkip := certSkip + ng.length
-      else certNg := certNg ++ [s!"{path} {ng.filter (!ho.contains ·)}"]
+      else certNg := certNg ++ [s!"{path} {ng}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {path}: {e}"
   -- 物差しが反例を見つけること（検査器を通さずに、偽の述語を調べる）
   let wrong := "p :: N : nat -> ev[N]
@@ -238,7 +230,7 @@ p[N, evZ]"
     let (_, bad) := Sem.testValid src.env prog src.ops p
     if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
   | .error e => IO.println s!"✗ {e}"
-  IO.println s!"核が確かめた述語: {certOk} 個（高階に関わるので対象外: {certSkip} 個）"
+  IO.println s!"核が確かめた述語: {certOk} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"{good.length + bad.length + 4} 件中 {fails} 件失敗"

@@ -424,7 +424,7 @@ theorem ofListVar_cases (l : List (Nat × Term)) (v : Nat) :
 theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k : Nat}
     (h : simB f s τ κl k = true) : Simulates f s τ (ofListVar κl) k := by
   simp only [simB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨himp, hil⟩, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hil, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
   have hcap' : ∀ i (h1 : i < k) (h2 : i < f.ins.length), f.ins[i].ty.ground = true ∧
       (match f.ins[i].binder with
         | some v => !(tyVarsB f).contains v
@@ -440,7 +440,7 @@ theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k
   simp only [Bool.and_eq_true] at hin' hout'
   simp only [List.all_eq_true, Option.isNone_iff_eq_none] at hfn hsn
   refine {
-    impl := himp, inLen := hil, outLen := hol
+    inLen := hil, outLen := hol
     capTy := fun i h1 h2 => (hcap' i h1 h2).1
     capBind := fun i h1 h2 v hv => by
       have := (hcap' i h1 h2).2
@@ -468,6 +468,119 @@ theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k
   rcases hfr v (by simpa [fTyVars, tyVarsB] using hv) with h | h
   · rw [ho] at h; cases h
   · exact List.all_eq_true.2 (h x hx)
+
+/-- 判断の型に入る値の索引は、規則の結論の索引の型に入る。 -/
+theorem mem_index {env : Env} (hwf : WF env) (hwfk : WFK env) {x : Term} {sp : Option Mixfix.Span}
+    {fm : String} {us : List Term}
+    (hm : Mem env x (.node sp (.sym fm) us)) (hnd : env.datas.find? (·.name == fm) = none)
+    (hfam : env.fams.any (·.name == fm) = true) {j : Nat} (hj : j < us.length) {A : Term} (hA : closed A)
+    (hI : ∀ kt ∈ env.ktors, symName kt.result = some fm → kt.nall = kt.nimpl ∧
+      ∃ sp' rs r, kt.result = .node sp' (.sym fm) rs ∧ rs[j]? = some r ∧ HasD env (implCtx kt) r A) :
+    Mem env us[j] A := by
+  have hs : shape env (.node sp (.sym fm) us) = .fam fm us := by
+    cases us with
+    | nil => simp at hj
+    | cons u us' => simp [shape, hnd, hfam]
+  obtain ⟨k, σ, sp1, args, rfl, hk, hf, hlen, hil, hσ, hres, _, himpl⟩ := mem_fam_inv hm hs
+  obtain ⟨hna, sp', rs, r, hr, hrj, hd⟩ := hI k hk hf
+  obtain ⟨_, hresv, _, himplv⟩ := hwfk.1 k hk
+  let σ' : Nat → Term := fun v => if v < k.nimpl then args.getD v top else top
+  have hargm : ∀ v (hv : v < k.nimpl), Mem env (args[v]'(by omega)) (k.implTypes[v]'(by omega) |>.sub σ) :=
+    fun v hv => himpl v hv (by omega) (by omega)
+  have hσ'v : ∀ v (hv : v < k.nimpl), σ' v = args[v]'(by omega) := by
+    intro v hv
+    simp [σ', hv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : v < args.length)]
+  have hσ'c : ∀ v, closed (σ' v) := by
+    intro v
+    by_cases hv : v < k.nimpl
+    · rw [hσ'v v hv]; exact (hargm v hv).closed
+    · simp only [σ', hv, if_false]; exact top_closed
+  have hag : ∀ v, v < k.nimpl → (σ v).strip = (σ' v).strip := by
+    intro v hv
+    rw [hσ'v v hv]; exact hσ v hv (by omega)
+  have hsat : Sat env σ' (implCtx k) := by
+    intro y B hyB
+    obtain ⟨i, hi, he⟩ := List.getElem_of_mem hyB
+    simp only [implCtx, List.getElem_zip, List.getElem_range, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    simp only [implCtx, List.length_zip, List.length_range] at hi
+    have hi1 : i < k.nimpl := by omega
+    rw [hσ'v i hi1]
+    refine (hargm i hi1).of_stripT ?_
+    apply sub_strip_congr
+    intro v hv
+    exact hag v (by have := himplv _ (List.getElem_mem _) v hv; omega)
+  have h1 := hasD_sound hwf hσ'c hsat hd
+  rw [sub_closed _ hA] at h1
+  have hrv : ∀ v ∈ r.vars, v < k.nimpl := by
+    intro v hv
+    apply hresv
+    rw [hr]
+    simp only [Term.vars, List.mem_flatMap]
+    exact ⟨⟨r, List.mem_of_getElem? hrj⟩, by simp, hv⟩
+  have hr1 : (r.sub σ).strip = (r.sub σ').strip := sub_strip_congr r fun v hv => hag v (hrv v hv)
+  rw [hr] at hres
+  simp only [Term.sub, Term.strip, Term.node.injEq, List.map_map, true_and] at hres
+  have hl := congrArg (fun l => l[j]?) hres
+  simp only [List.getElem?_map, hrj, List.getElem?_eq_getElem hj, Option.map_some, Option.some.injEq,
+    Function.comp_apply] at hl
+  exact h1.of_strip (by rw [← hr1, hl])
+
+theorem implTypedB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {fuel : Nat} {f : Sig}
+    (h : implTypedB env fuel f = true) : ImplTyped env f := by
+  intro σ xs hσc hlen hmem i hi hi'
+  have := all_zip' h i hi hi'
+  simp only [Bool.and_eq_true, List.any_eq_true] at this
+  obtain ⟨hA, a, ha, hm⟩ := this
+  obtain ⟨i', hi'', rfl⟩ := List.getElem_of_mem ha
+  split at hm
+  · rename_i sp fm us hty
+    obtain ⟨j, hjr, hj⟩ := List.any_eq_true.1 hm
+    simp only [Bool.and_eq_true] at hj
+    obtain ⟨hw, hidx⟩ := hj
+    have hjl : j < us.length := by simpa using hjr
+    have huj : us[j] = .var f.impl[i] := by
+      rw [List.getElem?_eq_getElem hjl] at hw
+      split at hw
+      · rename_i w hw'
+        simp only [Option.some.injEq] at hw'
+        simp only [beq_iff_eq] at hw
+        rw [hw', hw]
+      · simp at hw
+    have hm1 := hmem i' hi'' (by omega)
+    rw [hty] at hm1
+    simp only [Term.sub] at hm1
+    simp only [idxTypedB, Bool.and_eq_true, Option.isNone_iff_eq_none, List.all_eq_true,
+      Bool.or_eq_true, bne_iff_ne, ne_eq] at hidx
+    obtain ⟨⟨hnd, hfam⟩, hkt⟩ := hidx
+    have := mem_index hwf hwfk hm1 hnd hfam (j := j) (by simpa using hjl) hA ?_
+    · simp only [List.getElem_map, huj, Term.sub] at this
+      rwa [sub_closed _ hA]
+    intro kt hkt' hsym
+    rcases hkt kt hkt' with h | h
+    · exact absurd hsym h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨hna, hres⟩ := h
+    refine ⟨hna, ?_⟩
+    split at hres
+    · rename_i sp' fm' rs hr
+      simp only [Bool.and_eq_true, beq_iff_eq] at hres
+      obtain ⟨rfl, hres⟩ := hres
+      split at hres
+      · rename_i r hrj
+        exact ⟨sp', rs, r, hr, hrj, hasB_sound env _ _ _ _ hres⟩
+      · simp at hres
+    · simp at hres
+  · simp at hm
+
+theorem wrapperB_sound {P : Prolog.Program} {f : Sig} (h : wrapperB P f = true) : Wrapper P f := by
+  simp only [wrapperB, List.any_eq_true] at h
+  obtain ⟨c, hc, hm⟩ := h
+  split at hm
+  · rename_i g hb
+    simp only [Bool.and_eq_true] at hm
+    exact ⟨c, hc, same_strip _ _ hm.1, by rw [hb]; simp [same_strip _ _ hm.2]⟩
+  · simp at hm
 
 theorem bodyB_sound {env : Env} {sigs : List Sig}
     {callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → List (Nat × Term) → Bool}
@@ -527,7 +640,7 @@ def doneSigs (sigs : List Sig) (done : List Nat) : List Sig := done.filterMap (s
 
 theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : List Nat}
     {grp : List (Nat × Nat)} {self j : Nat} {V : List Nat}
-    {K : KParam} {cc : CaseCert} {p : Sig} (hp : sigs[self]? = some p)
+    {K : KParam} {cc : CaseCert} {p : Sig} (hwf : WF env) (hwfk : WFK env) (hp : sigs[self]? = some p)
     (h : caseB env P sigs done grp self j V K cc = true) :
     let cl := toCase P p cc
     cl.c ∈ P ∧ (∀ t ∈ cl.ins, Det cl.D0 t) ∧ (∀ v ∈ V, Det cl.D0 (cl.ρ v)) ∧
@@ -535,7 +648,7 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
       ClauseD env ((grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p)
-        (CallsP env (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) cl.ins cl.ρ) p cl.c cl.D0
+        (CallsP env P (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) cl.ins cl.ρ) p cl.c cl.D0
         cl.Γ0 cl.ρ cl.ins cl.outs := by
   cases hc : P[cc.ci]? with
   | none => simp [caseB, hp, hc] at h
@@ -587,9 +700,9 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
           · simp at hpar
       have hcall : ∀ qi q ins ρ' w Γ1, (sigs ++ parSigs p)[qi]? = some q →
           (callOkB done grp j (headIns p c) (ofListTop cc.ρ) sigs.length (sigPars p) qi ins ρ' &&
-            passB env K (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w Γ1) = true →
+            passB env P K (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w Γ1) = true →
           q ∈ (grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p ∧
-            CallsP env (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
+            CallsP env P (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
               (ofListTop cc.ρ) q ins ρ' Γ1 := by
         intro qi q ins ρ' w Γ1 hq hok
         simp only [Bool.and_eq_true] at hok
@@ -610,11 +723,13 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
             · rename_i f hf
               have hfm := List.mem_of_find?_eq_some hf
               have hfn : f.name = nm := by simpa using List.find?_some hf
-              rw [Bool.and_eq_true] at hnm
-              refine ⟨f, hfm, _, _, cs, simB_sound hnm.1, ?_, by simp [Term.strip, hfn], ?_⟩
+              simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hnm
+              obtain ⟨⟨⟨hsim, hcs⟩, hit⟩, hw⟩ := hnm
+              refine ⟨f, hfm, _, _, cs, simB_sound hsim, implTypedB_sound hwf hwfk hit,
+                hw.imp id wrapperB_sound, ?_, by simp [Term.strip, hfn], ?_⟩
               rotate_left
               · intro k h1 h2
-                exact hasB_sound env _ _ _ _ (all_zip' hnm.2 k h1 h2)
+                exact hasB_sound env _ _ _ _ (all_zip' hcs k h1 h2)
               intro v hc
               rcases ofListVar_cases _ v with he | hm
               · rw [he] at hc; simp [closed, Term.ground] at hc
@@ -675,7 +790,7 @@ theorem predB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Prog
     (pc.cases.map (toCase P p))
     (fun cl hcl => by
       obtain ⟨cc, hcc, rfl⟩ := List.mem_map.1 hcl
-      exact caseB_sound hp (hcases cc hcc))
+      exact caseB_sound hwf hwfk hp (hcases cc hcc))
     ?_
   have e : ((pc.cases.map (toCase P p)).map fun cl => (pc.V.map cl.ρ, cl.Γ0)) =
       pc.cases.map fun cc => (pc.V.map (ofListTop cc.ρ), cc.Γ0) := by

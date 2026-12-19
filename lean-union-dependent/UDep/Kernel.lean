@@ -298,8 +298,7 @@ def callOkB (done : List Nat) (grp : List (Nat × Nat)) (j : Nat) (hIns : List T
     | some (b, pt) => (b :: predOuter pt).all fun v => (ρ v).same (ρh v)
     | none => false)
 
-/-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
-そのまま渡すことだけを許す。型の局所でない変数は、頭と同じ。 -/
+/-- 述語の型 `f` に出てくる型の変数。 -/
 def tyVarsB (f : Sig) : List Nat := (f.ins ++ f.outs).flatMap (·.ty.vars)
 
 /-- 述語 `f` の型を写し `τ` で `s` に重ねられる（`Sem.Simulates`）。 -/
@@ -312,7 +311,7 @@ def bindOkB (f : Sig) (τ : Nat → Term) (fa sa : Arg) : Bool := match fa.binde
 def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : Bool :=
   let bindOk := bindOkB f τ
   let κ := ofListVar κl
-  f.impl.isEmpty && decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
+  decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
   (f.ins.take k).all (fun a => a.ty.ground && match a.binder with
     | some v => !(tyVarsB f).contains v
     | none => true) &&
@@ -324,9 +323,37 @@ def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : 
   (tyVarsB f).all fun v => !(f.outs.all fun a => a.binder != some v) ||
     (τ v).vars.all fun x => s.outs.all fun a => a.binder != some x
 
+/-- 規則の暗黙の引数の文脈。 -/
+def implCtx (k : Ktor) : List (Nat × Term) := (List.range k.nimpl).zip k.implTypes
+
+/-- 族 `fm` の `j` 番目の索引は、どの規則の結論でも型 `A` に入る（規則に型の引数はない）。 -/
+def idxTypedB (env : Env) (fuel : Nat) (fm : String) (j : Nat) (A : Term) : Bool :=
+  (env.datas.find? (·.name == fm)).isNone && env.fams.any (·.name == fm) &&
+  env.ktors.all fun kt => symName kt.result != some fm || (kt.nall == kt.nimpl && match kt.result with
+    | .node _ (.sym fm') rs => fm' == fm && match rs[j]? with
+      | some r => hasB env fuel (implCtx kt) r A
+      | none => false
+    | _ => false)
+
+/-- 述語 `f` の暗黙の引数は、閉じた型を持ち、入力の判断の型の索引にそのまま出てくる。 -/
+def implTypedB (env : Env) (fuel : Nat) (f : Sig) : Bool :=
+  (f.impl.zip f.implTypes).all fun (v, A) => A.ground && f.ins.any fun a => match a.ty with
+    | .node _ (.sym fm) us => (List.range us.length).any fun j =>
+      (match us[j]? with | some (.var w) => w == v | _ => false) && idxTypedB env fuel fm j A
+    | _ => false
+
+/-- 中継ぎの節 `f[xs] :- f[is, xs]` がプログラムにある。 -/
+def wrapperB (P : Prolog.Program) (f : Sig) : Bool :=
+  let n := f.ins.length + f.outs.length
+  P.any fun c => match c.body with
+    | [g] => c.head.same (.node none (.sym f.name) ((List.range n).map .var)) &&
+      g.same (.node none (.sym f.name) ((List.range f.impl.length).map (fun i => .var (n + i)) ++
+        (List.range n).map .var))
+    | _ => false
+
 /-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
 そのまま渡す（型の局所でない変数は、頭と同じ）か、前の群の述語の名前を渡す（写しは `w` にある）。 -/
-def passB (env : Env) (K : KParam) (qs : List Sig) (others : List Sig) (self : Nat) (ρh : Nat → Term)
+def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others : List Sig) (self : Nat) (ρh : Nat → Term)
     (qi : Nat) (ins : List Term) (ρ : Nat → Term) (w : List (Nat × List (Nat × Term)))
     (Γ : List (Nat × Term)) : Bool :=
   match qs[qi]? with
@@ -337,7 +364,8 @@ def passB (env : Env) (K : KParam) (qs : List Sig) (others : List Sig) (self : N
         | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
           | some f => simB f (predSig b pt) (ofListTop ((w.lookup b).getD []))
               ((predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else none) cs.length &&
-            (cs.zip f.ins).all (fun (c, a) => hasB env K.fuel Γ c a.ty)
+            (cs.zip f.ins).all (fun (c, a) => hasB env K.fuel Γ c a.ty) &&
+            implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f)
           | none => false
         | _ => false)
     | _, _ => true
@@ -357,7 +385,7 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
     (match bodyB env (sigs ++ parSigs p)
         (fun qi ins' ρ' w Γ => callOkB done grp j ins ρ sigs.length (sigPars p) qi ins' ρ' &&
-          passB env K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) self ρ qi ins' ρ' w Γ)
+          passB env P K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) self ρ qi ins' ρ' w Γ)
         K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
       | none => false)

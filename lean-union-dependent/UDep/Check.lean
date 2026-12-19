@@ -388,7 +388,7 @@ def passedPreds (env : Env) (g : Term) : List Nat :=
   | _, _ => []
 
 /-- 高階に関わる述語: 述語の型の引数を持つか、本体で述語を渡すか `call` を使う。
-意味（`Sem.ValidAt`）と核はまだ高階を扱わないので、物差しと証明書の対象から外す。 -/
+物差し（並べた入力で実行する）は述語の値を作れないので、対象から外す（証明書は核が確かめる）。 -/
 def usesHO (env : Env) (cs : List PClause) : List String :=
   env.sigs.filterMap fun p =>
     let hasArrow := p.ins.any fun a => (predTy? a.ty).isSome
