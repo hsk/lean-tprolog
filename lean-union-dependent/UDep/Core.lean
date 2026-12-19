@@ -249,13 +249,15 @@ def PredTy.toTerm (p : PredTy) : Term :=
   .node none (.sym "#pred") [.node none (.sym "#vars") p.locals,
     .node none (.sym "#ins") (p.ins.map arg), .node none (.sym "#outs") (p.outs.map arg)]
 
+/-- 述語の型の引数 `#arg[名前, 型]` か `#arg[型]`。 -/
+def predArg : Term → Option (Option Term × Term)
+  | .node _ _ [v, t] => some (some v, t)
+  | .node _ _ [t] => some (none, t)
+  | _ => none
+
 def predTy? : Term → Option PredTy
   | .node _ (.sym "#pred") [.node _ _ ls, .node _ _ is, .node _ _ os] =>
-    let arg : Term → Option (Option Term × Term) := fun
-      | .node _ _ [v, t] => some (some v, t)
-      | .node _ _ [t] => some (none, t)
-      | _ => none
-    do return { locals := ls, ins := ← is.mapM arg, outs := ← os.mapM arg }
+    do return { locals := ls, ins := ← is.mapM predArg, outs := ← os.mapM predArg }
   | _ => none
 
 /-- 局所の変数を、新しい変数にする。 -/

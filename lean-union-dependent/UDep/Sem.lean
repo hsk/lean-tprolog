@@ -103,11 +103,25 @@ def predVars (b : Nat) (pt : PredTy) : List Nat := b :: ptVars pt
 /-- 外の変数は `ρ`、ほかは `η` で写す。 -/
 def extS (pt : PredTy) (ρ η : Nat → Term) (u : Nat) : Term := if u ∈ predOuter pt then ρ u else η u
 
-/-- 値 `t` は、型の変数の値 `σ` のもとで、述語の型 `pt` の証明である: 局所の変数をどう決めても、
+/-- 一階の述語の型（入力に述語を取らない）。 -/
+def FOPred (pt : PredTy) : Prop := ∀ a ∈ pt.ins, predTy? a.2 = none
+
+/-- 値 `t` は、述語の型 `pt` の、何も仮定しない証明である: 局所の変数をどう決めても、
 `call[t, 入力.., 出力..]` について述語として証明になっている。 -/
-def PredOK (env : Env) (P : Prolog.Program) (t : Term) (b : Nat) (pt : PredTy) (σ : Nat → Term) : Prop :=
+def PredOK1 (env : Env) (P : Prolog.Program) (t : Term) (b : Nat) (pt : PredTy) (σ : Nat → Term) : Prop :=
   ∀ σ' : Nat → Term, (∀ v ∈ predOuter pt, (σ' v).strip = (σ v).strip) → (σ' b).strip = t.strip →
     ∀ xs, ValidWith env P (predSig b pt) σ' xs True
+
+/-- 述語 `p` の、一階の述語の型の入力には、何も仮定しない証明が渡されている。 -/
+def PredsOK1 (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=
+  ∀ i (h : i < p.ins.length) (h' : i < xs.length) pt b, predTy? p.ins[i].ty = some pt → FOPred pt →
+    p.ins[i].binder = some b → PredOK1 env P xs[i] b pt σ
+
+/-- 値 `t` は、型の変数の値 `σ` のもとで、述語の型 `pt` の証明である: 局所の変数をどう決めても、
+`call[t, 入力.., 出力..]` について、受け取る（一階の）述語が証明なら、述語として証明になっている。 -/
+def PredOK (env : Env) (P : Prolog.Program) (t : Term) (b : Nat) (pt : PredTy) (σ : Nat → Term) : Prop :=
+  ∀ σ' : Nat → Term, (∀ v ∈ predOuter pt, (σ' v).strip = (σ v).strip) → (σ' b).strip = t.strip →
+    ∀ xs, ValidWith env P (predSig b pt) σ' xs (PredsOK1 env P (predSig b pt) σ' xs)
 
 /-- 述語 `p` の、述語の型の入力には、証明が渡されている。 -/
 def PredsOK (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=

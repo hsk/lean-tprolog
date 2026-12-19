@@ -421,10 +421,21 @@ theorem ofListVar_cases (l : List (Nat × Term)) (v : Nat) :
   | none => left; rfl
   | some t => right; exact lookup_mem hl
 
+theorem predMatchB_sound {pf ps : PredTy} {τ κ : Nat → Term} (h : predMatchB pf ps τ κ = true) :
+    PredMatch pf ps τ κ := by
+  simp only [predMatchB, foB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    Option.isNone_iff_eq_none, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hff, hfs⟩, hlf⟩, hls⟩, hbf⟩, hbs⟩, hil⟩, hol⟩, hti⟩, hto⟩ := h
+  refine ⟨hff, hfs, hlf, hls, hbf, hbs, hil, hol, fun j h1 h2 => ?_, fun j h1 h2 => ?_⟩
+  · exact same_strip _ _ (all_zip' (p := fun (c, d) => (c.2.sub τ).same (d.2.sub κ))
+      (List.all_eq_true.2 hti) j h1 h2)
+  · exact same_strip _ _ (all_zip' (p := fun (c, d) => (c.2.sub τ).same (d.2.sub κ))
+      (List.all_eq_true.2 hto) j h1 h2)
+
 theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k : Nat}
     (h : simB env fuel f s τ κl k = true) : Simulates env f s τ (ofListVar κl) k := by
   simp only [simB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hil, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hil, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hind⟩, hond⟩, hfr⟩ := h
   have hcap' : ∀ i (h1 : i < k) (h2 : i < f.ins.length), (match predTy? f.ins[i].ty with
       | some pt => (predOuter pt).all fun v => !(f.ins.map (·.binder)).contains (some v)
       | none => f.ins[i].ty.ground) = true ∧
@@ -440,7 +451,6 @@ theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl
     simpa only [List.getElem_drop] using this
   have hout' := fun i h1 h2 => all_zip' hout i h1 h2
   simp only [Bool.and_eq_true] at hin' hout'
-  simp only [List.all_eq_true, Option.isNone_iff_eq_none] at hfn hsn
   refine {
     inLen := hil, outLen := hol
     capTy := fun i h1 h2 hp => by
@@ -460,13 +470,29 @@ theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl
       intro hm
       have : (tyVarsB f).contains v = true := List.contains_iff_mem.2 (by simpa [fTyVars, tyVarsB] using hm)
       simp_all
-    inTy := fun i h1 h2 => subB_sound env _ _ _ _ (hin' i h1 h2).1
+    inTy := fun i h1 h2 hpf => by
+      have := (hin' i h1 h2).1
+      unfold inOkB at this
+      rw [hpf] at this
+      cases hps : predTy? s.ins[i].ty with
+      | none => rw [hps] at this; exact ⟨rfl, subB_sound env _ _ _ _ this⟩
+      | some _ => rw [hps] at this; cases this
+    inPred := fun i h1 h2 pf hpf => by
+      have := (hin' i h1 h2).1
+      unfold inOkB at this
+      rw [hpf] at this
+      cases hps : predTy? s.ins[i].ty with
+      | none => rw [hps] at this; cases this
+      | some ps =>
+        rw [hps, Bool.and_eq_true] at this
+        obtain ⟨hu, hm⟩ := this
+        cases hb : s.ins[i].binder with
+        | none => rw [hb] at hu; cases hu
+        | some u =>
+          simp only [hb] at hu
+          refine ⟨ps, u, rfl, rfl, fun hm' => ?_, predMatchB_sound hm⟩
+          simp only [List.contains_iff_mem.2 hm'] at hu; cases hu
     outTy := fun i h1 h2 => subB_sound env _ _ _ _ (hout' i h1 h2).1
-    fNoPred := fun i h1 h2 => by
-      have hl : i - k < (f.ins.drop k).length := by simp; omega
-      have := hfn (f.ins.drop k)[i - k] (List.getElem_mem hl)
-      simpa [List.getElem_drop, Nat.add_sub_cancel' h2] using this
-    sNoPred := hsn
     inBind := fun i h1 h2 => bindOkB_sound (hin' i h1 h2).2
     outBind := fun i h1 h2 => bindOkB_sound (hout' i h1 h2).2
     inNd := hind, outNd := hond

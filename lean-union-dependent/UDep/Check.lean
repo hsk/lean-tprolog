@@ -56,15 +56,21 @@ def bindArg (a : Arg) (t : Term) : M Unit :=
 
 /-! ## 表示 -/
 
+partial def showSigTy (ops : Ops) (names : List String) (T : Term) : String :=
+  match predTy? T with
+  | some pt =>
+    let one : Option Term × Term → String := fun (b, A) =>
+      let sv := match b with
+        | some v => Prolog.show' ops v names
+        | none => "_"
+      -- 読み込みで振った名前（`_`）は書かない
+      if sv == "_" then showSigTy ops names A else s!"{sv} : {showSigTy ops names A}"
+    let os := if pt.outs.isEmpty then "" else s!" -> {", ".intercalate (pt.outs.map one)}"
+    s!"({", ".intercalate (pt.ins.map one)}{os})"
+  | none => Prolog.show' ops T names
+
 def showSig (ops : Ops) (s : Sig) : String :=
-  let ty (T : Term) := match predTy? T with
-    | some pt =>
-      let one : Option Term × Term → String := fun (b, A) => match b with
-        | some v => s!"{Prolog.show' ops v s.names} : {Prolog.show' ops A s.names}"
-        | none => Prolog.show' ops A s.names
-      let os := if pt.outs.isEmpty then "" else s!" -> {", ".intercalate (pt.outs.map one)}"
-      s!"({", ".intercalate (pt.ins.map one)}{os})"
-    | none => Prolog.show' ops T s.names
+  let ty (T : Term) := showSigTy ops s.names T
   let arg (a : Arg) := match a.binder with
     | some b =>
       -- 読み込みで振った名前（`_`）は書かない
@@ -104,16 +110,40 @@ def dispNames (base : List String) (ts : List Term) : List String :=
 partial def showTy (ops : Ops) (names : List String) (T : Term) : String :=
   match predTy? T with
   | some pt =>
-    let one : Option Term × Term → String := fun (b, A) => match b with
-      | some v => s!"{Prolog.show' ops v names} : {showTy ops names A}"
-      | none => showTy ops names A
+    -- 名前が型のどこにも出てこないなら書かない（読み込みで振った名前など）
+    let used := (pt.ins ++ pt.outs).flatMap (·.2.vars)
+    let one : Option Term × Term → String := fun (b, A) =>
+      let sv := match b with
+        | some (.var v) => if used.contains v then Prolog.show' ops (.var v) names else "_"
+        | some v => Prolog.show' ops v names
+        | none => "_"
+      if sv == "_" then showTy ops names A else s!"{sv} : {showTy ops names A}"
     let os := if pt.outs.isEmpty then "" else s!" -> {", ".intercalate (pt.outs.map one)}"
     s!"({", ".intercalate (pt.ins.map one)}{os})"
-  | none => Prolog.show' ops (plainNames T) names
+  | none =>
+    -- `?A` は読み直せない名前なので、仮の名前で書いてから置き換える
+    let tmp := names.zipIdx.map fun (n, i) => if n.startsWith "?" then s!"QQ{i}QQ" else n
+    let out := Prolog.show' ops (plainNames T) tmp
+    names.zipIdx.foldl (fun acc (n, i) =>
+      if n.startsWith "?" then acc.replace s!"QQ{i}QQ" n else acc) out
+
+/-- 述語の型の、型のどこにも出てこない名前（読み込みで振った名前など）を落とす。 -/
+partial def dropUnusedBinders : Term → Term
+  | t@(.node sp l args) => match predTy? t with
+    | some pt =>
+      let used := (pt.ins ++ pt.outs).flatMap (·.2.vars)
+      let f : Option Term × Term → Option Term × Term := fun (b, A) =>
+        let b' := match b with
+          | some (.var v) => if used.contains v then b else none
+          | _ => b
+        (b', dropUnusedBinders A)
+      PredTy.toTerm { pt with ins := pt.ins.map f, outs := pt.outs.map f }
+    | none => .node sp l (args.map dropUnusedBinders)
+  | t => t
 
 /-- いくつかの項を、名前を揃えて表示する。 -/
 def Ctx.showMany (x : Ctx) (s : St) (ts : List Term) : List String :=
-  let ts := ts.map fun t => hide x.env (resolve s.σ t)
+  let ts := ts.map fun t => dropUnusedBinders (hide x.env (resolve s.σ t))
   let names := dispNames x.c.names ts
   ts.map (showTy x.ops names)
 

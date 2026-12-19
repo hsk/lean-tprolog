@@ -456,6 +456,77 @@ theorem wrapper_derivable {P : Prolog.Program} {f : Sig} (hw : Wrapper P f) {vs 
     simp only [List.getElem_cons_zero, Term.sub, List.map_append]
     rw [hvs, has]
 
+theorem mapM_mem {α β} {f : α → Option β} : ∀ {l : List α} {r : List β}, l.mapM f = some r →
+    ∀ y ∈ r, ∃ x ∈ l, f x = some y
+  | [], r, h, y, hy => by simp at h; subst h; simp at hy
+  | a :: l, r, h, y, hy => by
+    cases ha : f a with
+    | none => simp [List.mapM_cons, ha] at h
+    | some b =>
+      cases hl : l.mapM f with
+      | none => simp [List.mapM_cons, ha, hl] at h
+      | some bs =>
+        simp [List.mapM_cons, ha, hl] at h
+        subst h
+        rcases List.mem_cons.1 hy with rfl | hy
+        · exact ⟨a, List.mem_cons_self .., ha⟩
+        · obtain ⟨x, hx, hfx⟩ := mapM_mem hl y hy
+          exact ⟨x, List.mem_cons_of_mem _ hx, hfx⟩
+
+theorem mem_vars_node {sp l} {as : List Term} {v : Nat} :
+    v ∈ (Term.node sp l as).vars ↔ ∃ a ∈ as, v ∈ a.vars := by
+  simp [Term.vars]
+
+theorem predArg_vars {x : Term} {c : Option Term × Term} (h : predArg x = some c) :
+    (∀ v ∈ c.2.vars, v ∈ x.vars) ∧ ∀ v ∈ c.1.toList.flatMap Term.vars, v ∈ x.vars := by
+  unfold predArg at h
+  split at h <;> simp at h <;> subst h
+  all_goals
+    constructor <;> intro v hv
+    all_goals simp at hv
+    all_goals rw [mem_vars_node]
+    all_goals simp [hv]
+
+theorem predTy_vars {T : Term} {pt : PredTy} (h : predTy? T = some pt) :
+    ∀ c ∈ pt.ins ++ pt.outs, (∀ v ∈ c.2.vars, v ∈ T.vars) ∧
+      ∀ v ∈ c.1.toList.flatMap Term.vars, v ∈ T.vars := by
+  unfold predTy? at h
+  split at h
+  · rename_i sp sp1 l1 ls sp2 l2 is sp3 l3 os
+    cases hi : is.mapM predArg with
+    | none => simp [hi] at h
+    | some ins =>
+    cases ho : os.mapM predArg with
+    | none => simp [hi, ho] at h
+    | some outs =>
+    simp [hi, ho] at h
+    subst h
+    intro c hc
+    have hT : ∀ x ∈ is ++ os, ∀ v ∈ x.vars, v ∈ (Term.node sp (.sym "#pred")
+        [.node sp1 l1 ls, .node sp2 l2 is, .node sp3 l3 os]).vars := by
+      intro x hx v hv
+      rw [mem_vars_node]
+      rcases List.mem_append.1 hx with hx | hx
+      · exact ⟨Term.node sp2 l2 is, by simp, mem_vars_node.2 ⟨x, hx, hv⟩⟩
+      · exact ⟨Term.node sp3 l3 os, by simp, mem_vars_node.2 ⟨x, hx, hv⟩⟩
+    obtain ⟨x, hx, hpx⟩ : ∃ x ∈ is ++ os, predArg x = some c := by
+      rcases List.mem_append.1 hc with hc | hc
+      · obtain ⟨x, hx, e⟩ := mapM_mem hi c hc; exact ⟨x, List.mem_append_left _ hx, e⟩
+      · obtain ⟨x, hx, e⟩ := mapM_mem ho c hc; exact ⟨x, List.mem_append_right _ hx, e⟩
+    obtain ⟨h1, h2⟩ := predArg_vars hpx
+    exact ⟨fun v hv => hT x hx v (h1 v hv), fun v hv => hT x hx v (h2 v hv)⟩
+  · simp at h
+
+/-- 一階で、局所の変数も名前も持たない述語の型 `pf`、`ps` は、写し `τ`、`κ` で同じ型になる。 -/
+def PredMatch (pf ps : PredTy) (τ κ : Nat → Term) : Prop :=
+  FOPred pf ∧ FOPred ps ∧ pf.locals = [] ∧ ps.locals = [] ∧
+  (∀ c ∈ pf.ins ++ pf.outs, c.1 = none) ∧ (∀ c ∈ ps.ins ++ ps.outs, c.1 = none) ∧
+  pf.ins.length = ps.ins.length ∧ pf.outs.length = ps.outs.length ∧
+  (∀ j (h : j < pf.ins.length) (h' : j < ps.ins.length),
+    ((pf.ins[j].2).sub τ).strip = ((ps.ins[j].2).sub κ).strip) ∧
+  (∀ j (h : j < pf.outs.length) (h' : j < ps.outs.length),
+    ((pf.outs[j].2).sub τ).strip = ((ps.outs[j].2).sub κ).strip)
+
 /-- `κ` は、`s` の型の変数のいくつかを、呼ぶ所で決まった項に決める（外の変数。閉じた値か、同じ値に
 決まったほかの外の変数）。 -/
 structure Simulates (env : Env) (f s : Sig) (τ κ : Nat → Term) (k : Nat) : Prop where
@@ -468,15 +539,17 @@ structure Simulates (env : Env) (f s : Sig) (τ κ : Nat → Term) (k : Nat) : P
     ∀ v ∈ predOuter pt, some v ∉ f.ins.map (·.binder)
   capBind : ∀ i (h : i < k) (h' : i < f.ins.length) v, f.ins[i].binder = some v → v ∉ fTyVars f
   /-- 入力は広げてよく、出力は狭めてよい（部分型）。 -/
-  inTy : ∀ i (h : k + i < f.ins.length) (h' : i < s.ins.length),
-    SubD env [] (s.ins[i].ty.sub κ) (f.ins[k + i].ty.sub τ)
+  inTy : ∀ i (h : k + i < f.ins.length) (h' : i < s.ins.length), predTy? f.ins[k + i].ty = none →
+    predTy? s.ins[i].ty = none ∧ SubD env [] (s.ins[i].ty.sub κ) (f.ins[k + i].ty.sub τ)
+  /-- 述語の型の入力（入力に述語を取る述語の型）: 一階で、局所の変数も名前も持たず、写すと同じ型。
+  `s` の側は名前を持ち、その名前は型に出てこない。 -/
+  inPred : ∀ i (h : k + i < f.ins.length) (h' : i < s.ins.length) pf, predTy? f.ins[k + i].ty = some pf →
+    ∃ ps u, predTy? s.ins[i].ty = some ps ∧ s.ins[i].binder = some u ∧ u ∉ predOuter ps ∧
+      PredMatch pf ps τ κ
   outTy : ∀ i (h : i < f.outs.length) (h' : i < s.outs.length),
     SubD env [] (f.outs[i].ty.sub τ) (s.outs[i].ty.sub κ)
   kap : ∀ v, κ v = .var v ∨ ((s.outs.all fun a => a.binder != some v) = true ∧
     ∀ u ∈ (κ v).vars, (s.outs.all fun a => a.binder != some u) = true)
-  /-- 述語の型の入力は、先に渡したものだけ。 -/
-  fNoPred : ∀ i (h : i < f.ins.length), k ≤ i → predTy? f.ins[i].ty = none
-  sNoPred : ∀ a ∈ s.ins, predTy? a.ty = none
   /-- `f` の入力の名前は、型に出てこないか、`s` の同じ位置の名前に写る。 -/
   inBind : ∀ i (h : k + i < f.ins.length) (h' : i < s.ins.length) v, f.ins[k + i].binder = some v →
     v ∉ fTyVars f ∨ ∃ x, s.ins[i].binder = some x ∧ τ v = .var x
@@ -548,6 +621,115 @@ theorem kap_sub {κ : Nat → Term}
   intro v _
   exact h v
 
+theorem ValidWith.mono {env : Env} {P : Prolog.Program} {p : Sig} {σ : Nat → Term} {xs : List Term}
+    {E1 E2 : Prop} (h : ValidWith env P p σ xs E1) (hE : E2 → E1) : ValidWith env P p σ xs E2 :=
+  fun a b c d e f g => h a b c d e f (hE g)
+
+theorem PredOK1.congr {env : Env} {P : Prolog.Program} {t : Term} {b : Nat} {pt : PredTy}
+    {σ1 σ2 : Nat → Term} (h : PredOK1 env P t b pt σ1)
+    (hag : ∀ v ∈ predOuter pt, (σ1 v).strip = (σ2 v).strip) : PredOK1 env P t b pt σ2 :=
+  fun σ' hag' hb xs => h σ' (fun v hv => (hag' v hv).trans (hag v hv).symm) hb xs
+
+/-- 何も仮定しない証明は、証明。 -/
+theorem PredOK1.toOK {env : Env} {P : Prolog.Program} {t : Term} {b : Nat} {pt : PredTy}
+    {σ : Nat → Term} (h : PredOK1 env P t b pt σ) : PredOK env P t b pt σ :=
+  fun σ' hag hb xs => fun a b c d e f _ => h σ' hag hb xs a b c d e f trivial
+
+/-- 一階の述語の型なら、証明は何も仮定しない証明。 -/
+theorem PredOK.toOK1 {env : Env} {P : Prolog.Program} {t : Term} {b : Nat} {pt : PredTy}
+    {σ : Nat → Term} (hfo : FOPred pt) (h : PredOK env P t b pt σ) : PredOK1 env P t b pt σ :=
+  fun σ' hag hb xs => fun a b' c d e f _ => h σ' hag hb xs a b' c d e f (by
+    intro i hi _ pt' _ hp
+    simp only [predSig, List.getElem_map] at hp
+    have := hfo _ (List.getElem_mem (by simpa [predSig] using hi))
+    rw [this] at hp; cases hp)
+
+theorem PredsOK.toOK1 {env : Env} {P : Prolog.Program} {p : Sig} {σ : Nat → Term} {xs : List Term}
+    (h : PredsOK env P p σ xs) : PredsOK1 env P p σ xs :=
+  fun i hi hi' pt b hpt hfo hb => (h i hi hi' pt b hpt hb).toOK1 hfo
+
+theorem outer_of_vars {pt : PredTy} (hl : pt.locals = []) {c : Option Term × Term}
+    (hc : c ∈ pt.ins ++ pt.outs) {v : Nat} (hv : v ∈ c.2.vars) : v ∈ predOuter pt := by
+  simp only [predOuter, hl, List.filterMap_nil, List.mem_filter, List.mem_flatMap]
+  exact ⟨⟨c, hc, by simp [hv]⟩, by simp⟩
+
+theorem outer_vars {pt : PredTy} {v : Nat} (hv : v ∈ predOuter pt) :
+    ∃ c ∈ pt.ins ++ pt.outs, v ∈ c.1.toList.flatMap Term.vars ∨ v ∈ c.2.vars := by
+  simp only [predOuter, List.mem_filter, List.mem_flatMap] at hv
+  obtain ⟨⟨c, hc, hv⟩, _⟩ := hv
+  exact ⟨c, hc, by simpa [List.mem_append] using hv⟩
+
+/-- 一階で局所の変数も名前もない述語の型どうしは、写した型が同じなら、何も仮定しない証明が移る。 -/
+theorem predOK1_transport {env : Env} {P : Prolog.Program} {t : Term} {ps pf : PredTy} {bs bf : Nat}
+    {σs σf : Nat → Term} (hfs : FOPred ps) (hff : FOPred pf) (hls : ps.locals = []) (hlf : pf.locals = [])
+    (hbs : ∀ c ∈ ps.ins ++ ps.outs, c.1 = none) (hbf : ∀ c ∈ pf.ins ++ pf.outs, c.1 = none)
+    (hbo : bs ∉ predOuter ps) (hil : pf.ins.length = ps.ins.length) (hol : pf.outs.length = ps.outs.length)
+    (hti : ∀ j (h : j < pf.ins.length) (h' : j < ps.ins.length),
+      ((pf.ins[j].2).sub σf).strip = ((ps.ins[j].2).sub σs).strip)
+    (hto : ∀ j (h : j < pf.outs.length) (h' : j < ps.outs.length),
+      ((pf.outs[j].2).sub σf).strip = ((ps.outs[j].2).sub σs).strip)
+    (hσs : ∀ v, closed (σs v)) (h : PredOK1 env P t bs ps σs) : PredOK1 env P t bf pf σf := by
+  intro σf' hag hb xs
+  let σs' : Nat → Term := fun v => if v = bs then σf' bf else σs v
+  have hs := h σs' (fun v hv => by
+      simp only [σs']; rw [if_neg (fun e : v = bs => hbo (e ▸ hv))]) (by simp only [σs', if_pos rfl]; exact hb) xs
+  -- 写した型は同じ
+  have eqT : ∀ (cs cf : Option Term × Term), cs ∈ ps.ins ++ ps.outs → cf ∈ pf.ins ++ pf.outs →
+      (cf.2.sub σf).strip = (cs.2.sub σs).strip → (cf.2.sub σf').strip = (cs.2.sub σs').strip := by
+    intro cs cf hcs hcf he
+    have e1 : cs.2.sub σs' = cs.2.sub σs := sub_congr _ fun v hv => by
+      simp only [σs']; rw [if_neg (fun e : v = bs => hbo (e ▸ outer_of_vars hls hcs hv))]
+    rw [e1, ← he]
+    exact sub_strip_congr _ fun v hv => hag v (outer_of_vars hlf hcf hv)
+  have hbnone : ∀ (pt : PredTy) (b : Nat), (∀ c ∈ pt.ins ++ pt.outs, c.1 = none) →
+      (∀ a ∈ (predSig b pt).ins ++ (predSig b pt).outs, a.binder = none) := by
+    intro pt b hn a ha
+    simp only [predSig, List.mem_append, List.mem_map] at ha
+    rcases ha with ⟨c, hc, rfl⟩ | ⟨c, hc, rfl⟩
+    · simp [hn c (List.mem_append_left _ hc)]
+    · simp [hn c (List.mem_append_right _ hc)]
+  intro hσc hxc hlen hbi hmi hmimpl _
+  have hlen' : xs.length = (predSig bs ps).ins.length := by simpa [predSig, hil] using hlen
+  obtain ⟨ys, σ1, hyl, _, hag1, _, hmo, hder⟩ := hs
+    (fun v => by
+      simp only [σs']; split
+      · exact hσc bf
+      · exact hσs v) hxc hlen'
+    (fun i hi _ b' hb' => by
+      rw [hbnone ps bs hbs _ (List.mem_append_left _ (List.getElem_mem hi))] at hb'; cases hb')
+    (fun i hi hi' => by
+      have hi2 : i < pf.ins.length := by simpa [predSig, hil] using hi
+      have hi1 : i < ps.ins.length := by simpa [predSig] using hi
+      have hm := hmi i (by simpa [predSig] using hi2) hi'
+      simp only [predSig, List.getElem_map] at hm ⊢
+      rw [semTy_eq (hfs _ (List.getElem_mem hi1))]
+      rw [semTy_eq (hff _ (List.getElem_mem hi2))] at hm
+      exact hm.of_stripT (eqT _ _ (List.mem_append_left _ (List.getElem_mem hi1))
+        (List.mem_append_left _ (List.getElem_mem hi2)) (hti i hi2 hi1)))
+    (fun i hi _ => by
+      have : i = 0 := by simpa [predSig] using hi
+      subst this
+      simp only [predSig, List.getElem_cons_zero]
+      exact .top (by simp [top, Term.sub, shape]) (by simp only [σs', if_pos rfl]; exact hσc bf))
+    trivial
+  have hout1 : ∀ v, σ1 v = σs' v := fun v => hag1 v (by
+    simp only [List.all_eq_true, bne_iff_ne, ne_eq]
+    intro a ha
+    rw [hbnone ps bs hbs a (List.mem_append_right _ ha)]; simp)
+  refine ⟨ys, σf', by simpa [predSig, hol] using hyl, hσc, fun _ _ => rfl, ?_, ?_, ?_⟩
+  · intro i hi _ b' hb'
+    rw [hbnone pf bf hbf _ (List.mem_append_right _ (List.getElem_mem hi))] at hb'; cases hb'
+  · intro j hj hj'
+    have hj2 : j < pf.outs.length := by simpa [predSig] using hj
+    have hj1 : j < ps.outs.length := by omega
+    have hm := hmo j (by simpa [predSig] using hj1) (by omega)
+    simp only [predSig, List.getElem_map] at hm ⊢
+    rw [sub_congr _ fun v _ => hout1 v] at hm
+    exact hm.of_stripT (eqT _ _ (List.mem_append_right _ (List.getElem_mem hj1))
+      (List.mem_append_right _ (List.getElem_mem hj2)) (hto j hj2 hj1)).symm
+  · have e : σs' bs = σf' bf := by simp only [σs', if_pos rfl]
+    simpa [predSig, e] using hder
+
 theorem PredOK.congr {env : Env} {P : Prolog.Program} {t : Term} {b : Nat} {pt : PredTy}
     {σ1 σ2 : Nat → Term} (h : PredOK env P t b pt σ1)
     (hag : ∀ v ∈ predOuter pt, (σ1 v).strip = (σ2 v).strip) : PredOK env P t b pt σ2 :=
@@ -567,8 +749,8 @@ theorem simulates_valid {env : Env} {P : Prolog.Program} {f s : Sig} {τ κ : Na
     -- 実行: 名前で渡す（`f[cv..]`。暗黙の引数は中継ぎの節で補う）か、受け取った述語をそのまま渡す
     (hw : ((σ' b).strip = (Term.node none (.sym f.name) cv).strip ∧ (f.impl = [] ∨ Wrapper P f)) ∨
       (f.name = "call" ∧ cv = [] ∧ ∃ b', f.impl = [b'] ∧ some b' ∉ f.ins.map (·.binder) ∧ τ b' = .var b)) :
-    ValidWith env P s σ' xs True := by
-  intro hσc hxc hlen hbi hmi _ _
+    ValidWith env P s σ' xs (PredsOK1 env P s σ' xs) := by
+  intro hσc hxc hlen hbi hmi _ hE
   let k := cv.length
   let xsf := cv ++ xs
   let bl := f.ins.map (·.binder)
@@ -622,11 +804,21 @@ theorem simulates_valid {env : Env} {P : Prolog.Program} {f s : Sig} {τ κ : Na
         exact hcv i hik hi
       obtain ⟨i', rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt hik)
       have hi's : i' < s.ins.length := by have := hs.inLen; omega
-      rw [semTy_eq (hs.fNoPred _ hi (by omega)), hxr i' hi' (by omega)]
       have hm := hmi i' hi's (by omega)
-      rw [semTy_eq (hs.sNoPred _ (List.getElem_mem _))] at hm
+      rw [hxr i' hi' (by omega)]
+      cases hpf : predTy? f.ins[k + i'].ty with
+      | some pf =>
+        -- 述語の型の入力: 値の条件は top
+        obtain ⟨ps, u, hps, _⟩ := hs.inPred i' hi hi's pf hpf
+        simp only [semTy, hpf, hps, Option.isSome_some, ite_true] at hm ⊢
+        rw [sub_closed _ top_closed] at hm ⊢
+        exact hm
+      | none =>
+      obtain ⟨hsn, hsub⟩ := hs.inTy i' hi hi's hpf
+      rw [semTy_eq hpf]
+      rw [semTy_eq hsn] at hm
       have m1 := hm.of_stripT (kap_sub hκ _).symm
-      have m2 := subD_sound env (by simpa using subD_subst hwf σ' (hs.inTy i' hi hi's)) m1
+      have m2 := subD_sound env (by simpa using subD_subst hwf σ' hsub) m1
       refine m2.of_stripT ?_
       rw [sub_sub]
       exact sub_strip_congr _ fun v hv => (hF3 v (mem_fTyVars_in hi hv)).symm
@@ -634,8 +826,21 @@ theorem simulates_valid {env : Env} {P : Prolog.Program} {f s : Sig} {τ κ : Na
     (fun i hi hi' v hv => by rw [hat i hi v hv])
     hmemf (hit σf xsf hσfc hlf hmemf) (by
       intro i hi hi' pt b' hpt hb'
-      have hik : i < k := Nat.lt_of_not_le fun hn => by
-        rw [hs.fNoPred i hi hn] at hpt; cases hpt
+      by_cases hik : i < k
+      rotate_left
+      · -- 述語の型の入力: 渡された述語（何も仮定しない証明）を、`f` の型に移す
+        obtain ⟨i', rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt hik)
+        have hi's : i' < s.ins.length := by have := hs.inLen; omega
+        obtain ⟨ps, u, hps, hu, hbo, hfs0, hfs, hlf, hls, hbf, hbs, hil, hol, hti, hto⟩ :=
+          hs.inPred i' hi hi's pt hpt
+        have h1 := hE i' hi's (by omega) ps u hps hfs hu
+        rw [hxr i' hi' (by omega)]
+        refine PredOK1.toOK (predOK1_transport hfs hfs0 hls hlf hbs hbf hbo hil hol ?_ ?_ hσc h1)
+        all_goals
+          intro j hj hj'
+          rw [← kap_sub hκ, ← strip_eq_sub σ' (by first | exact hti j hj hj' | exact hto j hj hj'), sub_sub]
+          refine sub_strip_congr _ fun v hv => hF3 v (mem_fTyVars_in hi ?_)
+          exact (predTy_vars hpt _ (by simp) ).1 v hv
       have : xsf[i] = cv[i] := by simp only [xsf]; rw [List.getElem_append_left hik]
       rw [this]
       refine (hcp i hik hi pt b' hpt hb').congr fun v hv => ?_
@@ -750,9 +955,9 @@ def sigVarsOf (p : Sig) : List Nat :=
   p.impl ++ p.implTypes.flatMap Term.vars ++ (p.ins ++ p.outs).flatMap (fun a => a.binder.toList ++ a.ty.vars)
 
 theorem ValidWith.congr {env : Env} {P : Prolog.Program} {p : Sig} {σ1 σ2 : Nat → Term} {xs : List Term}
-    {E : Prop} (hag : ∀ v ∈ sigVarsOf p, σ1 v = σ2 v) (hc : (∀ v, closed (σ2 v)) → ∀ v, closed (σ1 v))
-    (h : ValidWith env P p σ1 xs E) : ValidWith env P p σ2 xs E := by
-  intro hσc hxc hlen hbi hmi hmimpl hE
+    {E1 E2 : Prop} (hag : ∀ v ∈ sigVarsOf p, σ1 v = σ2 v) (hc : (∀ v, closed (σ2 v)) → ∀ v, closed (σ1 v))
+    (hE : E2 → E1) (h : ValidWith env P p σ1 xs E1) : ValidWith env P p σ2 xs E2 := by
+  intro hσc hxc hlen hbi hmi hmimpl hE2
   have mArg : ∀ a ∈ p.ins ++ p.outs, ∀ v, (a.binder = some v ∨ v ∈ a.ty.vars) → v ∈ sigVarsOf p := by
     intro a ha v hv
     refine List.mem_append_right _ (List.mem_flatMap.2 ⟨a, ha, ?_⟩)
@@ -776,7 +981,7 @@ theorem ValidWith.congr {env : Env} {P : Prolog.Program} {p : Sig} {σ1 σ2 : Na
     (fun i hi hi' => by
       rw [hag _ (mImpl _ (List.getElem_mem hi)), sub_congr _ fun v hv => hag v (mImplT i hi' v hv)]
       exact hmimpl i hi hi')
-    hE
+    (hE hE2)
   refine ⟨ys, fun v => if v ∈ sigVarsOf p then σ'' v else σ2 v, hyl, ?_, ?_, ?_, ?_, ?_⟩
   · intro v; dsimp only; split
     · exact hcl v
@@ -828,8 +1033,9 @@ theorem valid_ext {env : Env} {P : Prolog.Program} {b : Nat} {pt : PredTy} {κ �
     (hag : ∀ v ∈ predOuter pt, (σ' v).strip = (σ v).strip)
     (h : ∀ σe : Nat → Term, (∀ v ∈ predVars b pt, σe v = σ' v) →
       (∀ u, u ∈ predOuter pt ∨ u ∉ predVars b pt → (σe u).strip = (extS pt σ η u).strip) →
-      (∀ v, ((κ v).sub σe).strip = (σe v).strip) → ValidWith env P (predSig b pt) σe xs True) :
-    ValidWith env P (predSig b pt) σ' xs True := by
+      (∀ v, ((κ v).sub σe).strip = (σe v).strip) →
+      ValidWith env P (predSig b pt) σe xs (PredsOK1 env P (predSig b pt) σe xs)) :
+    ValidWith env P (predSig b pt) σ' xs (PredsOK1 env P (predSig b pt) σ' xs) := by
   let σe : Nat → Term := fun u => if u ∈ predVars b pt then σ' u else η u
   have h1 : ∀ v ∈ predVars b pt, σe v = σ' v := fun v hv => if_pos hv
   have h2 : ∀ u, u ∈ predOuter pt ∨ u ∉ predVars b pt → (σe u).strip = (extS pt σ η u).strip := by
@@ -840,10 +1046,23 @@ theorem valid_ext {env : Env} {P : Prolog.Program} {b : Nat} {pt : PredTy} {κ �
       exact hag u hu
     · have hno : u ∉ predOuter pt := fun hm => hu (List.mem_cons_of_mem _ (predOuter_sub hm))
       simp only [σe, extS, if_neg hu, if_neg hno]
-  refine ValidWith.congr (σ1 := σe) (fun v hv => h1 v (predVars_sig v hv)) (fun hc u => ?_) (h σe h1 h2 ?_)
-  · simp only [σe]; split
-    · exact hc u
-    · exact hηc u
+  refine ValidWith.congr (σ1 := σe) (fun v hv => h1 v (predVars_sig v hv)) (fun hc u => ?_) ?_ (h σe h1 h2 ?_)
+  rotate_left
+  · -- 受け取る述語の型の変数は、述語の型に出てくる
+    intro hp i hi hi' pt' b' hpt hfo hb'
+    refine (hp i hi hi' pt' b' hpt hfo hb').congr fun v hv => ?_
+    obtain ⟨c, hc, hvc⟩ := outer_vars hv
+    obtain ⟨e1, e2⟩ := predTy_vars hpt c hc
+    have hT : v ∈ (predSig b pt).ins[i].ty.vars := by
+      rcases hvc with h | h
+      · exact e2 v h
+      · exact e1 v h
+    have hi2 : i < pt.ins.length := by simpa [predSig] using hi
+    simp only [predSig, List.getElem_map] at hT
+    have : v ∈ predVars b pt := List.mem_cons_of_mem _ (by
+      simp only [ptVars, List.mem_eraseDups, List.mem_flatMap]
+      exact ⟨pt.ins[i], List.mem_append_left _ (List.getElem_mem hi2), List.mem_append_right _ hT⟩)
+    rw [h1 v this]
   · intro v
     by_cases hv : κ v = .var v
     · rw [hv]; simp [Term.sub]
@@ -852,6 +1071,9 @@ theorem valid_ext {env : Env} {P : Prolog.Program} {b : Nat} {pt : PredTy} {κ �
     simp only [extS, if_pos ho]
     rw [← he]
     exact sub_strip_congr _ fun u hu => h2 u (hvars u hu)
+  · simp only [σe]; split
+    · exact hc u
+    · exact hηc u
 
 /-- 名前で渡す述語は、述語の型の値として証明である。 -/
 theorem predOK_of_simulates {env : Env} {P : Prolog.Program} {f : Sig} {b : Nat} {pt : PredTy}
@@ -1024,7 +1246,7 @@ theorem valid_of_group {env : Env} (hwf : WF env) {P : Prolog.Program}
         refine simulates_valid (cv := []) hwf hsim σe ?_ rfl rfl zs (fun i h => by simp at h)
           (fun i h => by simp at h) hke implTyped_predSig (.inr ⟨rfl, rfl, b', rfl, hbn, hτb⟩)
         intro σf xf hσf
-        refine (hok σf (fun v hv => ?_) ?_ xf).weaken
+        refine (hok σf (fun v hv => ?_) ?_ xf).mono PredsOK.toOK1
         · obtain ⟨hvb, hvars, hvρ⟩ := hout' v hv
           rw [hσf v hvb]
           have e1 : ((τ v).sub σe).strip =
@@ -1068,7 +1290,7 @@ theorem valid_of_group {env : Env} (hwf : WF env) {P : Prolog.Program}
         intro v hv hvV
         rw [strip_eq_sub θ1 (hagr v hv), (hρ v hvV).1 θ1 θ hag]
         exact (hρ v hvV).2
-      refine hok _ (fun v hv' => hv v (.tail _ hv') (hoV v hv')) ?_ _
+      refine (hok _ (fun v hv' => hv v (.tail _ hv') (hoV v hv')) ?_ _).of_extra hpok.toOK1
       rw [hv b (.head _) hbV]
       exact hbi i hi (by omega) b hbi'
   obtain ⟨θ', hθ'c, hag, hder, hmem⟩ := clause_sound hwf hc hcP hθ hwfc hsat hcall

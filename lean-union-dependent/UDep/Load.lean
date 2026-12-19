@@ -146,20 +146,40 @@ def normPredTypes (p : Sig) : Sig :=
   let raw (a : Arg) : Option (List Term × List Term) := match a.ty with
     | .node _ (.mix "_->_") [i, o] => some (termCommas i, termCommas o)
     | _ => none
-  let comp : Term → Option Term × Term := fun
-    | .node _ (.mix "_:_") [v@(.var _), t] => (some v, t)
-    | t => (none, t)
+  -- 述語の型の中の述語の型（入力に述語を取る述語の型）。局所の変数は持たない
+  let inner : Term → Term := fun
+    | .node _ (.mix "_->_") [i, o] =>
+      let c : Term → Option Term × Term := fun
+        | .node _ (.mix "_:_") [v@(.var _), t] => (some v, t)
+        | t => (none, t)
+      PredTy.toTerm { locals := [], ins := (termCommas i).map c, outs := (termCommas o).map c }
+    | t => t
+  let isArrow : Term → Bool := fun
+    | .node _ (.mix "_->_") _ => true
+    | _ => false
+  -- 名前のない、述語の型の入力には、新しい変数を名前に付ける（受け取る述語が証明だと仮定するため）
+  let comp (n : Nat) : Term → (Option Term × Term) × Nat := fun
+    | .node _ (.mix "_:_") [v@(.var _), t] => ((some v, inner t), n)
+    | t => if isArrow t then ((some (.var n), inner t), n + 1) else ((none, inner t), n)
+  let comps (n : Nat) (ts : List Term) : List (Option Term × Term) × Nat :=
+    ts.foldl (fun (acc, n) t => let (c, n') := comp n t; (acc ++ [c], n')) ([], n)
   let all := p.ins ++ p.outs
-  let conv (k : Nat) (a : Arg) : Arg := match raw a with
-    | none => a
+  let conv (k : Nat) (n : Nat) (a : Arg) : Arg × Nat := match raw a with
+    | none => (a, n)
     | some (is, os) =>
       let others := (List.range all.length).filter (· != k) |>.flatMap fun j => match all[j]? with
         | some b => b.ty.vars ++ b.binder.toList
         | none => []
       let mine := (a.ty.vars).eraseDups
       let locals := mine.filter (!others.contains ·)
-      { a with ty := PredTy.toTerm { locals := locals.map Term.var, ins := is.map comp, outs := os.map comp } }
-  { p with ins := (List.range p.ins.length).filterMap fun k => (p.ins[k]?).map (conv k) }
+      let (ins, n1) := comps n is
+      let (outs, n2) := comps n1 os
+      let fresh := (List.range (n2 - n)).map (n + ·)
+      ({ a with ty := PredTy.toTerm { locals := (locals ++ fresh).map Term.var, ins, outs } }, n2)
+  let (ins, n) := (List.range p.ins.length).foldl (fun (acc, n) k => match p.ins[k]? with
+    | some a => let (a', n') := conv k n a; (acc ++ [a'], n')
+    | none => (acc, n)) ([], p.nvars)
+  { p with ins, nvars := n, names := p.names ++ (List.range (n - p.nvars)).map fun _ => "_" }
 
 /-- 述語の型の、局所の変数。 -/
 def sigLocals (p : Sig) : List Nat :=

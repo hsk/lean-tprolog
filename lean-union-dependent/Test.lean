@@ -152,6 +152,21 @@ app :: F : (nat -> pos), X : nat -> pos
 app[F, X, Y] :- call[F, X, Y]
 p :: F : (nat -> nat), N : nat -> pos
 p[F, N, M] :- app[F, N, M]", "app の入力 F が型に合いません"),
+  ("述語を受け取る述語に、型の合わない述語を渡す", "m :: F : (A -> B), L : list[A] -> list[B]
+m[F, nil, nil]
+m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
+two :: M : nat, N : nat -> nat
+two[M, N, M]
+bad :: G : ((nat -> nat), list[nat] -> list[nat]), L : list[nat] -> list[nat]
+bad[G, L, R] :- call[G, two, L, R]", "call の入力 two が型に合いません"),
+  ("述語を受け取らない述語を、述語を受け取る述語として渡す", "app :: G : ((A -> B), list[A] -> list[B]), F : (A -> B), L : list[A] -> list[B]
+app[G, F, L, R] :- call[G, F, L, R]
+rev :: L : list[nat] -> list[nat]
+rev[L, L]
+s :: N : nat -> nat
+s[N, succ[N]]
+p :: L : list[nat] -> list[nat]
+p[L, R] :- app[rev, s, L, R]", "app の入力 rev が型に合いません"),
   ("値の型と判断の型で同じ名前", "ev ::= zero | succ[succ[ev]]", "ev はもう型として定義されています"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),

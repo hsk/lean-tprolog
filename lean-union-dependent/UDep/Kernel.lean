@@ -320,6 +320,27 @@ def bindOkB (f : Sig) (τ : Nat → Term) (fa sa : Arg) : Bool := match fa.binde
     | none => false)
   | none => true
 
+/-- 一階の述語の型。 -/
+def foB (pt : PredTy) : Bool := pt.ins.all fun a => (predTy? a.2).isNone
+
+/-- 一階で、局所の変数も名前も持たない述語の型 `pf`、`ps` が、写すと同じ型（`Sem.PredMatch`）。 -/
+def predMatchB (pf ps : PredTy) (τ κ : Nat → Term) : Bool :=
+  foB pf && foB ps && pf.locals.isEmpty && ps.locals.isEmpty &&
+  (pf.ins ++ pf.outs).all (·.1.isNone) && (ps.ins ++ ps.outs).all (·.1.isNone) &&
+  decide (pf.ins.length = ps.ins.length) && decide (pf.outs.length = ps.outs.length) &&
+  (pf.ins.zip ps.ins).all (fun (c, d) => (c.2.sub τ).same (d.2.sub κ)) &&
+  (pf.outs.zip ps.outs).all (fun (c, d) => (c.2.sub τ).same (d.2.sub κ))
+
+/-- `f` の入力 `fa` を、`s` の入力 `sa` に重ねる: 値の型なら部分型（入力は広げてよい）、述語の型なら
+同じ一階の型（`sa` は名前を持ち、その名前は型に出てこない）。 -/
+def inOkB (env : Env) (fuel : Nat) (τ κ : Nat → Term) (fa sa : Arg) : Bool :=
+  match predTy? fa.ty, predTy? sa.ty with
+  | none, none => subB env fuel [] (sa.ty.sub κ) (fa.ty.sub τ)
+  | some pf, some ps => (match sa.binder with
+      | some u => !(predOuter ps).contains u
+      | none => false) && predMatchB pf ps τ κ
+  | _, _ => false
+
 def simB (env : Env) (fuel : Nat) (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : Bool :=
   let bindOk := bindOkB f τ
   let κ := ofListVar κl
@@ -329,11 +350,10 @@ def simB (env : Env) (fuel : Nat) (f s : Sig) (τ : Nat → Term) (κl : List (N
     | none => a.ty.ground) && match a.binder with
     | some v => !(tyVarsB f).contains v
     | none => true) &&
-  ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => subB env fuel [] (sa.ty.sub κ) (fa.ty.sub τ) && bindOk fa sa) &&
+  ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => inOkB env fuel τ κ fa sa && bindOk fa sa) &&
   (f.outs.zip s.outs).all (fun (fa, sa) => subB env fuel [] (fa.ty.sub τ) (sa.ty.sub κ) && bindOk fa sa) &&
   κl.all (fun e => (s.outs.all fun a => a.binder != some e.1) &&
     e.2.vars.all fun u => s.outs.all fun a => a.binder != some u) &&
-  (f.ins.drop k).all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
   decide ((f.ins.map (·.binder)).filterMap id).Nodup && decide ((s.outs.map (·.binder)).filterMap id).Nodup &&
   (tyVarsB f).all fun v => !(f.outs.all fun a => a.binder != some v) ||
     (τ v).vars.all fun x => s.outs.all fun a => a.binder != some x

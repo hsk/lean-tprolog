@@ -71,6 +71,16 @@ mapEven :: F : (A -> A), L : list[A] -> list[A]
 mapEven[F, nil, nil]
 mapEven[F, cons[X, L], cons[X, R]] :- mapOdd[F, L, R]
 
+-- 述語を受け取る述語を受け取る（中の述語の型は 1 階で、局所の変数と名前がないもの）
+app :: G : ((A -> B), list[A] -> list[B]), F : (A -> B), L : list[A] -> list[B]
+app[G, F, L, R] :- call[G, F, L, R]
+-- 受け取った G をほかの述語に渡す
+app2 :: G : ((A -> B), list[A] -> list[B]), F : (A -> B), L : list[A] -> list[B]
+app2[G, F, L, R] :- app[G, F, L, R]
+-- maplist を G として、部分適用した plus[N] を F として渡す
+addAllG :: N : nat, L : list[nat] -> list[nat]
+addAllG[N, L, R] :- app2[maplist, plus[N], L, R]
+
 ?- incAll[cons[zero, cons[succ[zero], nil]], R]
 ?- addAll[succ[succ[zero]], cons[zero, cons[succ[zero], nil]], R]
 ?- addTwo[cons[zero, cons[succ[zero], nil]], R]
@@ -79,3 +89,4 @@ mapEven[F, cons[X, L], cons[X, R]] :- mapOdd[F, L, R]
 ?- addAll2[succ[zero], cons[cons[zero, cons[zero, nil]], nil], R]
 ?- quad[succ[zero], R]
 ?- maplist[plus, cons[zero, nil], cons[succ[zero], nil], R]
+?- addAllG[succ[zero], cons[zero, cons[succ[zero], nil]], R]

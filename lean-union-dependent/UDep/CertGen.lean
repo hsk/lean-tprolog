@@ -304,7 +304,13 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
               | _ => none
             let pre := (b :: predOuter pt).map fun v => (v, r v)
             let ρq := goalRhoG q ((ptVars pt).filter (!(predOuter pt).contains ·)) pre (fv :: gargs) outs Γ
-            goals := goals ++ [{ callee := sigs.length + k, ρ := ρq, outs }]
+            -- 述語を受け取る述語の型なら、渡す述語の証明書
+            let pass := (q.ins.zip (gargs.take q.ins.length)).filterMap fun (a, t) =>
+              match predTy? a.ty, a.binder with
+              | some pt', some b' =>
+                (passWit (done.filterMap (sigs[·]?)) pars r t b' pt' (ofListTop ρq)).map (b', ·)
+              | _, _ => none
+            goals := goals ++ [{ callee := sigs.length + k, ρ := ρq, outs, pass }]
             Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
             D := outs ++ D
           | .node _ (.sym qn) gargs =>
