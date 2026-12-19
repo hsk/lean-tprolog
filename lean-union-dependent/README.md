@@ -113,6 +113,17 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 
 途中で、網羅性の仮定が強すぎた（位置まで等しい値を求めていた、使わない変数まで合わせることを求めていた）ので直した。
 
+### 述語の型を論理式として読む（[UDep/Logic.lean](UDep/Logic.lean)、[UDepProofs/Logic.lean](UDepProofs/Logic.lean)）
+
+Curry–Howard の対応を定理にした。述語の型を論理式に写し（`formOf`。`|` は `∨`、`bot` は `⊥`、入力は `∀`、出力は `∃`）、論理式の真偽 `Holds` を Lean の普通の論理で定義した。核が通したプログラムの、一階の述語の型は、論理式として真（`holds_of_progB`）。`ludep` は証明できた述語ごとに論理式を表示する。
+
+```
+証明できた（核が確かめた）: leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]
+  論理式: ∀ M N. (M ∈ nat ∧ N ∈ nat) → le[M, N] ∨ le[N, M]
+```
+
+高階の述語（述語の型の入力を持つ述語）は対象外。
+
 ### 核と証明書（[UDep/Kernel.lean](UDep/Kernel.lean)、[UDepProofs/Kernel.lean](UDepProofs/Kernel.lean)）
 
 検査器（`partial`）が正しいことは証明していない。代わりに、検査器の後で証明書を作り（[UDep/CertGen.lean](UDep/CertGen.lean)。探索なので信じなくてよい）、停止の分かる小さな核で確かめる。

@@ -542,6 +542,8 @@ def decreasingGroup (env : Env) (grp : List Nat) (cs : List PClause) : Option (L
 structure Report where
   errors : List String
   proved : List String
+  /-- 証明できた述語の型（`proved` と同じ順）。 -/
+  provedSigs : List Sig := []
   /-- 補った節（証明の述語）。 -/
   program : Prolog.Program
 
@@ -552,6 +554,7 @@ def checkAll (src : Source) : Report := Id.run do
     if (sigOf env c.head).isNone then
       errs := errs ++ [s!"{c.line} 行の節: 型のない述語の節です: {Prolog.show' src.ops c.head c.names}"]
   let mut proved := []
+  let mut provedSigs : List Sig := []
   let mut program := []
   let graph := callGraph env src.clauses
   let groups := sccs graph
@@ -581,7 +584,9 @@ def checkAll (src : Source) : Report := Id.run do
       else
         let names := grp.filterMap fun k => env.sigs[k]?.map (·.name)
         es := es ++ [s!"{p.name}: 呼び合う述語 {names} で、小さくなる入力が見つかりません"]
-    if es.isEmpty then proved := proved ++ [s!"{plainName p.name} :: {showSig src.ops p}"]
+    if es.isEmpty then
+      proved := proved ++ [s!"{plainName p.name} :: {showSig src.ops p}"]
+      provedSigs := provedSigs ++ [p]
     errs := errs ++ es
     program := program ++ elabs
   -- 暗黙の引数のある述語を call で呼べるように、暗黙の引数を補う中継ぎの節
@@ -592,7 +597,7 @@ def checkAll (src : Source) : Report := Id.run do
     let is := (List.range p.impl.length).map fun i => Term.var (n + i)
     some { name := "", head := .node none (.sym p.name) xs,
            body := [.node none (.sym p.name) (is ++ xs)], nvars := n + p.impl.length : Prolog.Clause }
-  return { errors := errs.map showOverloads, proved, program := program ++ wrappers }
+  return { errors := errs.map showOverloads, proved, provedSigs, program := program ++ wrappers }
 
 /-! ## 問い合わせ -/
 
