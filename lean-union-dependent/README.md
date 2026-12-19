@@ -124,7 +124,7 @@ Curry–Howard の対応を定理にした。述語の型を論理式に写し�
   論理式: ∀ F L. (F ⊩ (∀ N. N ∈ nat → parity[N]) ∧ L ∈ list[nat]) → allP[L]
 ```
 
-まだ: `F ⊩ φ` から `φ` が真であること。仮定を真偽だけで読んだ論理式（仮定が真なだけでは実行できる述語が手に入らない）。
+`F ⊩ φ` なら `φ` は真（`holds_of_real`。条件 `realReadyB` は、例の 16 か所すべてでテストが確かめる）。まだ: 仮定を真偽だけで読んだ論理式（仮定が真なだけでは実行できる述語が手に入らない）。
 
 ### 核と証明書（[UDep/Kernel.lean](UDep/Kernel.lean)、[UDepProofs/Kernel.lean](UDepProofs/Kernel.lean)）
 

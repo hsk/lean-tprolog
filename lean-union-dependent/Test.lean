@@ -251,6 +251,7 @@ def main : IO UInt32 := do
   let mut fails := 0
   let mut semInputs := 0
   let mut certOk := 0
+  let mut realN := 0
   let mut certNg : List String := []
   for (name, body) in good do
     match run files body with
@@ -285,6 +286,12 @@ def main : IO UInt32 := do
         let (n, bad) := Sem.testValid src.env (src.rules ++ r.program) src.ops p
         semInputs := semInputs + n
         for b in bad do fails := fails + 1; IO.println s!"✗ 物差し {path}: {b}"
+      -- `F ⊩ φ` から `φ` を読める（`holds_of_real` の条件）
+      for q in src.env.sigs do
+        for (b, pt) in (Sem.formOf q).reals do
+          unless Sem.realReadyB b pt do
+            fails := fails + 1; IO.println s!"✗ {path} {q.name}: ⊩ の条件を満たさない"
+          realN := realN + 1
       -- 証明書: 作って核で確かめる
       let P := src.rules ++ r.program
       let (gs, ng) := Sem.genProg src.env P
@@ -321,6 +328,7 @@ p[N, evZ]"
     if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
   | .error e => IO.println s!"✗ {e}"
   IO.println s!"核が確かめた述語: {certOk} 個"
+  IO.println s!"⊩ の条件を確かめた箇所: {realN} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"{good.length + bad.length + 7} 件中 {fails} 件失敗"

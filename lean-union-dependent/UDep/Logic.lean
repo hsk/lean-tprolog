@@ -129,14 +129,30 @@ def formOfEx (ex : List Nat) (p : Sig) : Form :=
 
 def formOf (p : Sig) : Form := formOfEx [] p
 
-/-- 述語の型 `pt`（`F ⊩ φ` の `φ`）を、述語の型として読む。外の変数は束縛しない。 -/
-def ptForm (pt : PredTy) : Form :=
-  formOfEx (predOuter pt) { predSig 0 pt with impl := [], implTypes := [] }
+/-- 述語の型 `pt` を、名前のない述語の型として読む（`call[F, ..]` の `F` を除いたもの）。 -/
+def ptSig (pt : PredTy) : Sig := { predSig 0 pt with impl := [], implTypes := [] }
+
+/-- 述語の型 `pt`（`F ⊩ φ` の `φ`）を論理式に写す。外の変数は束縛しない。 -/
+def ptForm (pt : PredTy) : Form := formOfEx (predOuter pt) (ptSig pt)
 
 /-- 入力の名前が重ならず、出力に述語の型がない。論理式として読める述語。 -/
 def logSigB (p : Sig) : Bool :=
   p.outs.all (fun a => (predTy? a.ty).isNone) &&
     decide ((p.ins.map (·.binder)).filterMap id).Nodup
+
+/-- `F ⊩ φ` から `φ` を読める述語の型: 名前 `b` が型に出てこず、入力の名前は局所の変数で、
+論理式として読める。読み込んだプログラムでは成り立つ（テストで確かめる）。 -/
+def realReadyB (b : Nat) (pt : PredTy) : Bool :=
+  !(ptVars pt).contains b &&
+    (ptSig pt).ins.all (fun a => a.binder.all (!(predOuter pt).contains ·)) &&
+    logSigB (ptSig pt)
+
+/-- 論理式に出てくる `F ⊩ φ`（`φ` の中の入れ子も）。テストで `realReadyB` を確かめる。 -/
+partial def Form.reals : Form → List (Nat × PredTy)
+  | .and a b | .or a b | .imp a b => a.reals ++ b.reals
+  | .all _ a | .ex _ a => a.reals
+  | .real _ b pt => (b, pt) :: (ptForm pt).reals
+  | _ => []
 
 /-! ## 表示 -/
 

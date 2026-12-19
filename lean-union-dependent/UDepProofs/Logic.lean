@@ -90,6 +90,22 @@ theorem allN_of {env : Env} {P : Prolog.Program} {F : Form} (h : ∀ σ : Nat �
     · exact hx
     · exact hσ u
 
+/-- `allN` の中では、束縛しない変数の値は外と同じ。 -/
+theorem allN_of' {env : Env} {P : Prolog.Program} {F : Form} :
+    ∀ (vs : List Nat) (σ0 : Nat → Term), (∀ v, closed (σ0 v)) →
+      (∀ σ : Nat → Term, (∀ v, closed (σ v)) → (∀ v, v ∉ vs → σ v = σ0 v) → Holds env P F σ) →
+      Holds env P (allN vs F) σ0
+  | [], σ0, hσ0, h => h σ0 hσ0 fun _ _ => rfl
+  | v :: vs, σ0, hσ0, h => by
+    intro x hx
+    refine allN_of' vs _ (fun u => ?_) fun σ hσ hag => h σ hσ fun u hu => ?_
+    · simp only [update]; split
+      · exact hx
+      · exact hσ0 u
+    · have hne : u ≠ v := fun e => hu (e ▸ List.mem_cons_self ..)
+      rw [hag u fun h' => hu (List.mem_cons_of_mem _ h')]
+      simp [update, hne]
+
 theorem exN_of {env : Env} {P : Prolog.Program} {F : Form} {τ : Nat → Term} :
     ∀ (vs : List Nat) (σ : Nat → Term), (∀ v ∈ vs, closed (τ v)) →
       Holds env P F (fun v => if v ∈ vs then τ v else σ v) → Holds env P (exN vs F) σ
@@ -161,15 +177,38 @@ theorem used_of_mem {p : Sig} {v : Nat} (h : v ∈ sigTyVars p ∨ v ∈ p.impl)
 theorem mem_top_sub {env : Env} {x : Term} {σ : Nat → Term} (h : closed x) : Mem env x (top.sub σ) :=
   .top (by simp [top, Term.sub, shape]) h
 
-/-- 述語が証明なら、その型を写した論理式は真。述語の型の入力 `F : (A -> B)` は、仮定 `F ⊩ (A → B)`
-（`F` は `P` の中で `A -> B` の証明）として読む。 -/
-theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid env P p)
-    (hlog : logSigB p = true) (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) :
-    Holds env P (formOf p) σ0 := by
+/-- `ValidWith` から、導けることを除いたもの（出力が型に入ること）。 -/
+def ValidOut (env : Env) (p : Sig) (σ : Nat → Term) (xs : List Term) (extra : Prop) : Prop :=
+    (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
+    (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
+    (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] ((semTy p.ins[i]).sub σ)) →
+    (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
+      Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
+    extra →
+    ∃ (ys : List Term) (σ' : Nat → Term),
+      ys.length = p.outs.length ∧ (∀ v, closed (σ' v)) ∧
+      (∀ v, (p.outs.all fun a => a.binder != some v) → σ' v = σ v) ∧
+      (∀ i (h : i < p.outs.length) (h' : i < ys.length), binds σ' p.outs[i] ys[i]) ∧
+      (∀ i (h : i < p.outs.length) (h' : i < ys.length), Mem env ys[i] (p.outs[i].ty.sub σ'))
+
+theorem ValidWith.out {env : Env} {P : Prolog.Program} {p : Sig} {σ : Nat → Term} {xs : List Term}
+    {E : Prop} (h : ValidWith env P p σ xs E) : ValidOut env p σ xs E :=
+  fun a b c d e f g =>
+    let ⟨ys, σ', h1, h2, h3, h4, h5, _⟩ := h a b c d e f g
+    ⟨ys, σ', h1, h2, h3, h4, h5⟩
+
+/-- 本体: 外の変数 `ex` の値を `σ0` に固定して、述語の型の論理式（`ex` は束縛しない）が真。
+仮定は、`ex` の値が `σ0` と同じ写しについて、出力が型に入ること。 -/
+theorem holds_core {env : Env} {P : Prolog.Program} {p : Sig} {ex : List Nat} {σ0 : Nat → Term}
+    (hσ0 : ∀ v, closed (σ0 v)) (hlog : logSigB p = true)
+    (hex : ∀ i (hi : i < p.ins.length) x, p.ins[i].binder = some x → x ∉ ex)
+    (hv : ∀ σ xs, (∀ v ∈ ex, σ v = σ0 v) → ValidOut env p σ xs (PredsOK env P p σ xs)) :
+    Holds env P (formOfEx ex p) σ0 := by
   simp only [logSigB, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none,
     decide_eq_true_eq] at hlog
   obtain ⟨hpo, hnd⟩ := hlog
-  refine allN_of (fun σ hσ => ?_) _ σ0 hσ0
+  refine allN_of' _ σ0 hσ0 fun σ hσ hσex => ?_
+  replace hσex : ∀ v ∈ ex, σ v = σ0 v := fun v hv => hσex v (by simp [hv])
   intro hH
   rw [conj_iff] at hH
   have hIn : ∀ i (hi : i < p.ins.length), Holds env P (inHyp p p.ins[i]) σ := fun i hi =>
@@ -227,7 +266,14 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
   have hcl' : ∀ v, closed (σ' v) := updB_closed hσ fun x hx => by
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
     exact (hq i (by omega) hi).1
-  obtain ⟨ys, σ'', hyl, hcl, hag, hbo, hmo, _⟩ := hv σ' xs hcl'
+  have hσ'ex : ∀ v ∈ ex, σ' v = σ0 v := by
+    intro v hv
+    by_cases hm : some v ∈ bl
+    · obtain ⟨i, hi, he⟩ := List.getElem_of_mem hm
+      simp only [bl, List.length_map, List.getElem_map] at hi he
+      exact absurd hv (hex i hi v he)
+    · simp only [σ', updB, hm]; exact hσex v hv
+  obtain ⟨ys, σ'', hyl, hcl, hag, hbo, hmo⟩ := hv σ' xs hσ'ex hcl'
     (fun x hx => by
       obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
       exact (hq i (by omega) hi).1)
@@ -305,10 +351,120 @@ theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid en
       exact (hmo j hj hj').of_strip (hbo j hj hj' y hy).symm
   · exact hinh
 
+/-- 述語が証明なら、その型を写した論理式は真。述語の型の入力 `F : (A -> B)` は、仮定 `F ⊩ (A → B)`
+（`F` は `P` の中で `A -> B` の証明）として読む。 -/
+theorem holds_of_valid {env : Env} {P : Prolog.Program} {p : Sig} (hv : Valid env P p)
+    (hlog : logSigB p = true) (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) :
+    Holds env P (formOf p) σ0 :=
+  holds_core hσ0 hlog (fun _ _ _ _ h => by simp at h) fun σ xs _ => (hv σ xs).out
+
 /-- 核が通したプログラムの述語の型は、論理式として真（述語の型の入力は `F ⊩ φ` と読む）。 -/
 theorem holds_of_progB {env : Env} {P : Prolog.Program} {K : KParam} {gs : List GroupCert}
     (h : progB env P K gs = true) {p : Sig} (hp : p ∈ env.sigs) (hlog : logSigB p = true)
     (σ0 : Nat → Term) (hσ0 : ∀ v, closed (σ0 v)) : Holds env P (formOf p) σ0 :=
   holds_of_valid (all_valid gs h p hp) hlog σ0 hσ0
+
+/-! ## 実現するものがあれば真（`F ⊩ φ` なら `φ`） -/
+
+theorem ptSig_ins (b : Nat) (pt : PredTy) : (predSig b pt).ins = (ptSig pt).ins := rfl
+theorem ptSig_outs (b : Nat) (pt : PredTy) : (predSig b pt).outs = (ptSig pt).outs := rfl
+
+/-- 述語の型の引数の型と名前の変数は、`ptVars` に入る。 -/
+theorem ptSig_arg_vars {pt : PredTy} {a : Arg} (ha : a ∈ (ptSig pt).ins ∨ a ∈ (ptSig pt).outs) :
+    (∀ v ∈ a.ty.vars, v ∈ ptVars pt) ∧ ∀ x, a.binder = some x → x ∈ ptVars pt := by
+  have key : ∀ c ∈ pt.ins ++ pt.outs, a.ty = c.2 → (∀ x, a.binder = some x → c.1 = some (.var x)) →
+      (∀ v ∈ a.ty.vars, v ∈ ptVars pt) ∧ ∀ x, a.binder = some x → x ∈ ptVars pt := by
+    intro c hc hty hbd
+    simp only [ptVars, List.mem_eraseDups, List.mem_flatMap]
+    refine ⟨fun v hv => ⟨c, hc, by rw [hty] at hv; simp [hv]⟩, fun x hx => ⟨c, hc, ?_⟩⟩
+    rw [hbd x hx]; simp [Term.vars]
+  have hbd : ∀ c : Option Term × Term, ∀ x,
+      c.1.bind (fun x => match x with | .var x => some x | _ => none) = some x → c.1 = some (.var x) := by
+    intro c x hx
+    obtain ⟨v, t⟩ := c
+    cases v with
+    | none => simp at hx
+    | some v =>
+      cases v with
+      | var y => simp at hx; subst hx; rfl
+      | node => simp at hx
+  rcases ha with ha | ha
+  · simp only [ptSig, predSig, List.mem_map] at ha
+    obtain ⟨c, hc, he⟩ := ha
+    subst he
+    exact key c (List.mem_append_left _ hc) rfl (hbd c)
+  · simp only [ptSig, predSig, List.mem_map] at ha
+    obtain ⟨c, hc, he⟩ := ha
+    subst he
+    exact key c (List.mem_append_right _ hc) rfl (hbd c)
+
+theorem update_closed {σ : Nat → Term} (hσ : ∀ v, closed (σ v)) {b : Nat} {t : Term} (ht : closed t) :
+    ∀ v, closed (update σ b t v) := fun v => by
+  simp only [update]; split
+  · exact ht
+  · exact hσ v
+
+/-- 値 `t` が述語の型 `pt` の証明なら（`t ⊩ φ`）、`pt` を写した論理式 `φ` は真。 -/
+theorem holds_of_real {env : Env} {P : Prolog.Program} {t : Term} {b : Nat} {pt : PredTy}
+    {σ0 : Nat → Term} (hσ0 : ∀ v, closed (σ0 v)) (ht : closed t) (hr : realReadyB b pt = true)
+    (h : PredOK env P t b pt σ0) : Holds env P (ptForm pt) σ0 := by
+  simp only [realReadyB, Bool.and_eq_true] at hr
+  obtain ⟨⟨hb, hbo⟩, hlog⟩ := hr
+  have hb' : b ∉ ptVars pt := by simpa using hb
+  have hne : ∀ v ∈ ptVars pt, v ≠ b := fun v hv e => hb' (e ▸ hv)
+  refine holds_core hσ0 hlog (fun i hi x hx => ?_) fun σ xs hag => ?_
+  · have := List.all_eq_true.1 hbo _ (List.getElem_mem hi)
+    rw [hx] at this
+    simpa using this
+  intro hσ hxs hlen hbind hmem _ hpreds
+  let σ2 := update σ b t
+  have h2 : ∀ v ∈ ptVars pt, σ2 v = σ v := fun v hv => by simp [σ2, update, hne v hv]
+  have hin : ∀ i (hi : i < (ptSig pt).ins.length),
+      (∀ v ∈ (ptSig pt).ins[i].ty.vars, v ∈ ptVars pt) ∧
+        ∀ x, (ptSig pt).ins[i].binder = some x → x ∈ ptVars pt :=
+    fun i hi => ptSig_arg_vars (.inl (List.getElem_mem hi))
+  have hout : ∀ j (hj : j < (ptSig pt).outs.length),
+      (∀ v ∈ (ptSig pt).outs[j].ty.vars, v ∈ ptVars pt) ∧
+        ∀ x, (ptSig pt).outs[j].binder = some x → x ∈ ptVars pt :=
+    fun j hj => ptSig_arg_vars (.inr (List.getElem_mem hj))
+  have hv := h σ2 (fun v hv => by
+      rw [h2 v (predOuter_sub hv), hag v hv]) (by simp [σ2, update]) xs
+  obtain ⟨ys, σ3, hyl, hcl, hag3, hbo3, hmo3, _⟩ := hv (update_closed hσ ht) hxs hlen
+    (fun i hi hi' x hx => by
+      have hx' : x ∈ ptVars pt := (hin i hi).2 x hx
+      rw [h2 x hx']; exact hbind i hi hi' x hx)
+    (fun i hi hi' => by
+      change Mem env xs[i] ((semTy (ptSig pt).ins[i]).sub σ2)
+      rw [sub_congr _ fun v hv => h2 v ((hin i hi).1 v (semTy_vars _ v hv))]
+      exact hmem i hi hi')
+    (fun i hi hi' => by
+      have : i = 0 := by simp [predSig] at hi; omega
+      subst this
+      simp only [predSig, List.getElem_cons_zero, σ2, update, ite_true]
+      exact mem_top_sub ht)
+    (fun i hi hi' pt' b' hpt' hfo hb'' => by
+      refine ((hpreds i hi hi' pt' b' hpt' hb'').toOK1 hfo).congr fun v hv => ?_
+      obtain ⟨c, hc, hvc⟩ := outer_vars hv
+      have hvt := predTy_vars hpt' c hc
+      have hvi : v ∈ (ptSig pt).ins[i].ty.vars := hvc.elim (hvt.2 v) (hvt.1 v)
+      rw [h2 v ((hin i hi).1 v hvi)])
+  refine ⟨ys, update σ3 b (σ b), hyl, update_closed hcl (hσ b), fun v hv => ?_,
+    fun j hj hj' x hx => ?_, fun j hj hj' => ?_⟩
+  · by_cases e : v = b
+    · subst e; simp [update]
+    · simp only [update, e, ite_false]
+      rw [hag3 v hv]; simp [σ2, update, e]
+  · have hx' := (hout j hj).2 x hx
+    simp only [update, hne x hx', ite_false]
+    exact hbo3 j hj hj' x hx
+  · rw [sub_congr _ fun v hv => (show update σ3 b (σ b) v = σ3 v by
+      simp [update, hne v ((hout j hj).1 v hv)])]
+    exact hmo3 j hj hj'
+
+/-- 論理式の仮定 `F ⊩ φ` が成り立てば、`φ` も成り立つ。 -/
+theorem Holds.real_holds {env : Env} {P : Prolog.Program} {b : Nat} {pt : PredTy} {σ : Nat → Term}
+    (hσ : ∀ v, closed (σ v)) (hr : realReadyB b pt = true) (h : Holds env P (.real (.var b) b pt) σ) :
+    Holds env P (ptForm pt) σ :=
+  holds_of_real hσ (hσ b) hr (by simpa [Holds, Term.sub] using h)
 
 end UDep.Sem
