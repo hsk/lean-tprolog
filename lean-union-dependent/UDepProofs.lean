@@ -1,2 +1,4 @@
 import UDepProofs.MemB
 import UDepProofs.Sub
+import UDepProofs.Subst
+import UDepProofs.Clause

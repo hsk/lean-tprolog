@@ -1,0 +1,396 @@
+import UDepProofs.Subst
+
+/-!
+# 節の検査の健全性
+
+検査器（`UDep/Check.lean`）は `partial` で書いてあり、そのままでは推論できない。
+そこで、検査器がしていることを宣言的な規則（`HasD`、`BodyD`、`ClauseD`）で書き、
+その規則が物差し（`Mem`、`Derivable`、`Valid`）に対して正しいことを示す。
+
+1. `HasD Γ t T`: 開いた項 `t`（節の変数を含む）が、文脈 `Γ` の下で型 `T` を持つ
+2. `BodyD`: 節の本体のゴールを順に型付けする。呼ぶ述語の型を `ρ` で写し、出力の変数を文脈に足す
+3. `ClauseD`: 頭の出力が、本体の後の文脈で、述語の出力の型を持つ
+-/
+namespace UDep.Sem
+open Prolog (Term)
+
+/-! ## 開いた項の型付け -/
+
+/-- 文脈を満たす: 変数の値が、その型に入る。 -/
+def Sat (env : Env) (θ : Nat → Term) (Γ : List (Nat × Term)) : Prop :=
+  ∀ x A, (x, A) ∈ Γ → Mem env (θ x) (A.sub θ)
+
+inductive HasD (env : Env) (Γ : List (Nat × Term)) : Term → Term → Prop where
+  | var : (x, A) ∈ Γ → HasD env Γ (.var x) A
+  /-- 部分型で広げる。 -/
+  | sub : HasD env Γ t A → SubD env [] A B → HasD env Γ t B
+  | unionL : shape env T = .union A B → HasD env Γ t A → HasD env Γ t T
+  | unionR : shape env T = .union A B → HasD env Γ t B → HasD env Γ t T
+  | inter : shape env T = .inter A B → HasD env Γ t A → HasD env Γ t B → HasD env Γ t T
+  | top : shape env T = .top → HasD env Γ t T
+  | data : shape env T = .data d us → HasD env Γ t (unfold d us) → HasD env Γ t T
+  | con : shape env T = .con l Ts → ts.length = Ts.length →
+      (∀ i (h : i < ts.length) (h' : i < Ts.length), HasD env Γ ts[i] Ts[i]) →
+      HasD env Γ (.node sp l ts) T
+  /-- 判断の型。`σ` は規則の変数を、節の項に写す。 -/
+  | rule : shape env T = .fam f us → k ∈ env.ktors → symName k.result = some f →
+      args.length = k.nimpl + k.args.length → k.implTypes.length = k.nimpl →
+      (∀ i (h : i < k.nimpl) (h' : i < args.length), (σ i).strip = args[i].strip) →
+      (k.result.sub σ).strip = T.strip →
+      (∀ i (h : i < k.args.length) (h' : k.nimpl + i < args.length),
+        HasD env Γ args[k.nimpl + i] (k.args[i].sub σ)) →
+      (∀ i (h : i < k.nimpl) (h' : i < args.length) (h'' : i < k.implTypes.length),
+        HasD env Γ args[i] (k.implTypes[i].sub σ)) →
+      HasD env Γ (.node sp (.sym k.name) args) T
+
+/-- 開いた項の型付けは、文脈を満たす閉じた値で置き換えると、型の意味に合う。 -/
+theorem hasD_sound {env : Env} (hwf : WF env) {θ : Nat → Term} (hθ : ∀ v, closed (θ v))
+    {Γ} (hΓ : Sat env θ Γ) {t T} (d : HasD env Γ t T) : Mem env (t.sub θ) (T.sub θ) := by
+  induction d with
+  | var hm => simpa [Term.sub] using hΓ _ _ hm
+  | sub _ hs ih => exact subD_sound env (by simpa using subD_subst hwf θ hs) ih
+  | unionL hs _ ih => exact .unionL (shape_subst_of hs (by simp)) ih
+  | unionR hs _ ih => exact .unionR (shape_subst_of hs (by simp)) ih
+  | inter hs _ _ ih1 ih2 => exact .inter (shape_subst_of hs (by simp)) ih1 ih2
+  | top hs => exact .top (shape_subst_of hs (by simp)) (closed_sub hθ _)
+  | data hs _ ih =>
+    obtain ⟨hd, hlen⟩ := shape_data hs
+    refine .data (shape_subst_of hs (by simp)) ?_
+    rw [unfold_sub θ hlen (hwf _ hd)]
+    exact ih
+  | con hs hlen _ ih =>
+    simp only [Term.sub]
+    refine .con (shape_subst_of hs (by simp)) (by simp [hlen]) ?_
+    intro i h h'
+    simp only [List.getElem_map]
+    exact ih i (by simpa using h) (by simpa using h')
+  | @rule T f us k σ args sp hs hk hf hlen hil hσ hres _ _ ih1 ih2 =>
+    simp only [Term.sub]
+    refine .rule (σ := fun i => (σ i).sub θ) (shape_subst_of hs (by simp)) hk hf
+      (by simp [hlen]) hil ?_ ?_ ?_ ?_
+    · intro i h h'
+      simp only [List.getElem_map]
+      exact strip_eq_sub θ (hσ i h (by simpa using h'))
+    · rw [← sub_sub]; exact strip_eq_sub θ hres
+    · intro i h h'
+      simp only [List.getElem_map]
+      rw [← sub_sub]
+      exact ih1 i h (by simpa using h')
+    · intro i h h' h''
+      simp only [List.getElem_map]
+      rw [← sub_sub]
+      exact ih2 i h (by simpa using h') h''
+
+/-! ## 補助: 決まる変数、値の書き足し -/
+
+/-- 項 `t` の値は、`D` の変数の値だけで決まる。 -/
+def Det (D : List Nat) (t : Term) : Prop :=
+  ∀ θ1 θ2 : Nat → Term, (∀ v ∈ D, θ1 v = θ2 v) → t.sub θ1 = t.sub θ2
+
+theorem Det.mono {D D' : List Nat} {t : Term} (h : Det D t) (hs : ∀ v ∈ D, v ∈ D') : Det D' t :=
+  fun θ1 θ2 hag => h θ1 θ2 fun v hv => hag v (hs v hv)
+
+/-- 文脈の変数は `D` にあり、型は `D` で決まる。 -/
+def WFC (D : List Nat) (Γ : List (Nat × Term)) : Prop :=
+  ∀ x A, (x, A) ∈ Γ → x ∈ D ∧ Det D A
+
+/-- 出力の変数 `outs` に値 `ys` を書き足す。 -/
+def upd (θ : Nat → Term) (outs : List Nat) (ys : List Term) : Nat → Term :=
+  fun v => if v ∈ outs then ys.getD (outs.idxOf v) top else θ v
+
+theorem upd_out {θ : Nat → Term} {outs : List Nat} {ys : List Term} (hnd : outs.Nodup) (j : Nat)
+    (hj : j < outs.length) (hj' : j < ys.length) : upd θ outs ys outs[j] = ys[j] := by
+  simp [upd, hnd.idxOf_getElem j hj, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj']
+
+theorem upd_not {θ : Nat → Term} {outs : List Nat} {ys : List Term} {v : Nat} (h : v ∉ outs) :
+    upd θ outs ys v = θ v := by simp [upd, h]
+
+theorem Derivable.of_strip {P : Prolog.Program} {g g' : Term} (d : Derivable P g)
+    (h : g.strip = g'.strip) : Derivable P g' := by
+  cases d with
+  | step hc hθ hh hb => exact .step hc hθ (hh.trans h) hb
+
+theorem Mem.closed {env : Env} {t T : Term} (h : Mem env t T) : closed t := by
+  obtain ⟨n, hn⟩ := h.toH; exact hn.closed
+
+theorem top_closed : closed top := by simp [top, closed, Term.ground]
+
+/-- 出力の名前でない変数か、ある出力の名前か。 -/
+theorem out_binder_cases (outs : List Arg) (v : Nat) :
+    (outs.all fun a => a.binder != some v) = true ∨
+    ∃ j, ∃ (h : j < outs.length), outs[j].binder = some v := by
+  by_cases hv : (outs.all fun a => a.binder != some v) = true
+  · exact .inl hv
+  · right
+    refine Classical.byContradiction fun hne => hv ?_
+    rw [List.all_eq_true]
+    intro a ha
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem ha
+    simp only [bne_iff_ne, ne_eq]
+    intro hb
+    exact hne ⟨j, hj, hb⟩
+
+/-! ## 本体のゴール
+
+ゴール `q[暗黙, 入力, 出力]` は、呼ぶ述語 `q` の型を `ρ` で節の項に写して型付けする。
+出力は新しい変数で、`q` の出力の型を持つものとして文脈に足す。
+`Calls q ins` は、`q` をこの入力で呼んでよいこと（再帰なら、入力が小さくなること）。 -/
+inductive BodyD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Prop) :
+    List Nat → List (Nat × Term) → List Term → List Nat → List (Nat × Term) → Prop where
+  | nil : BodyD env sigs Calls D Γ [] D Γ
+  | call {D : List Nat} {Γ : List (Nat × Term)} {rest : List Term} {D' : List Nat}
+      {Γ' : List (Nat × Term)} {sp : Option Mixfix.Span}
+      {q : Sig} {ρ : Nat → Term} {ins : List Term} {outs : List Nat} :
+      q ∈ sigs → Calls q ins →
+      ins.length = q.ins.length → outs.length = q.outs.length →
+      (∀ i (h : i < q.ins.length) (h' : i < ins.length), binds ρ q.ins[i] ins[i]) →
+      (∀ i (h : i < q.outs.length) (h' : i < outs.length), binds ρ q.outs[i] (.var outs[i])) →
+      (∀ i (h : i < q.ins.length) (h' : i < ins.length), HasD env Γ ins[i] (q.ins[i].ty.sub ρ)) →
+      (∀ i (h : i < q.impl.length) (h' : i < q.implTypes.length),
+        HasD env Γ (ρ q.impl[i]) (q.implTypes[i].sub ρ)) →
+      (∀ t ∈ ins, Det D t) → (∀ v ∈ q.impl, Det D (ρ v)) →
+      (∀ v, (q.outs.all fun a => a.binder != some v) = true → Det D (ρ v)) →
+      outs.Nodup → (∀ y ∈ outs, y ∉ D) →
+      BodyD env sigs Calls (outs ++ D) (Γ ++ outs.zip (q.outs.map fun a => a.ty.sub ρ)) rest D' Γ' →
+      BodyD env sigs Calls D Γ
+        (.node sp (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var) :: rest) D' Γ'
+
+theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List Sig}
+    {Calls : Sig → List Term → Prop} {D0 : List Nat} {θ0 : Nat → Term}
+    (hcall : ∀ q ins σ (θ : Nat → Term), q ∈ sigs → Calls q ins → (∀ v ∈ D0, θ v = θ0 v) →
+      ValidAt env P q σ (ins.map (·.sub θ)))
+    {D Γ gs D' Γ'} (d : BodyD env sigs Calls D Γ gs D' Γ') :
+    ∀ θ : Nat → Term, (∀ v, closed (θ v)) → (∀ v ∈ D0, θ v = θ0 v) → (∀ v ∈ D0, v ∈ D) →
+      WFC D Γ → Sat env θ Γ →
+      ∃ θ' : Nat → Term, (∀ v, closed (θ' v)) ∧ (∀ v ∈ D, θ' v = θ v) ∧ (∀ v ∈ D, v ∈ D') ∧
+        WFC D' Γ' ∧ Sat env θ' Γ' ∧ ∀ g ∈ gs, Derivable P (g.sub θ') := by
+  induction d with
+  | nil =>
+    intro θ hθ _ _ hwfc hsat
+    exact ⟨θ, hθ, fun _ _ => rfl, fun _ h => h, hwfc, hsat, by simp⟩
+  | @call D Γ rest D' Γ' sp q ρ ins outs hq hc hilen holen hbi hbo hti htimpl hdi hdimpl hdρ hnd hfresh
+      _ ih =>
+    intro θ hθ hag0 hsub hwfc hsat
+    -- 呼ぶ述語が証明であることを使う
+    have hv := hcall q ins (fun v => (ρ v).sub θ) θ hq hc hag0
+    obtain ⟨ys, σ', hylen, hσ'c, hσ'eq, hbind, hmem, hder⟩ := hv
+      (fun v => closed_sub hθ _)
+      (by intro x hx; obtain ⟨t, _, rfl⟩ := List.mem_map.1 hx; exact closed_sub hθ t)
+      (by simp [hilen])
+      (by intro i h h'; simp only [List.getElem_map]; intro b hb
+          show (ρ b).sub θ = _
+          rw [hbi i h (by simpa using h') b hb])
+      (by intro i h h'; simp only [List.getElem_map]; rw [← sub_sub]
+          exact hasD_sound hwf hθ hsat (hti i h (by simpa using h')))
+      (by intro i h h'; rw [← sub_sub]; exact hasD_sound hwf hθ hsat (htimpl i h h'))
+    have hyc : ∀ y ∈ ys, closed y := by
+      intro y hy
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hy
+      exact (hmem j (by omega) hj).closed
+    let θ1 := upd θ outs ys
+    have hθ1c : ∀ v, closed (θ1 v) := by
+      intro v
+      simp only [θ1, upd]
+      split
+      · rw [List.getD_eq_getElem?_getD]
+        cases hg : ys[outs.idxOf v]? with
+        | none => exact top_closed
+        | some y => exact hyc y (List.mem_of_getElem? hg)
+      · exact hθ v
+    have hθ1D : ∀ v ∈ D, θ1 v = θ v := fun v hv => upd_not fun ho => hfresh v ho hv
+    have hθ1o : ∀ j (hj : j < outs.length) (hj' : j < ys.length), θ1 outs[j] = ys[j] :=
+      fun j hj hj' => upd_out hnd j hj hj'
+    -- 出力の型: ρ を θ1 で閉じると、呼んだ述語の σ' になる
+    have key : ∀ v, (ρ v).sub θ1 = σ' v := by
+      intro v
+      rcases out_binder_cases q.outs v with hv | ⟨j, hj, hb⟩
+      · rw [hσ'eq v hv]
+        exact hdρ v hv θ1 θ hθ1D
+      · rw [hbind j hj (by omega) v hb, hbo j hj (by omega) v hb]
+        simp only [Term.sub]
+        exact hθ1o j (by omega) (by omega)
+    have hdetρ : ∀ v, Det (outs ++ D) (ρ v) := by
+      intro v
+      rcases out_binder_cases q.outs v with hv | ⟨j, hj, hb⟩
+      · exact (hdρ v hv).mono fun w hw => List.mem_append_right _ hw
+      · rw [hbo j hj (by omega) v hb]
+        intro θa θb hag
+        simp only [Term.sub]
+        exact hag _ (List.mem_append_left _ (List.getElem_mem _))
+    have hwfc1 : WFC (outs ++ D) (Γ ++ outs.zip (q.outs.map fun a => a.ty.sub ρ)) := by
+      intro x A hm
+      rcases List.mem_append.1 hm with hm | hm
+      · obtain ⟨hx, hd⟩ := hwfc x A hm
+        exact ⟨List.mem_append_right _ hx, hd.mono fun w hw => List.mem_append_right _ hw⟩
+      · obtain ⟨j, hj, he⟩ := List.getElem_of_mem hm
+        simp only [List.getElem_zip, List.getElem_map, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        refine ⟨List.mem_append_left _ (List.getElem_mem _), ?_⟩
+        intro θa θb hag
+        rw [sub_sub, sub_sub]
+        congr 1
+        funext v
+        exact hdetρ v θa θb hag
+    have hsat1 : Sat env θ1 (Γ ++ outs.zip (q.outs.map fun a => a.ty.sub ρ)) := by
+      intro x A hm
+      rcases List.mem_append.1 hm with hm | hm
+      · obtain ⟨hx, hd⟩ := hwfc x A hm
+        rw [hθ1D x hx, hd θ1 θ hθ1D]
+        exact hsat x A hm
+      · obtain ⟨j, hj, he⟩ := List.getElem_of_mem hm
+        simp only [List.getElem_zip, List.getElem_map, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        simp only [List.length_zip, List.length_map] at hj
+        rw [hθ1o j (by omega) (by omega), sub_sub]
+        have : (fun v => (ρ v).sub θ1) = σ' := funext key
+        rw [this]
+        exact hmem j (by omega) (by omega)
+    obtain ⟨θ', hθ'c, hθ'ag, hDD', hwfc', hsat', hders⟩ := ih θ1 hθ1c
+      (fun v hv => by rw [hθ1D v (hsub v hv)]; exact hag0 v hv)
+      (fun v hv => List.mem_append_right _ (hsub v hv)) hwfc1 hsat1
+    have hθ'D : ∀ v ∈ D, θ' v = θ v := fun v hv => by
+      rw [hθ'ag v (List.mem_append_right _ hv)]; exact hθ1D v hv
+    refine ⟨θ', hθ'c, hθ'D, fun v hv => hDD' v (List.mem_append_right _ hv), hwfc', hsat', ?_⟩
+    intro g hg
+    rcases List.mem_cons.1 hg with rfl | hg
+    · refine hder.of_strip ?_
+      have h1 : (q.impl.map ρ).map (·.sub θ') = q.impl.map fun v => (ρ v).sub θ := by
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro v hv
+        exact hdimpl v hv θ' θ hθ'D
+      have h2 : ins.map (·.sub θ') = ins.map (·.sub θ) := by
+        apply List.map_congr_left
+        intro t ht
+        exact hdi t ht θ' θ hθ'D
+      have h3 : (outs.map Term.var).map (·.sub θ') = ys := by
+        apply List.ext_getElem (by simp; omega)
+        intro j hj hj'
+        simp only [List.getElem_map, Term.sub]
+        simp only [List.length_map] at hj
+        rw [hθ'ag _ (List.mem_append_left _ (List.getElem_mem _))]
+        exact hθ1o j hj hj'
+      simp only [Term.sub, Term.strip, List.map_append, h1, h2, h3]
+    · exact hders g hg
+
+/-! ## 節 -/
+
+/-- 節 `c` が述語 `p` の証明の 1 つの場合になっている。頭は `p[暗黙, 入力, 出力]`。
+`Γ0` は頭の入力の型から読み取った文脈（`D0` はその変数）。本体の後の文脈で、頭の出力が出力の型を持つ。 -/
+structure ClauseD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Prop) (p : Sig)
+    (c : Prolog.Clause) (D0 : List Nat) (Γ0 : List (Nat × Term)) (ρ : Nat → Term)
+    (ins outs : List Term) : Prop where
+  head : ∃ sp, c.head = .node sp (.sym p.name) (p.impl.map ρ ++ ins ++ outs)
+  body : ∃ D' Γ', BodyD env sigs Calls D0 Γ0 c.body D' Γ' ∧
+    ∀ i (h : i < outs.length) (h' : i < p.outs.length), HasD env Γ' outs[i] (p.outs[i].ty.sub ρ)
+  outLen : outs.length = p.outs.length
+  outBinds : ∀ i (h : i < p.outs.length) (h' : i < outs.length), binds ρ p.outs[i] outs[i]
+
+/-- 節の健全性: 呼ぶ述語が証明で、頭の文脈を満たす値があれば、
+本体を満たすように出力の変数を決められ、頭が導け、頭の出力は出力の型に入る。 -/
+theorem clause_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List Sig}
+    {Calls : Sig → List Term → Prop} {p : Sig} {c : Prolog.Clause} {D0 Γ0 ρ ins outs}
+    (hc : ClauseD env sigs Calls p c D0 Γ0 ρ ins outs) (hcP : c ∈ P)
+    {θ : Nat → Term} (hθ : ∀ v, closed (θ v)) (hwfc : WFC D0 Γ0) (hsat : Sat env θ Γ0)
+    (hcall : ∀ q ins σ (θ1 : Nat → Term), q ∈ sigs → Calls q ins → (∀ v ∈ D0, θ1 v = θ v) →
+      ValidAt env P q σ (ins.map (·.sub θ1))) :
+    ∃ θ' : Nat → Term, (∀ v, closed (θ' v)) ∧ (∀ v ∈ D0, θ' v = θ v) ∧
+      Derivable P (c.head.sub θ') ∧
+      ∀ i (h : i < outs.length) (h' : i < p.outs.length),
+        Mem env (outs[i].sub θ') ((p.outs[i].ty.sub ρ).sub θ') := by
+  obtain ⟨D', Γ', hb, hout⟩ := hc.body
+  obtain ⟨θ', hθ'c, hag, _, _, hsat', hders⟩ :=
+    body_sound hwf hcall hb θ hθ (fun _ _ => rfl) (fun _ h => h) hwfc hsat
+  exact ⟨θ', hθ'c, hag, .step hcP hθ'c rfl hders,
+    fun i h h' => hasD_sound hwf hθ'c hsat' (hout i h h')⟩
+
+/-- 呼んでよい: ほかの述語か、入力が小さくなる自分自身。 -/
+def CallsOf (p : Sig) (others : List Sig) (μ : List Term → Nat) (headIns : List Term)
+    (q : Sig) (ins : List Term) : Prop :=
+  q ∈ others ∨ (q = p ∧ ∀ θ, μ (ins.map (·.sub θ)) < μ (headIns.map (·.sub θ)))
+
+theorem all_false_of_binder {outs : List Arg} {i : Nat} (h : i < outs.length) {b : Nat}
+    (hb : outs[i].binder = some b) : (outs.all fun a => a.binder != some b) = false := by
+  rw [Bool.eq_false_iff]
+  intro ha
+  rw [List.all_eq_true] at ha
+  have := ha _ (List.getElem_mem h)
+  simp [hb] at this
+
+/-- 述語の健全性: 呼ぶほかの述語が証明で、どの入力にも、文脈を満たして頭が合う節があれば
+（網羅性と、頭の型の付け方の検査が保証すること）、述語 `p` は証明である。
+再帰は、入力の大きさ `μ` が小さくなるものだけ。 -/
+theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Sig)
+    (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
+    (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
+    (himpl : ∀ v ∈ p.impl, (p.outs.all fun a => a.binder != some v) = true)
+    (cover : ∀ (σ : Nat → Term) (xs : List Term),
+      (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
+      (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
+        Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
+      ∃ c ∈ P, ∃ D0 Γ0 ρ ins outs, ∃ θ : Nat → Term,
+        ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs ∧
+        (∀ v, closed (θ v)) ∧ WFC D0 Γ0 ∧ Sat env θ Γ0 ∧ (∀ t ∈ ins, Det D0 t) ∧
+        (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
+        (∀ v, (p.outs.all fun a => a.binder != some v) = true →
+          Det D0 (ρ v) ∧ (ρ v).sub θ = σ v)) :
+    Valid env P p := by
+  suffices h : ∀ n σ xs, μ xs = n → ValidAt env P p σ xs from fun σ xs => h _ σ xs rfl
+  intro n
+  refine Nat.strongRecOn n ?_
+  intro n ih σ xs hn hσc hxc hlen hbi hmi hmimpl
+  obtain ⟨c, hcP, D0, Γ0, ρ, ins, outs, θ, hc, hθ, hwfc, hsat, hdins, hstrip, hρ⟩ :=
+    cover σ xs hσc hxc hlen hbi hmi hmimpl
+  have hcall : ∀ q ins' σ' (θ1 : Nat → Term), q ∈ p :: others → CallsOf p others μ ins q ins' →
+      (∀ v ∈ D0, θ1 v = θ v) → ValidAt env P q σ' (ins'.map (·.sub θ1)) := by
+    intro q ins' σ' θ1 _ hq hag
+    rcases hq with hq | ⟨rfl, hdec⟩
+    · exact hothers q hq σ' _
+    · refine ih _ ?_ σ' _ rfl
+      have e1 : ins.map (·.sub θ1) = ins.map (·.sub θ) :=
+        List.map_congr_left fun t ht => hdins t ht θ1 θ hag
+      have := hdec θ1
+      rw [e1, hμ _ _ hstrip] at this
+      omega
+  obtain ⟨θ', hθ'c, hag, hder, hmem⟩ := clause_sound hwf hc hcP hθ hwfc hsat hcall
+  have hρθ' : ∀ v, (p.outs.all fun a => a.binder != some v) = true → (ρ v).sub θ' = σ v :=
+    fun v hv => by rw [(hρ v hv).1 θ' θ hag]; exact (hρ v hv).2
+  let σ'' : Nat → Term := fun v =>
+    if (p.outs.all fun a => a.binder != some v) = true then σ v else (ρ v).sub θ'
+  have hσ'' : (fun v => (ρ v).sub θ') = σ'' := by
+    funext v
+    simp only [σ'']
+    split
+    · exact hρθ' v (by assumption)
+    · rfl
+  refine ⟨outs.map (·.sub θ'), σ'', by simp [hc.outLen], ?_, ?_, ?_, ?_, ?_⟩
+  · intro v
+    simp only [σ'']
+    split
+    · exact hσc v
+    · exact closed_sub hθ'c _
+  · intro v hv; simp only [σ'', hv, if_true]
+  · intro i h h' b hb
+    simp only [σ'', all_false_of_binder h hb, List.getElem_map]
+    rw [hc.outBinds i h (by simpa using h') b hb]
+    simp
+  · intro i h h'
+    simp only [List.getElem_map]
+    rw [← hσ'', ← sub_sub]
+    exact hmem i (by simpa using h') h
+  · refine hder.of_strip ?_
+    obtain ⟨sp, hhead⟩ := hc.head
+    have h1 : (p.impl.map ρ).map (·.sub θ') = p.impl.map σ := by
+      simp only [List.map_map]
+      apply List.map_congr_left
+      intro v hv
+      exact hρθ' v (himpl v hv)
+    have h2 : (ins.map (·.sub θ')).map Term.strip = xs.map Term.strip := by
+      rw [← hstrip, List.map_congr_left fun t ht => hdins t ht θ' θ hag]
+    rw [hhead]
+    simp only [Term.sub, Term.strip, List.map_append, h1]
+    rw [h2]
+
+end UDep.Sem

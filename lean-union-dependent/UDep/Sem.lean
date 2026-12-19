@@ -52,11 +52,10 @@ inductive Derivable (P : Prolog.Program) : Term → Prop where
 
 /-- 述語の型の変数を閉じた値にする写し `σ` で、束縛の名前 `b` が値 `t` を指す。 -/
 def binds (σ : Nat → Term) (a : Arg) (t : Term) : Prop :=
-  ∀ b, a.binder = some b → (σ b).strip = t.strip
+  ∀ b, a.binder = some b → σ b = t
 
-/-- 述語 `p` が証明である。`P` は実行するプログラム（規則の節と、補った証明の節）。 -/
-def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
-  ∀ (σ : Nat → Term) (xs : List Term),
+/-- 述語 `p` が、型の変数の値 `σ` と入力 `xs` について、証明になっている。 -/
+def ValidAt (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=
     (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
     (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
     (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
@@ -69,6 +68,10 @@ def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
       (∀ i (h : i < p.outs.length) (h' : i < ys.length), binds σ' p.outs[i] ys[i]) ∧
       (∀ i (h : i < p.outs.length) (h' : i < ys.length), Mem env ys[i] (p.outs[i].ty.sub σ')) ∧
       Derivable P (.node none (.sym p.name) (p.impl.map σ ++ xs ++ ys))
+
+/-- 述語 `p` が証明である。`P` は実行するプログラム（規則の節と、補った証明の節）。 -/
+def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
+  ∀ (σ : Nat → Term) (xs : List Term), ValidAt env P p σ xs
 
 /-! ## 実行できる近似（テスト用）
 
