@@ -1,4 +1,4 @@
-import UDepProofs.Clause
+import UDepProofs.Subst
 
 /-! # 型の位置を無視する
 
@@ -149,5 +149,10 @@ theorem MemH.of_stripT {env : Env} {n : Nat} {t T : Term} (h : MemH env n t T) :
     cases h' : shape env T' <;> rw [h'] at this <;> simp [Shape.smap] at this
     obtain ⟨rfl, -⟩ := this
     exact .rule h' hk hf hlen hil hσ (hres.trans e) h1 h2
+
+theorem Mem.of_stripT {env : Env} {t T T' : Term} (h : Mem env t T) (e : T.strip = T'.strip) :
+    Mem env t T' := by
+  obtain ⟨n, hn⟩ := h.toH
+  exact (hn.of_stripT e).toMem
 
 end UDep.Sem

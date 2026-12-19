@@ -1,4 +1,4 @@
-import UDepProofs.Subst
+import UDepProofs.StripT
 
 /-!
 # 節の検査の健全性
@@ -335,7 +335,7 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
         (∀ v, closed (θ v)) ∧ WFC D0 Γ0 ∧ Sat env θ Γ0 ∧ (∀ t ∈ ins, Det D0 t) ∧
         (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
         (∀ v, (p.outs.all fun a => a.binder != some v) = true →
-          Det D0 (ρ v) ∧ (ρ v).sub θ = σ v)) :
+          Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip)) :
     Valid env P p := by
   suffices h : ∀ n σ xs, μ xs = n → ValidAt env P p σ xs from fun σ xs => h _ σ xs rfl
   intro n
@@ -355,12 +355,13 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
       rw [e1, hμ _ _ hstrip] at this
       omega
   obtain ⟨θ', hθ'c, hag, hder, hmem⟩ := clause_sound hwf hc hcP hθ hwfc hsat hcall
-  have hρθ' : ∀ v, (p.outs.all fun a => a.binder != some v) = true → (ρ v).sub θ' = σ v :=
+  have hρθ' : ∀ v, (p.outs.all fun a => a.binder != some v) = true →
+      ((ρ v).sub θ').strip = (σ v).strip :=
     fun v hv => by rw [(hρ v hv).1 θ' θ hag]; exact (hρ v hv).2
   let σ'' : Nat → Term := fun v =>
     if (p.outs.all fun a => a.binder != some v) = true then σ v else (ρ v).sub θ'
-  have hσ'' : (fun v => (ρ v).sub θ') = σ'' := by
-    funext v
+  have hσ'' : ∀ v, ((ρ v).sub θ').strip = (σ'' v).strip := by
+    intro v
     simp only [σ'']
     split
     · exact hρθ' v (by assumption)
@@ -378,11 +379,12 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
     simp
   · intro i h h'
     simp only [List.getElem_map]
-    rw [← hσ'', ← sub_sub]
-    exact hmem i (by simpa using h') h
+    refine (hmem i (by simpa using h') h).of_stripT ?_
+    rw [sub_sub]
+    exact sub_strip_congr _ fun v _ => hσ'' v
   · refine hder.of_strip ?_
     obtain ⟨sp, hhead⟩ := hc.head
-    have h1 : (p.impl.map ρ).map (·.sub θ') = p.impl.map σ := by
+    have h1 : ((p.impl.map ρ).map (·.sub θ')).map Term.strip = (p.impl.map σ).map Term.strip := by
       simp only [List.map_map]
       apply List.map_congr_left
       intro v hv
@@ -390,7 +392,7 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
     have h2 : (ins.map (·.sub θ')).map Term.strip = xs.map Term.strip := by
       rw [← hstrip, List.map_congr_left fun t ht => hdins t ht θ' θ hag]
     rw [hhead]
-    simp only [Term.sub, Term.strip, List.map_append, h1]
-    rw [h2]
+    simp only [Term.sub, Term.strip, List.map_append]
+    rw [h1, h2]
 
 end UDep.Sem

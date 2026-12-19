@@ -1,4 +1,4 @@
-import UDepProofs.StripT
+import UDepProofs.Clause
 
 /-!
 # 頭の型の付け方（パターンの逆転）
@@ -313,7 +313,7 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
         (∀ v, closed (θ v)) ∧ (∀ t ∈ ins, Det D0 t) ∧
         (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
         (∀ v, (p.outs.all fun a => a.binder != some v) = true →
-          Det D0 (ρ v) ∧ (ρ v).sub θ = σ v) ∧
+          Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip) ∧
         ∀ Γ0, PatsD env ins (p.ins.map fun a => a.ty.sub ρ) Γ0 →
           WFC D0 Γ0 ∧ ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs) :
     Valid env P p := by
@@ -327,10 +327,9 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
     (fun i h h' => by
       simp only [List.getElem_map]
       rw [sub_sub]
-      have e : p.ins[i].ty.sub (fun v => (ρ v).sub θ) = p.ins[i].ty.sub σ :=
-        sub_congr _ fun v hv => (hρ v (hins _ (List.getElem_mem _) v hv)).2
-      rw [e]
-      refine (hmi i (by simpa using h') (by omega)).of_strip ?_
+      have e : (p.ins[i].ty.sub σ).strip = (p.ins[i].ty.sub (fun v => (ρ v).sub θ)).strip :=
+        (sub_strip_congr _ fun v hv => (hρ v (hins _ (List.getElem_mem _) v hv)).2).symm
+      refine ((hmi i (by simpa using h') (by omega)).of_stripT e).of_strip ?_
       have := hi i (by simpa using h) (by omega)
       simp only [List.getElem_map] at this
       exact this.symm)
