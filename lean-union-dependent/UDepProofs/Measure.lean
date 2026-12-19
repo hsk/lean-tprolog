@@ -91,8 +91,8 @@ theorem sizeAt_strip (j : Nat) (a b : List Term) (h : a.map Term.strip = b.map T
 
 /-- 検査器が見つけた位置 `j` で、自分を呼ぶ引数が頭の真部分項なら、`CallsOf` の条件が成り立つ。 -/
 theorem calls_of_properSub {p : Sig} {others : List Sig} {j : Nat} {headIns ins : List Term}
-    {ρ : Nat → Term} (hj : j < ins.length) (hj' : j < headIns.length)
-    (h : properSub ins[j] headIns[j] = true) : CallsOf p others (sizeAt j) headIns p ins ρ := by
+    {ρ : Nat → Term} {Γ : List (Nat × Term)} (hj : j < ins.length) (hj' : j < headIns.length)
+    (h : properSub ins[j] headIns[j] = true) : CallsOf p others (sizeAt j) headIns p ins ρ Γ := by
   refine .inr ⟨rfl, fun θ => ?_⟩
   simp only [sizeAt, List.getD_eq_getElem?_getD, List.getElem?_map,
     List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]

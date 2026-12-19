@@ -243,7 +243,8 @@ structure GoalCert where
   deriving Inhabited
 
 def bodyB (env : Env) (sigs : List Sig)
-    (callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → Bool) (K : KParam) :
+    (callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → List (Nat × Term) → Bool)
+    (K : KParam) :
     List Nat → List (Nat × Term) → List Term → List GoalCert → Option (List Nat × List (Nat × Term))
   | D, Γ, [], [] => some (D, Γ)
   | D, Γ, g :: gs, gc :: gcs => match sigs[gc.callee]?, g with
@@ -251,7 +252,7 @@ def bodyB (env : Env) (sigs : List Sig)
       let ρ := ofListTop gc.ρ
       let ins := (args.drop q.impl.length).take q.ins.length
       let outs := gc.outs
-      if callOk gc.callee ins ρ gc.pass &&
+      if callOk gc.callee ins ρ gc.pass Γ &&
           g.same (.node none (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var)) &&
           decide (ins.length = q.ins.length) && decide (outs.length = q.outs.length) &&
           bindsAll ρ q.ins ins && bindsAll ρ q.outs (outs.map .var) &&
@@ -308,11 +309,14 @@ def bindOkB (f : Sig) (τ : Nat → Term) (fa sa : Arg) : Bool := match fa.binde
     | none => false)
   | none => true
 
-def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) : Bool :=
+def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : Bool :=
   let bindOk := bindOkB f τ
   let κ := ofListVar κl
-  f.impl.isEmpty && decide (f.ins.length = s.ins.length) && decide (f.outs.length = s.outs.length) &&
-  (f.ins.zip s.ins).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
+  f.impl.isEmpty && decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
+  (f.ins.take k).all (fun a => a.ty.ground && match a.binder with
+    | some v => !(tyVarsB f).contains v
+    | none => true) &&
+  ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
   (f.outs.zip s.outs).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
   κl.all (fun e => e.2.ground && s.outs.all fun a => a.binder != some e.1) &&
   f.ins.all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
@@ -322,16 +326,18 @@ def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) : Bool :=
 
 /-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
 そのまま渡す（型の局所でない変数は、頭と同じ）か、前の群の述語の名前を渡す（写しは `w` にある）。 -/
-def passB (qs : List Sig) (others : List Sig) (self : Nat) (ρh : Nat → Term) (qi : Nat) (ins : List Term)
-    (ρ : Nat → Term) (w : List (Nat × List (Nat × Term))) : Bool :=
+def passB (env : Env) (K : KParam) (qs : List Sig) (others : List Sig) (self : Nat) (ρh : Nat → Term)
+    (qi : Nat) (ins : List Term) (ρ : Nat → Term) (w : List (Nat × List (Nat × Term)))
+    (Γ : List (Nat × Term)) : Bool :=
   match qs[qi]? with
   | some q => (q.ins.zip ins).all fun (a, t) => match predTy? a.ty, a.binder with
     | some pt, some b =>
       (qi == self && t.same (ρh b) && (predOuter pt).all fun v => (ρ v).same (ρh v)) ||
       (match t with
-        | .node _ (.sym nm) [] => match others.find? (·.name == nm) with
+        | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
           | some f => simB f (predSig b pt) (ofListTop ((w.lookup b).getD []))
-              ((predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else none)
+              ((predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else none) cs.length &&
+            (cs.zip f.ins).all (fun (c, a) => hasB env K.fuel Γ c a.ty)
           | none => false
         | _ => false)
     | _, _ => true
@@ -350,8 +356,8 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     bindsAll ρ p.ins ins && bindsAll ρ p.outs outs &&
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
     (match bodyB env (sigs ++ parSigs p)
-        (fun qi ins' ρ' w => callOkB done grp j ins ρ sigs.length (sigPars p) qi ins' ρ' &&
-          passB (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) self ρ qi ins' ρ' w)
+        (fun qi ins' ρ' w Γ => callOkB done grp j ins ρ sigs.length (sigPars p) qi ins' ρ' &&
+          passB env K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) self ρ qi ins' ρ' w Γ)
         K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
       | none => false)

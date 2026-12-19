@@ -421,16 +421,34 @@ theorem ofListVar_cases (l : List (Nat × Term)) (v : Nat) :
   | none => left; rfl
   | some t => right; exact lookup_mem hl
 
-theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} (h : simB f s τ κl = true) :
-    Simulates f s τ (ofListVar κl) := by
+theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k : Nat}
+    (h : simB f s τ κl k = true) : Simulates f s τ (ofListVar κl) k := by
   simp only [simB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨himp, hil⟩, hol⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
-  have hin' := fun i h1 h2 => all_zip' hin i h1 h2
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨himp, hil⟩, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
+  have hcap' : ∀ i (h1 : i < k) (h2 : i < f.ins.length), f.ins[i].ty.ground = true ∧
+      (match f.ins[i].binder with
+        | some v => !(tyVarsB f).contains v
+        | none => true) = true := by
+    intro i h1 h2
+    have := List.all_eq_true.1 hcap f.ins[i] (List.mem_iff_getElem.2 ⟨i, by simp; omega, by simp⟩)
+    rw [Bool.and_eq_true] at this
+    exact this
+  have hin' := fun i (h1 : k + i < f.ins.length) h2 => by
+    have := all_zip' hin i (by simp; omega) h2
+    simpa only [List.getElem_drop] using this
   have hout' := fun i h1 h2 => all_zip' hout i h1 h2
   simp only [Bool.and_eq_true] at hin' hout'
   simp only [List.all_eq_true, Option.isNone_iff_eq_none] at hfn hsn
   refine {
     impl := himp, inLen := hil, outLen := hol
+    capTy := fun i h1 h2 => (hcap' i h1 h2).1
+    capBind := fun i h1 h2 v hv => by
+      have := (hcap' i h1 h2).2
+      rw [hv] at this
+      simp only [Bool.not_eq_true'] at this
+      intro hm
+      have : (tyVarsB f).contains v = true := List.contains_iff_mem.2 (by simpa [fTyVars, tyVarsB] using hm)
+      simp_all
     inTy := fun i h1 h2 => same_strip _ _ (hin' i h1 h2).1
     outTy := fun i h1 h2 => same_strip _ _ (hout' i h1 h2).1
     fNoPred := hfn, sNoPred := hsn
@@ -452,9 +470,10 @@ theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} (h
   · exact List.all_eq_true.2 (h x hx)
 
 theorem bodyB_sound {env : Env} {sigs : List Sig}
-    {callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → Bool}
-    {K : KParam} {sigs' : List Sig} {Calls : Sig → List Term → (Nat → Term) → Prop}
-    (hcall : ∀ qi q ins ρ w, sigs[qi]? = some q → callOk qi ins ρ w = true → q ∈ sigs' ∧ Calls q ins ρ) :
+    {callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → List (Nat × Term) → Bool}
+    {K : KParam} {sigs' : List Sig} {Calls : Sig → List Term → (Nat → Term) → List (Nat × Term) → Prop}
+    (hcall : ∀ qi q ins ρ w Γ, sigs[qi]? = some q → callOk qi ins ρ w Γ = true →
+      q ∈ sigs' ∧ Calls q ins ρ Γ) :
     ∀ D Γ gs gcs D' Γ', bodyB env sigs callOk K D Γ gs gcs = some (D', Γ') →
       BodyD env sigs' Calls D Γ gs D' Γ'
   | D, Γ, [], [], D', Γ', h => by
@@ -470,7 +489,7 @@ theorem bodyB_sound {env : Env} {sigs : List Sig}
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at hc
         obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hok, hsame⟩, hil⟩, hol⟩, hbi⟩, hbo⟩, hti⟩, htimpl⟩, hdi⟩, hdimpl⟩, hdρ⟩,
           hnd⟩, hfr⟩ := hc
-        obtain ⟨hq', hc'⟩ := hcall _ _ _ _ _ hq hok
+        obtain ⟨hq', hc'⟩ := hcall _ _ _ _ _ _ hq hok
         refine .call hq' hc' hil hol (binds_of_bindsAll hbi) ?_ ?_ ?_ (fun t ht => detB_sound (hdi t ht))
           (fun v hv => detB_sound (hdimpl v hv)) (det_ofListTop (by simpa using hdρ)) hnd
           (fun y hy => by simpa using hfr y hy) (bodyB_sound hcall _ _ gs gcs D' Γ' h)
@@ -516,7 +535,7 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
       ClauseD env ((grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p)
-        (CallsP (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) cl.ins cl.ρ) p cl.c cl.D0
+        (CallsP env (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) cl.ins cl.ρ) p cl.c cl.D0
         cl.Γ0 cl.ρ cl.ins cl.outs := by
   cases hc : P[cc.ci]? with
   | none => simp [caseB, hp, hc] at h
@@ -566,13 +585,13 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
             simp only [List.all_eq_true] at hpar
             exact same_strip _ _ (hpar v hv)
           · simp at hpar
-      have hcall : ∀ qi q ins ρ' w, (sigs ++ parSigs p)[qi]? = some q →
+      have hcall : ∀ qi q ins ρ' w Γ1, (sigs ++ parSigs p)[qi]? = some q →
           (callOkB done grp j (headIns p c) (ofListTop cc.ρ) sigs.length (sigPars p) qi ins ρ' &&
-            passB (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w) = true →
+            passB env K (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w Γ1) = true →
           q ∈ (grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p ∧
-            CallsP (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
-              (ofListTop cc.ρ) q ins ρ' := by
-        intro qi q ins ρ' w hq hok
+            CallsP env (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
+              (ofListTop cc.ρ) q ins ρ' Γ1 := by
+        intro qi q ins ρ' w Γ1 hq hok
         simp only [Bool.and_eq_true] at hok
         obtain ⟨hm, hcg⟩ := hcall0 qi q ins ρ' hq hok.1
         refine ⟨hm, hcg, ?_⟩
@@ -586,12 +605,16 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
         · right
           generalize ins[i] = t at hnm ⊢
           split at hnm
-          · rename_i sp nm
+          · rename_i sp nm cs
             split at hnm
             · rename_i f hf
               have hfm := List.mem_of_find?_eq_some hf
               have hfn : f.name = nm := by simpa using List.find?_some hf
-              refine ⟨f, hfm, _, _, simB_sound hnm, ?_, by simp [Term.strip, hfn]⟩
+              rw [Bool.and_eq_true] at hnm
+              refine ⟨f, hfm, _, _, cs, simB_sound hnm.1, ?_, by simp [Term.strip, hfn], ?_⟩
+              rotate_left
+              · intro k h1 h2
+                exact hasB_sound env _ _ _ _ (all_zip' hnm.2 k h1 h2)
               intro v hc
               rcases ofListVar_cases _ v with he | hm
               · rw [he] at hc; simp [closed, Term.ground] at hc

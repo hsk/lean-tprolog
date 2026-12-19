@@ -93,21 +93,22 @@ def ptVars (pt : PredTy) : List Nat :=
   ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).eraseDups
 
 /-- 述語 `f` を述語の型 `s` に重ねる写し（`simB` で確かめる）。 -/
-def simTau (f s : Sig) (κ : Nat → Term) : List (Nat × Term) := Id.run do
+def simTau (f s : Sig) (κ : Nat → Term) (k : Nat) : List (Nat × Term) := Id.run do
   let mut m : List (Nat × Term) := []
-  for (fa, sa) in f.ins.zip s.ins ++ f.outs.zip s.outs do
+  let fins := f.ins.drop k
+  for (fa, sa) in fins.zip s.ins ++ f.outs.zip s.outs do
     if let (some v, some x) := (fa.binder, sa.binder) then m := m ++ [(v, .var x)]
-  for (fa, sa) in f.ins.zip s.ins ++ f.outs.zip s.outs do
+  for (fa, sa) in fins.zip s.ins ++ f.outs.zip s.outs do
     if let some m' := matchT m fa.ty (sa.ty.sub κ) then m := m'
   return m
 
 /-- 述語の型 `pt` の外の変数を、渡す述語 `f` の型から決める（閉じた値になるものだけ）。 -/
-def outerFrom (f : Sig) (pt : PredTy) : List (Nat × Term) := Id.run do
+def outerFrom (f : Sig) (pt : PredTy) (k : Nat) : List (Nat × Term) := Id.run do
   let outer := predOuter pt
   let wild := 1000000
   let pat (t : Term) := t.sub fun v => if outer.contains v then .var v else .var (wild + v)
   let mut m : List (Nat × Term) := []
-  for (ft, (_, st)) in (f.ins.map (·.ty)).zip pt.ins ++ (f.outs.map (·.ty)).zip pt.outs do
+  for (ft, (_, st)) in ((f.ins.drop k).map (·.ty)).zip pt.ins ++ (f.outs.map (·.ty)).zip pt.outs do
     if let some m' := matchT m (pat st) ft then m := m'
   return m.filter fun (v, t) => outer.contains v && t.ground
 
@@ -263,23 +264,23 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
               | _ => none
             -- 受け取った述語をそのまま渡す所: その型の局所でない変数は、頭と同じ
             let qins := (gargs.drop q.impl.length).take q.ins.length
-            let named (t : Term) : Option Sig := match t with
-              | .node _ (.sym nm) [] => (done.filterMap (sigs[·]?)).find? (·.name == nm)
+            let named (t : Term) : Option (Sig × Nat) := match t with
+              | .node _ (.sym nm) cs => ((done.filterMap (sigs[·]?)).find? (·.name == nm)).map (·, cs.length)
               | _ => none
             let pre := (q.ins.zip qins).flatMap fun (a, t) => match predTy? a.ty, a.binder with
               | some pt, some b =>
                 if (r b).same t then (predOuter pt).map fun v => (v, r v)
                 else match named t with
-                  | some f => outerFrom f pt
+                  | some (f, k) => outerFrom f pt k
                   | none => []
               | _, _ => []
             let ρq := goalRhoG q (List.range q.nvars) pre gargs outs Γ
             -- 名前で渡す述語の写し
             let ρqf := ofListTop ρq
             let pass := (q.ins.zip qins).filterMap fun (a, t) => match predTy? a.ty, a.binder with
-              | some pt, some b => (named t).map fun f =>
+              | some pt, some b => (named t).map fun (f, k) =>
                 let κl := (predOuter pt).filterMap fun v => if (ρqf v).ground then some (v, ρqf v) else none
-                (b, simTau f (predSig b pt) (ofListVar κl))
+                (b, simTau f (predSig b pt) (ofListVar κl) k)
               | _, _ => none
             goals := goals ++ [{ callee := qi, ρ := ρq, outs, pass }]
             Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))
