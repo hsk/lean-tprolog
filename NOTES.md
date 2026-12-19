@@ -47,9 +47,10 @@
   - 文献（references.md §0）: LFR（交差だけ。論理プログラムとしての解釈は今後の課題）、Bull/LF∆（帰納的な型がない）。この組み合わせは読んだ範囲では先例がない。
   - 物差し（`UDep/Sem.lean`）: 型の意味 `Mem`、導出 `Derivable`、「述語は証明である」の意味 `Valid` を定義した。テストで使う近似 `memB` が `Mem` に対して正しいことを証明した（`memB_sound`、`lake build UDepProofs`）。テストで、通した述語を並べた入力で実行し、出力が型に入るかを確かめる（75 入力で反例 0）。
   - 部分型の健全性（`subD_sound`）と、節の検査の健全性を宣言的な規則（`HasD`、`BodyD`、`ClauseD`）について証明した（`hasD_sound`、`body_sound`、`clause_sound`、`valid_of_clauses`。`UDepProofs/Clause.lean`）。停止性（`calls_of_properSub`）、頭の型の付け方（union の左右のすべてで検査すれば正しい。判断の型のパターンも読む。`pat_inv`）、網羅性（場合分けの木 `CovD`、単一化の規則 `MGU`。`covD_sound`）も証明し、まとめの `valid_of_cover` には意味の言葉の仮定が残っていない。
-  - 橋: 証明書（網羅の木と節ごとの導出）を確かめる核（`UDep/Kernel.lean`、`predB`）を書き、`all_valid` で健全性を証明した（標準の公理だけ）。証明書は `UDep/CertGen.lean` が作る（信じなくてよい探索）。`lake test` で、例とテストの 50 述語のうち 49 個を核が確かめた。残りは `examples/list.mf` の `appendAssoc`。規則 `appCons` に型の変数が余分にある（`nall ≠ nimpl`）ので、核が族で分けた後の `A'` などに型を付けず、探索の順番では解けなかった。核の規則を足す（単一化で消えた変数の型を引き継ぐ）のが本筋。`lake exe certdbg 例.mf x` で探索の跡が見える。
+  - 橋: 証明書（網羅の木と節ごとの導出）を確かめる核（`UDep/Kernel.lean`、`predB`）を書き、`all_valid` で健全性を証明した（標準の公理だけ）。証明書は `UDep/CertGen.lean` が作る（信じなくてよい探索）。`lake test` で、例とテストの 50 述語すべてを核が確かめる（作れなければテストの失敗）。`lake exe certdbg 例.mf x` で探索の跡が見える。
+  - `appendAssoc` のために、網羅の木の `con` 規則で文脈の型も置き換えるようにした（`D : append[A, ..]` の `A` が `cons[X, A']` になる）。型の変数が余分にある規則（`appCons` の `T`）で分けても、索引を先に分けておけば `X`、`A'` の型が残る。
   - 名前のない入力（`parity[N] -> ...`）にも、読み込みで変数を振るようにした（核は入力の名前で網羅を調べるため）。
-  - まだ: `appendAssoc` の証明書、相互再帰、高階の述語。1 版目は git の f9fdf8d。
+  - まだ: 相互再帰、高階の述語。1 版目は git の f9fdf8d。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - `lean-mixfix` の演算子の表は、連想配列で引く（`Ops.index`）。証明は先頭から探す `Ops.lookup` について書き、2 つが等しいこと（`index_eq`）で実装につなぐ。式の構文解析は std で約 2 倍速くなった（固定のパーサの 4.4 倍 → 2.4 倍）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。

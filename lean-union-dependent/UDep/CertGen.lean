@@ -114,8 +114,19 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
   let isFam (x : Nat) := match Δ.find? (·.1 == x) with
     | some (_, A) => match shape env A with | .fam .. => true | _ => false
     | none => false
-  for x in cands.filter (!isFam ·) ++ cands.filter isFam do
-    let guided := fromHeads.contains x
+  -- 族の索引のうち、規則の結論が構成子を置く位置の変数（族より先に分ける）
+  let pre := ((cands.filter isFam).take 1).flatMap fun x => match Δ.find? (·.1 == x) with
+    | some (_, .node _ (.sym f) (as : List Term)) =>
+      let ks := env.ktors.filter (symName ·.result == some f)
+      (List.range as.length).filterMap fun i => match as[i]? with
+        | some (Term.var y) =>
+          if ks.any (fun k => match k.result with
+              | .node _ _ rs => match rs[i]? with | some (.node ..) => true | _ => false
+              | _ => false) then some y else none
+        | _ => none
+    | _ => []
+  for x in (pre ++ cands.filter (!isFam ·) ++ cands.filter isFam).eraseDups do
+    let guided := fromHeads.contains x || pre.contains x
     let some i := Δ.findIdx? fun e => e.1 == x && (match shape env e.2 with
         | .union .. | .inter .. | .fam .. | .bot => true
         | .data .. | .con .. => guided
@@ -125,20 +136,21 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
     modify fun s => if s.log.length > 40 then s else { s with log := s.log ++ [s!"split {x} : {dbgT A} qs={qs.map dbgT} fuel={fuel}"] }
     match shape env A with
     | .union A1 A2 =>
-      let some c1 ← genCov env K hs (fuel - 1) D qs ((x, A1) :: Δ) | continue
-      let some c2 ← genCov env K hs (fuel - 1) D qs ((x, A2) :: Δ) | continue
+      let some c1 ← genCov env K hs fuel D qs ((x, A1) :: Δ) | continue
+      let some c2 ← genCov env K hs fuel D qs ((x, A2) :: Δ) | continue
       return some (.union i c1 c2)
     | .inter A1 A2 =>
-      let some c ← genCov env K hs (fuel - 1) D qs ((x, A1) :: (x, A2) :: Δ) | continue
+      let some c ← genCov env K hs fuel D qs ((x, A1) :: (x, A2) :: Δ) | continue
       return some (.inter i c)
     | .data d us =>
-      let some c ← genCov env K hs (fuel - 1) D qs ((x, unfold d us) :: Δ) | continue
+      let some c ← genCov env K hs fuel D qs ((x, unfold d us) :: Δ) | continue
       return some (.data i c)
     | .bot => return some (.bot i)
     | .con l Ts =>
       let ys ← fresh Ts.length
       let qs' := qs.map (·.sub (sing x (.node none l (ys.map .var))))
-      let some c ← genCov env K hs (fuel - 1) (ys ++ D) qs' (ys.zip Ts ++ Δ) | continue
+      let some c ← genCov env K hs (fuel - 1) (ys ++ D) qs'
+        (ys.zip Ts ++ mapCtx (sing x (.node none l (ys.map .var))) Δ) | continue
       return some (.con i ys c)
     | .fam f _ =>
       let mut brs : List CovCert := []

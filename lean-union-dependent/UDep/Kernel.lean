@@ -190,7 +190,8 @@ def covB (env : Env) (hs : List (List Term × List (Nat × Term))) (K : KParam) 
   | .con i ys c, D, qs, Δ => match Δ[i]? with
     | some (x, A) => match shape env A with
       | .con l Ts => decide (ys.length = Ts.length) && decide ys.Nodup && ys.all (!D.contains ·) &&
-          covB env hs K c (ys ++ D) (qs.map (·.sub (sing x (.node none l (ys.map .var))))) (ys.zip Ts ++ Δ)
+          covB env hs K c (ys ++ D) (qs.map (·.sub (sing x (.node none l (ys.map .var)))))
+            (ys.zip Ts ++ mapCtx (sing x (.node none l (ys.map .var))) Δ)
       | _ => false
     | none => false
   | .fam i brs, D, qs, Δ => match Δ[i]? with

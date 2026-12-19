@@ -156,7 +156,8 @@ inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
   | con {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} {x : Nat} {A : Term} {l : Mixfix.Label} {Ts : List Term} {ys : List Nat} :
       (x, A) ∈ Δ → shape env A = .con l Ts → ys.length = Ts.length → ys.Nodup →
       (∀ y ∈ ys, y ∉ D) →
-      CovD env hs (ys ++ D) (qs.map (·.sub (sing x (.node none l (ys.map .var))))) (ys.zip Ts ++ Δ) →
+      CovD env hs (ys ++ D) (qs.map (·.sub (sing x (.node none l (ys.map .var)))))
+        (ys.zip Ts ++ mapCtx (sing x (.node none l (ys.map .var))) Δ) →
       CovD env hs D qs Δ
   | fam {D : List Nat} {qs : List Term} {Δ : List (Nat × Term)} {x : Nat} {A : Term} {f : String} {us : List Term}
       (zsF wsF : Ktor → List Nat) (sF : Ktor → Nat → Term) :
@@ -303,7 +304,13 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
           obtain ⟨rfl, rfl⟩ := e
           exact ⟨List.mem_append_left _ (List.getElem_mem _),
             (hTs _ (List.getElem_mem _)).mono hsub⟩
-        · exact (wfc_mono hw hsub) y B hy)
+        · simp only [mapCtx, List.mem_map] at hy
+          obtain ⟨⟨y0, B0⟩, hy0, e⟩ := hy
+          simp only [Prod.mk.injEq] at e
+          obtain ⟨rfl, rfl⟩ := e
+          obtain ⟨h1', h2'⟩ := hw y0 B0 hy0
+          exact ⟨hsub y0 h1', Det.sub (h2'.mono hsub)
+            (Det.sing (det_vars fun z hz => List.mem_append_left _ hz))⟩)
       θ' (upd_closed hθ hts)
       (by
         intro y B hy
@@ -315,7 +322,15 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
           rw [hθ'y i (by omega) (by omega), (hTs _ (List.getElem_mem _)) θ' θ hag]
           have := hall i (by omega) (by simp; omega)
           simpa using this
-        · exact sat_agree hw hag hsat y B hy)
+        · simp only [mapCtx, List.mem_map] at hy
+          obtain ⟨⟨y0, B0⟩, hy0, e⟩ := hy
+          simp only [Prod.mk.injEq] at e
+          obtain ⟨rfl, rfl⟩ := e
+          obtain ⟨h1', h2'⟩ := hw y0 B0 hy0
+          have hm := hsat y0 B0 hy0
+          rw [← hag y0 h1'] at hm
+          refine hm.of_stripT ?_
+          exact (goal_shift h2' hxD (fun v hv _ => hag v hv) (by rw [hc, hxt]; simp [Term.strip])).symm)
     refine ⟨h, hh, θc, hθc, heq.trans ?_, hsc⟩
     simp only [List.map_map]
     apply List.map_congr_left

@@ -205,7 +205,8 @@ p[N, evZ]"
     let (_, bad) := Sem.testValid src.env prog src.ops p
     if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
   | .error e => IO.println s!"✗ {e}"
-  IO.println s!"核が確かめた述語: {certOk} 個、確かめられない: {certNg}"
+  IO.println s!"核が確かめた述語: {certOk} 個"
+  for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"{good.length + bad.length + 4} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1
