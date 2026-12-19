@@ -18,8 +18,18 @@ def main (args : List String) : IO UInt32 := do
     if !r.errors.isEmpty then
       for e in r.errors do IO.eprintln s!"{path}: {e}"
       return 1
-    for p in r.proved do IO.println s!"証明できた: {p}"
     let program := src.rules ++ r.program
+    -- 検査器（信じなくてよい）が通した述語に証明書を作り、核（`Sem.progB`）で確かめる。
+    -- 核が通せば、述語はすべて証明である（`UDepProofs` の `all_valid`）。
+    let (gs, bad) := Sem.genProg src.env program
+    if !bad.isEmpty then
+      for n in bad do
+        IO.eprintln s!"{path}: {UDep.plainName n}: 検査器は通しましたが、核が確かめる証明書が作れません"
+      return 1
+    if !Sem.progB src.env program {} gs then
+      IO.eprintln s!"{path}: 核が証明書を通しません"
+      return 1
+    for p in r.proved do IO.println s!"証明できた（核が確かめた）: {p}"
     for q in src.queries do
       if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"
       match elabQuery src.env q with

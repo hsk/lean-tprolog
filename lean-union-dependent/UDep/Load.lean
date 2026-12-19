@@ -256,7 +256,10 @@ def showOverloads (msg : String) : String := Id.run do
       if j < cs.size && isName cs[j]! then
         out := out.push c; i := i + 1
       else
-        if !(j < cs.size && cs[j]! == '[') then out := out ++ s!"（引数 {num} 個）"
+        if !(j < cs.size && cs[j]! == '[') then
+          out := out ++ s!"（引数 {num} 個）"
+          -- 括弧の後の空白は詰める
+          if j < cs.size && cs[j]! == ' ' && j + 1 < cs.size && !cs[j+1]!.isAlphanum then j := j + 1
         i := j
     else
       out := out.push c; i := i + 1
