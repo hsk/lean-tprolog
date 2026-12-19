@@ -462,7 +462,7 @@ theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k
     · exact .inl he
     · simp only [List.all_eq_true, Bool.and_eq_true] at hκl
       obtain ⟨h1, h2⟩ := hκl _ hm
-      exact .inr ⟨h1, List.all_eq_true.2 h2⟩
+      exact .inr ⟨List.all_eq_true.2 h1, fun u hu => List.all_eq_true.2 (h2 u hu)⟩
   intro v hv ho x hx
   simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hfr
   rcases hfr v (by simpa [fTyVars, tyVarsB] using hv) with h | h
@@ -582,6 +582,57 @@ theorem wrapperB_sound {P : Prolog.Program} {f : Sig} (h : wrapperB P f = true) 
     exact ⟨c, hc, same_strip _ _ hm.1, by rw [hb]; simp [same_strip _ _ hm.2]⟩
   · simp at hm
 
+theorem vars_closed : (t : Term) → closed t → ∀ u, u ∉ t.vars
+  | .var x, h, _ => by simp [closed, Term.ground] at h
+  | .node sp l as, h, u => by
+    simp only [closed, Term.ground, List.all_eq_true] at h
+    simp only [Term.vars, List.mem_flatMap, not_exists, not_and]
+    intro ⟨a, ha⟩ _
+    exact vars_closed a (h ⟨a, ha⟩ (by simp)) u
+
+theorem kapList_ok {pt : PredTy} {ρ : Nat → Term} : KapOK pt (ofListVar (kapList pt ρ)) ρ := by
+  intro v hne
+  rcases ofListVar_cases (kapList pt ρ) v with he | hm
+  · exact absurd he hne
+  obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hm
+  split at he
+  · simp only [Option.some.injEq, Prod.mk.injEq] at he
+    obtain ⟨rfl, he⟩ := he
+    rw [← he]
+    rename_i hg
+    exact ⟨hu, fun x hx => absurd hx (vars_closed _ hg x), by rw [sub_closed _ hg]⟩
+  · split at he
+    · rename_i w hw
+      split at he
+      · cases he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, he⟩ := he
+        rw [← he]
+        have hwm := List.mem_of_find?_eq_some hw
+        have hws := List.find?_some hw
+        refine ⟨hu, fun x hx => by simp [Term.vars] at hx; subst hx; exact hwm, ?_⟩
+        simp only [Term.sub]
+        exact same_strip _ _ hws
+    · cases he
+
+theorem passParB_sound {pars : List (Nat × PredTy)} {ρh ρ : Nat → Term} {b : Nat} {pt : PredTy} {t : Term}
+    {τ : Nat → Term} (h : passParB pars ρh ρ b pt t τ = true) :
+    ∃ b' pt', (b', pt') ∈ pars ∧ t.strip = (ρh b').strip ∧ ∃ τ κ,
+      Simulates (predSig b' pt') (predSig b pt) τ κ 0 ∧ τ b' = .var b ∧
+      some b' ∉ (predSig b' pt').ins.map (·.binder) ∧
+      (∀ v ∈ predOuter pt', some v ∉ (predSig b' pt').ins.map (·.binder) ∧
+        (∀ u ∈ (τ v).vars, u ∈ predOuter pt) ∧ ((τ v).sub ρ).strip = (ρh v).strip) ∧
+      KapOK pt κ ρ := by
+  simp only [passParB, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+  obtain ⟨⟨b', pt'⟩, hm, ⟨⟨⟨⟨hs, hsim⟩, hτ⟩, hnb⟩, hall⟩⟩ := h
+  have notin : ∀ {x : Option Nat} {l : List (Option Nat)}, l.contains x = false → x ∉ l := by
+    intro x l h hm
+    rw [List.contains_iff_mem.2 hm] at h; cases h
+  refine ⟨b', pt', hm, same_strip _ _ hs, τ, _, simB_sound hsim, strip_eq_var (same_strip _ _ hτ),
+    notin hnb, fun v hv => ?_, kapList_ok⟩
+  obtain ⟨⟨h1, h2⟩, h3⟩ := hall v hv
+  exact ⟨notin h1, fun u hu => by simpa using h2 u hu, same_strip _ _ h3⟩
+
 theorem bodyB_sound {env : Env} {sigs : List Sig}
     {callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → List (Nat × Term) → Bool}
     {K : KParam} {sigs' : List Sig} {Calls : Sig → List Term → (Nat → Term) → List (Nat × Term) → Prop}
@@ -700,7 +751,8 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
           · simp at hpar
       have hcall : ∀ qi q ins ρ' w Γ1, (sigs ++ parSigs p)[qi]? = some q →
           (callOkB done grp j (headIns p c) (ofListTop cc.ρ) sigs.length (sigPars p) qi ins ρ' &&
-            passB env P K (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w Γ1) = true →
+            passB env P K (sigs ++ parSigs p) (doneSigs sigs done) (sigPars p) self (ofListTop cc.ρ) qi ins ρ' w
+              Γ1) = true →
           q ∈ (grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p ∧
             CallsP env P (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
               (ofListTop cc.ρ) q ins ρ' Γ1 := by
@@ -713,9 +765,9 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
         intro i hi hi' pt b hpt hb
         have := all_zip' hpb i hi hi'
         simp only [hpt, hb, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at this
-        rcases this with ⟨⟨rfl, hs⟩, ho⟩ | hnm
+        rcases this with (⟨⟨rfl, hs⟩, ho⟩ | hnm) | hpp
         rotate_left
-        · right
+        · right; left
           generalize ins[i] = t at hnm ⊢
           split at hnm
           · rename_i sp nm cs
@@ -730,17 +782,11 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
               rotate_left
               · intro k h1 h2
                 exact hasB_sound env _ _ _ _ (all_zip' hcs k h1 h2)
-              intro v hc
-              rcases ofListVar_cases _ v with he | hm
-              · rw [he] at hc; simp [closed, Term.ground] at hc
-              · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hm
-                split at he
-                · simp only [Option.some.injEq, Prod.mk.injEq] at he
-                  obtain ⟨rfl, he⟩ := he
-                  exact ⟨hu, by rw [← he]⟩
-                · cases he
+              exact kapList_ok
             · simp at hnm
           · simp at hnm
+        · right; right
+          exact passParB_sound hpp
         left
         have hself : qi < sigs.length := (List.getElem?_eq_some_iff.1 hp).1
         rw [List.getElem?_append_left hself, hp, Option.some.injEq] at hq

@@ -126,6 +126,13 @@ p :: N : nat -> nat
 p[N, M] :- app[p, N, M]", "停止が確かめられません"),
   ("述語の型の入力がある述語の網羅性", "m :: F : (A -> B), L : list[A] -> list[B]
 m[F, nil, nil]", "合う節がありません"),
+  ("受け取った述語を、型の狭い述語に渡す", "m :: F : (A -> B), L : list[A] -> list[B]
+m[F, nil, nil]
+m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
+tw :: F : (A -> A), L : list[A] -> list[A]
+tw[F, L, R] :- m[F, L, L1], m[F, L1, R]
+bad :: F : (A -> B), L : list[A] -> list[B]
+bad[F, L, R] :- tw[F, L, R]", "求める型: (?A -> ?A)"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),
   ("型の合わない述語を渡す", "app :: F : (A -> B), X : A -> B

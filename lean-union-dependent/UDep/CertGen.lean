@@ -275,20 +275,32 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
             let named (t : Term) : Option (Sig × Nat) := match t with
               | .node _ (.sym nm) cs => ((done.filterMap (sigs[·]?)).find? (·.name == nm)).map (·, cs.length)
               | _ => none
+            -- 頭で受け取った述語（の値の項が t）
+            let parOf (t : Term) : Option (Nat × PredTy) := (sigPars p).find? fun e => (r e.1).same t
             let pre := (q.ins.zip qins).flatMap fun (a, t) => match predTy? a.ty, a.binder with
               | some pt, some b =>
-                if (r b).same t then (predOuter pt).map fun v => (v, r v)
-                else match named t with
-                  | some (f, k) => outerFrom f pt k
-                  | none => []
+                if qi == self && (r b).same t then (predOuter pt).map fun v => (v, r v)
+                else match named t, parOf t with
+                  | some (f, k), _ => outerFrom f pt k
+                  | none, some (_, pt') =>
+                    -- 呼ぶ先の外の変数を、受け取った述語の型（頭の写しで写したもの）と照合して決める
+                    let outer := predOuter pt
+                    let pat (t : Term) := t.sub fun v => if outer.contains v then .var v else .var (1000000 + v)
+                    let m := ((pt.ins.zip pt'.ins) ++ (pt.outs.zip pt'.outs)).foldl (fun m ((_, st), (_, ft)) =>
+                      (matchT m (pat st) (ft.sub r)).getD m) []
+                    m.filter fun (v, _) => outer.contains v
+                  | none, none => []
               | _, _ => []
             let ρq := goalRhoG q (List.range q.nvars) pre gargs outs Γ
             -- 名前で渡す述語の写し
             let ρqf := ofListTop ρq
             let pass := (q.ins.zip qins).filterMap fun (a, t) => match predTy? a.ty, a.binder with
-              | some pt, some b => (named t).map fun (f, k) =>
-                let κl := (predOuter pt).filterMap fun v => if (ρqf v).ground then some (v, ρqf v) else none
-                (b, simTau f (predSig b pt) (ofListVar κl) k)
+              | some pt, some b =>
+                let κ := ofListVar (kapList pt ρqf)
+                match named t, parOf t with
+                | some (f, k), _ => some (b, simTau f (predSig b pt) κ k)
+                | none, some (b', pt') => some (b, (b', .var b) :: simTau (predSig b' pt') (predSig b pt) κ 0)
+                | none, none => none
               | _, _ => none
             goals := goals ++ [{ callee := qi, ρ := ρq, outs, pass }]
             Γ := Γ ++ outs.zip (q.outs.map (·.ty.sub (ofListTop ρq)))

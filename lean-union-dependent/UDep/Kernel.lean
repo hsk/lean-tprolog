@@ -317,7 +317,8 @@ def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : 
     | none => true) &&
   ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
   (f.outs.zip s.outs).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
-  κl.all (fun e => e.2.ground && s.outs.all fun a => a.binder != some e.1) &&
+  κl.all (fun e => (s.outs.all fun a => a.binder != some e.1) &&
+    e.2.vars.all fun u => s.outs.all fun a => a.binder != some u) &&
   f.ins.all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
   decide ((f.ins.map (·.binder)).filterMap id).Nodup && decide ((s.outs.map (·.binder)).filterMap id).Nodup &&
   (tyVarsB f).all fun v => !(f.outs.all fun a => a.binder != some v) ||
@@ -351,9 +352,28 @@ def wrapperB (P : Prolog.Program) (f : Sig) : Bool :=
         (List.range n).map .var))
     | _ => false
 
+/-- 呼ぶ所で決まる、述語の型の外の変数: 閉じた値か、同じ項に決まった最初の外の変数。 -/
+def kapList (pt : PredTy) (ρ : Nat → Term) : List (Nat × Term) :=
+  (predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else
+    match (predOuter pt).find? (fun u => (ρ u).same (ρ v)) with
+    | some u => if u == v then none else some (v, .var u)
+    | none => none
+
+/-- 頭で受け取った述語（`pars` のどれか）を、述語の型 `(b, pt)` の入力に渡す（`Sem.PassG` の 3 つ目）。 -/
+def passParB (pars : List (Nat × PredTy)) (ρh ρ : Nat → Term) (b : Nat) (pt : PredTy) (t : Term)
+    (τ : Nat → Term) : Bool :=
+  pars.any fun (b', pt') =>
+    let bs := (predSig b' pt').ins.map (·.binder)
+    t.same (ρh b') && simB (predSig b' pt') (predSig b pt) τ (kapList pt ρ) 0 && (τ b').same (.var b) &&
+    !bs.contains (some b') &&
+    (predOuter pt').all fun v => !bs.contains (some v) && (τ v).vars.all (predOuter pt).contains &&
+      ((τ v).sub ρ).same (ρh v)
+
 /-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
-そのまま渡す（型の局所でない変数は、頭と同じ）か、前の群の述語の名前を渡す（写しは `w` にある）。 -/
-def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others : List Sig) (self : Nat) (ρh : Nat → Term)
+そのまま渡す（型の局所でない変数は、頭と同じ）か、前の群の述語の名前を渡す（写しは `w` にある）か、
+頭で受け取った述語をほかの述語に渡す。 -/
+def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others : List Sig)
+    (pars : List (Nat × PredTy)) (self : Nat) (ρh : Nat → Term)
     (qi : Nat) (ins : List Term) (ρ : Nat → Term) (w : List (Nat × List (Nat × Term)))
     (Γ : List (Nat × Term)) : Bool :=
   match qs[qi]? with
@@ -362,12 +382,12 @@ def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others 
       (qi == self && t.same (ρh b) && (predOuter pt).all fun v => (ρ v).same (ρh v)) ||
       (match t with
         | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
-          | some f => simB f (predSig b pt) (ofListTop ((w.lookup b).getD []))
-              ((predOuter pt).filterMap fun v => if (ρ v).ground then some (v, ρ v) else none) cs.length &&
+          | some f => simB f (predSig b pt) (ofListTop ((w.lookup b).getD [])) (kapList pt ρ) cs.length &&
             (cs.zip f.ins).all (fun (c, a) => hasB env K.fuel Γ c a.ty) &&
             implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f)
           | none => false
-        | _ => false)
+        | _ => false) ||
+      passParB pars ρh ρ b pt t (ofListTop ((w.lookup b).getD []))
     | _, _ => true
   | none => false
 
@@ -385,7 +405,7 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
     (match bodyB env (sigs ++ parSigs p)
         (fun qi ins' ρ' w Γ => callOkB done grp j ins ρ sigs.length (sigPars p) qi ins' ρ' &&
-          passB env P K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) self ρ qi ins' ρ' w Γ)
+          passB env P K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) (sigPars p) self ρ qi ins' ρ' w Γ)
         K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
       | none => false)
