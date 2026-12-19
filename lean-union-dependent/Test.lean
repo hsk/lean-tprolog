@@ -148,6 +148,7 @@ p[N, D] :- r[N, D]", "型に合いません")]
 def main : IO UInt32 := do
   let files := [("udep", ← IO.FS.readFile "lib/udep.mf")]
   let mut fails := 0
+  let mut semInputs := 0
   for (name, body) in good do
     match run files body with
     | .ok r => unless r.errors.isEmpty do
@@ -166,6 +167,26 @@ def main : IO UInt32 := do
     | .ok src =>
       let r := checkAll src
       unless r.errors.isEmpty do fails := fails + 1; IO.println s!"✗ {path}: {r.errors}"
+      -- 物差し: 証明できた述語を、並べた入力で実行して、出力が型に入るかを見る
+      for p in src.env.sigs do
+        let (n, bad) := Sem.testValid src.env (src.rules ++ r.program) src.ops p
+        semInputs := semInputs + n
+        for b in bad do fails := fails + 1; IO.println s!"✗ 物差し {path}: {b}"
     | .error e => fails := fails + 1; IO.println s!"✗ {path}: {e}"
+  -- 物差しが反例を見つけること（検査器を通さずに、偽の述語を調べる）
+  let wrong := "p :: N : nat -> ev[N]
+p[N, evZ]"
+  match UDep.parseSource (header ++ wrong) files with
+  | .ok src =>
+    let some p := src.env.sigs.find? (·.name == "p") | IO.println "✗ 物差しの例が読めない"
+    let elabd := src.clauses.filterMap fun c =>
+      if symName c.head == some "p" then (checkClause src.env src.ops 99 c).toOption else none
+    let raw : Prolog.Program := src.clauses.map fun c =>
+      { name := "", head := c.head, body := c.body, nvars := c.names.length }
+    let prog := src.rules ++ (if elabd.isEmpty then raw else elabd.flatten)
+    let (_, bad) := Sem.testValid src.env prog src.ops p
+    if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
+  | .error e => IO.println s!"✗ {e}"
+  IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"{good.length + bad.length + 4} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1
