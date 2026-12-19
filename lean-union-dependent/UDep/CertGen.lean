@@ -15,6 +15,13 @@ partial def dbgT : Term → String
   | .node _ (.sym c) as => c ++ "[" ++ ", ".intercalate (as.map dbgT) ++ "]"
   | .node _ _ as => "?[" ++ ", ".intercalate (as.map dbgT) ++ "]"
 
+/-- 理由の表示: 変数は `_`。 -/
+partial def showPat : Term → String
+  | .var _ => "_"
+  | .node _ (.sym c) [] => c
+  | .node _ (.sym c) as => c ++ "[" ++ ", ".intercalate (as.map showPat) ++ "]"
+  | .node _ _ as => "?[" ++ ", ".intercalate (as.map showPat) ++ "]"
+
 def dbgL (l : List (Nat × Term)) : String := ", ".intercalate (l.map fun (v, t) => s!"{v}:{dbgT t}")
 
 /-- パターン `p` を型 `T` で付けた文脈の候補（付け方のすべて）。 -/
@@ -171,6 +178,8 @@ structure GenSt where
   すべて試して止まらなくなるのを防ぐ）。 -/
   steps : Nat := 0
   limit : Nat := 5000000
+  /-- 網羅の木で行き詰まった所のうち一番深いもの（残りの深さ、入力の形）。エラーの説明に使う。 -/
+  stuck : Option (Nat × List Term) := none
 
 partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat × Term)))
     (fuel : Nat) (D : List Nat) (qs : List Term) (Δ : List (Nat × Term)) : StateM GenSt (Option CovCert) := do
@@ -278,7 +287,13 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
           | .fail => ok := false
         if ok then return some (.fam i brs)
       | _ => continue
+  modify fun s => if s.steps ≥ s.limit then s else match s.stuck with
+    | some (f, _) => if fuel < f then { s with stuck := some (fuel, qs) } else s
+    | none => { s with stuck := some (fuel, qs) }
   return none
+
+/-- 証明書が作れない理由を、`genPred` の記録に残す時の印。 -/
+def whyMark : String := "理由: "
 
 /-- 網羅の木の探索が手数の上限に達したことを、`genPred` の記録に残す印。 -/
 def capMark : String := "探索の上限"
@@ -391,14 +406,29 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
           unless cases.any (fun cc => cc.ci == ci && sub cc.Γ0 Γm) do
             cases := cases ++ [{ cc with Γ0 := Γm }]
         else if dbg then dbgLog := dbgLog ++ [s!"case {ci} j={j} Γ0={dbgL Γ0} ρ={dbgL ρ} goals={goals.map (dbgL ·.ρ)}"]
+      unless cases.any (·.ci == ci) do
+        let shown := match c.head with
+          | .node _ (.sym m) as => showPat (.node none (.sym (plainName m)) (as.drop p.impl.length))
+          | h => showPat h
+        dbgLog := dbgLog ++ [whyMark ++ s!"節 {shown} を、核の言葉で型付けできません（頭の型の付け方 {(Γs.take 256).length} 通りのどれでも）"]
     let hs := cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)
-    let (cov, st) := (genCov env K hs 10 V (V.map .var) (inCtx p)).run { next := 100000 }
+    -- 深さの上限は、頭のパターンの深さに合わせる（判断の型を分けると 1 段に 2 つ使うことがあるので 2 倍）
+    let rec depth : Term → Nat
+      | .node _ _ as => 1 + (as.attach.map fun ⟨a, _⟩ => depth a).foldl max 0
+      | .var _ => 0
+    let dmax := (hs.flatMap (·.1)).foldl (fun m t => max m (depth t)) 0
+    let (cov, st) := (genCov env K hs (max 10 (2 * dmax + 2)) V (V.map .var) (inCtx p)).run { next := 100000 }
     if dbg then dbgLog := dbgLog ++ st.log.take 12
     if st.steps ≥ st.limit then dbgLog := dbgLog ++ [capMark]
     if dbg then dbgLog := dbgLog ++ [s!"steps={st.steps} j={j} cases={cases.map (·.ci)} cov={cov.isSome} V={V} Δ={dbgL (inCtx p)} hs={hs.map fun h => (h.1.map dbgT, dbgL h.2)}"]
+    if cov.isNone && st.steps < st.limit then
+      if let some (_, qs) := st.stuck then
+        let shown := (V.zip qs).map fun (v, t) => s!"{p.names.getD v "_"} = {showPat t}"
+        dbgLog := dbgLog ++ [whyMark ++ s!"網羅の木が作れません。行き詰まった入力の形: {", ".intercalate shown}"]
     if let some cov := cov then
       let pc : PredCert := { V, j, cases, cov }
       if predB env P sigs done grp self K pc then return (some pc, dbgLog)
+      dbgLog := dbgLog ++ [whyMark ++ "作った証明書を核が通しません（作成器の誤り）"]
   return (none, dbgLog)
 
 /-- 補った節での、述語の番号ごとの呼ぶ述語の番号。 -/
@@ -412,7 +442,8 @@ def progGraph (env : Env) (P : Prolog.Program) : List (List Nat) :=
 
 /-- 証明書を作る。作れなかった述語の名前と、そのうち網羅の木の探索が手数の上限に達した述語の名前も返す。 -/
 def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
-    List GroupCert × List String × List String := Id.run do
+    List GroupCert × List String × List String × List (String × List String) := Id.run do
+  let mut why : List (String × List String) := []
   let mut done : List Nat := []
   let mut out : List GroupCert := []
   let mut bad : List String := []
@@ -423,9 +454,13 @@ def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
       | none => []) [[]]
     let mut found : Option GroupCert := none
     let mut hitCap := false
+    let mut lastWhy : List (String × List String) := []
     for js in choices do
       let certs := js.map fun (i, j) => (i, genPred env P done js i j K)
       if certs.any (·.2.2.contains capMark) then hitCap := true
+      lastWhy := certs.filterMap fun (i, c) => match env.sigs[i]?, c.1 with
+        | some p, none => some (p.name, (c.2.filter (·.startsWith whyMark)).map (·.drop whyMark.length |>.toString))
+        | _, _ => none
       if certs.all (·.2.1.isSome) then
         found := some (certs.filterMap fun (i, c) => c.1.map (i, ·))
         break
@@ -434,13 +469,14 @@ def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
     | none =>
       let ns := grp.filterMap fun i => env.sigs[i]?.map (·.name)
       bad := bad ++ ns
+      why := why ++ lastWhy
       if hitCap then capped := capped ++ ns
     done := done ++ grp
-  return (out, bad, capped)
+  return (out, bad, capped, why)
 
 /-- プログラム全体の証明書（群の列）。作れなかった述語の名前も返す。 -/
 def genProg (env : Env) (P : Prolog.Program) (K : KParam := {}) : List GroupCert × List String :=
-  let (gs, bad, _) := genProgInfo env P K
+  let (gs, bad, _, _) := genProgInfo env P K
   (gs, bad)
 
 end UDep.Sem

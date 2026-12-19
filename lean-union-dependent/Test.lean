@@ -126,6 +126,20 @@ d1 :: X : nat & (ev2 | od2) -> (nat & ev2) | (nat & od2)
 d1[X, X]
 d2 :: X : (nat & ev2) | (nat & od2) -> nat & (ev2 | od2)
 d2[X, X]"),
+  ("深い場合分け（網羅の木の深さの上限は、頭のパターンの深さに合わせる）", "deep :: N : nat -> nat
+deep[zero, zero]
+deep[succ[zero], zero]
+deep[succ[succ[zero]], zero]
+deep[succ[succ[succ[zero]]], zero]
+deep[succ[succ[succ[succ[zero]]]], zero]
+deep[succ[succ[succ[succ[succ[zero]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[zero]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[zero]]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[succ[zero]]]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[succ[succ[zero]]]]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[zero]]]]]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[zero]]]]]]]]]]], zero]
+deep[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[succ[M]]]]]]]]]]]], M]"),
   ("頭の判断の注釈は、判断の規則ごとの節に展開する（違う判断の union を変数で受ける）", "sw :: R : ev[N] | od[N] -> od[N] | ev[N]
 sw[(S : ev[N]), S]
 sw[(S : od[N]), S]"),
@@ -360,9 +374,20 @@ p[N, evZ]"
     let (_, bad) := Sem.testValid src.env prog src.ops p
     if bad.isEmpty then fails := fails + 1; IO.println "✗ 物差しが偽の述語の反例を見つけない"
   | .error e => IO.println s!"✗ {e}"
+  -- 証明書が作れない時の理由（検査器の後で節を 1 つ落として、作成器に渡す）
+  match run files "" , UDep.parseSource header files with
+  | .ok r, .ok src =>
+    let P := src.rules ++ r.program.filter fun c => match c.head with
+      | .node _ (.sym "q") as => !(as.head?.any fun t => symName t == some "zero")
+      | _ => true
+    let (_, bad, _, why) := Sem.genProgInfo src.env P
+    let ws := (why.lookup "q").getD []
+    unless bad.contains "q" && ws.any (fun w => (w.splitOn "行き詰まった入力の形: N = zero").length > 1) do
+      fails := fails + 1; IO.println s!"✗ 証明書が作れない理由: {bad} {why}"
+  | _, _ => fails := fails + 1; IO.println "✗ 証明書が作れない理由の例が読めない"
   IO.println s!"核が確かめた述語: {certOk} 個"
   IO.println s!"⊩ の条件を確かめた箇所: {realN} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
-  IO.println s!"{good.length + bad.length + 7} 件中 {fails} 件失敗"
+  IO.println s!"{good.length + bad.length + 8} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1
