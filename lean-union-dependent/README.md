@@ -90,11 +90,18 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 
 途中で使った補題: 置き換えで部分型が保たれる（`subD_subst`）、型の形と値の型の展開が置き換えと可換（`shape_sub`、`unfold_sub`）。値の型の定義が引数の番号の外の変数を使わないこと（`WF`）を前提にした。どれも標準の公理（`propext`、`Classical.choice`、`Quot.sound`）だけ。
 
+その後、仮定を 2 つ減らした。
+
+- **停止性**（[UDepProofs/Measure.lean](UDepProofs/Measure.lean)）: 検査器の `properSub` を構造的な再帰に書き直し、真部分項の仕様 `PSub` に合うこと（`properSub_sound`）と、真部分項はどう置き換えても大きさが真に小さいこと（`PSub.lt`）を示した。検査器が見つけた位置の大きさを `μ` にすると、`CallsOf` の条件が成り立つ（`calls_of_properSub`）
+- **頭の型の付け方**（[UDepProofs/Pattern.lean](UDepProofs/Pattern.lean)）: パターン `p` を型 `T` で付けると文脈 `Γ` になる、を `PatD` で書いた。union では左右どちらでも付けられる（付け方が 1 つに決まらない）。値がパターンに合って型に入るなら、その値が満たす付け方がある（`pat_inv`）。これで「**付け方のすべてで節を検査すれば正しい**」が言える（`valid_of_patterns`）。タグのない union の除去（同じ判断の union も）がここに入る
+
+`valid_of_patterns` に残る仮定は、どの入力にも頭の入力が合う節がある（**網羅性**）ことと、節が付け方のすべてで `ClauseD` を満たす（**検査器がしていること**）ことの 2 つ。
+
 まだ証明していないこと:
 
-- 検査器（`checkClause`、`cover`）が通した節が、`ClauseD` を満たすこと（検査器から宣言的な規則への橋）。`partial` を外すか、検査器が規則の導出を出力して小さな検査器で確かめる形にする必要がある
-- 仮定 2（網羅性と、頭の型の付け方から `Γ0` を読み取ることの正しさ）
-- 検査器の「入力の 1 か所が真部分項になる」から、`μ` が小さくなること
+- 網羅性（検査器の `cover` は構成子で場合分けする。その正しさ）
+- 検査器（`checkClause`）が通した節が、`ClauseD` を満たすこと（検査器から宣言的な規則への橋）。`partial` を外すか、検査器が規則の導出を出力して小さな検査器で確かめる形にする必要がある
+- 判断の型のパターン（証明の場合分け）からは、`PatD` はまだ何も読み取らない。読み取るには、索引の等式（`even[N]` の値が `evS[M, D]` なら `N = succ[succ[M]]`）を文脈に入れる必要がある。今の `valid_of_patterns` は正しいが、証明を入力に取る述語（`doubleEven` など）には弱すぎて使えない
 
 ## 分かったこと
 

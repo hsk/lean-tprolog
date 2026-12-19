@@ -1,0 +1,275 @@
+import UDepProofs.Clause
+
+/-!
+# 頭の型の付け方（パターンの逆転）
+
+節の頭の入力（パターン）を、入力の型で型付けすると、パターンの変数の型（文脈 `Γ`）が分かる。
+union の型では、どちらの選択肢で付けるかが値によって違うので、付け方は 1 つに決まらない
+（検査器は、付け方のすべてで節を検査する）。
+
+`PatD p T Γ`: パターン `p` を型 `T` で付けると、文脈 `Γ` になる（付け方の 1 つ）。
+`pat_inv`: 値がパターンに合い、型に入るなら、その値が満たす付け方がある。
+
+判断の型のパターン（証明の場合分け）からは、まだ何も読み取らない（索引の等式が要るため）。
+-/
+namespace UDep.Sem
+open Prolog (Term)
+
+mutual
+inductive PatD (env : Env) : Term → Term → List (Nat × Term) → Prop where
+  | var : PatD env (.var x) T [(x, T)]
+  | top : shape env T = .top → PatD env (.node sp l ps) T []
+  /-- 型が分からない（型の変数）。 -/
+  | opaque : shape env T = .var y → PatD env (.node sp l ps) T []
+  /-- 判断の型（まだ何も読み取らない）。 -/
+  | fam : shape env T = .fam f us → PatD env (.node sp l ps) T []
+  | unionL : shape env T = .union A B → PatD env (.node sp l ps) A Γ → PatD env (.node sp l ps) T Γ
+  | unionR : shape env T = .union A B → PatD env (.node sp l ps) B Γ → PatD env (.node sp l ps) T Γ
+  | inter : shape env T = .inter A B → PatD env (.node sp l ps) A Γ1 → PatD env (.node sp l ps) B Γ2 →
+      PatD env (.node sp l ps) T (Γ1 ++ Γ2)
+  | data : shape env T = .data d us → PatD env (.node sp l ps) (unfold d us) Γ →
+      PatD env (.node sp l ps) T Γ
+  | con : shape env T = .con l Ts → PatsD env ps Ts Γ → PatD env (.node sp l ps) T Γ
+
+inductive PatsD (env : Env) : List Term → List Term → List (Nat × Term) → Prop where
+  | nil : PatsD env [] [] []
+  | cons : PatD env p T Γ1 → PatsD env ps Ts Γ2 → PatsD env (p :: ps) (T :: Ts) (Γ1 ++ Γ2)
+end
+
+theorem sat_append {env : Env} {θ : Nat → Term} {Γ1 Γ2 : List (Nat × Term)}
+    (h1 : Sat env θ Γ1) (h2 : Sat env θ Γ2) : Sat env θ (Γ1 ++ Γ2) := by
+  intro x A hm
+  rcases List.mem_append.1 hm with hm | hm
+  · exact h1 x A hm
+  · exact h2 x A hm
+
+theorem shape_node_ne_var (env : Env) (sp : Option Mixfix.Span) (l : Mixfix.Label) (as : List Term)
+    (x : Nat) : shape env (.node sp l as) ≠ .var x := by
+  intro h
+  unfold shape at h
+  repeat' (split at h)
+  all_goals simp_all
+
+/-- パターンの逆転。値 `p.sub θ` が型 `T.sub θ` に入るなら、`θ` が満たす付け方がある。 -/
+theorem pat_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
+    ∀ n (p T : Term), MemH env n (p.sub θ) (T.sub θ) → ∃ Γ, PatD env p T Γ ∧ Sat env θ Γ := by
+  intro n
+  refine Nat.strongRecOn n ?_
+  intro n ih p T h
+  cases p with
+  | var x =>
+    refine ⟨[(x, T)], .var, ?_⟩
+    intro y A hm
+    simp only [List.mem_singleton, Prod.mk.injEq] at hm
+    obtain ⟨rfl, rfl⟩ := hm
+    simpa [Term.sub] using h.toMem
+  | node sp l ps =>
+    cases T with
+    | var y =>
+      exact ⟨[], .opaque (y := y) (by simp [shape]), fun _ _ hm => by simp at hm⟩
+    | node spT lT Ts0 =>
+      have hTn : ∀ x, shape env (.node spT lT Ts0) ≠ .var x := shape_node_ne_var env _ _ _
+      generalize Term.node spT lT Ts0 = T at h hTn ⊢
+      -- 引数ごとに付け方を選ぶ
+      have key : ∀ (ps Ts : List Term), (ps.map (·.sub θ)).length = (Ts.map (·.sub θ)).length →
+          (∀ i (h : i < ps.length) (h' : i < Ts.length),
+            ∃ m, m < n ∧ MemH env m (ps[i].sub θ) (Ts[i].sub θ)) →
+          ∃ Γ, PatsD env ps Ts Γ ∧ Sat env θ Γ := by
+        intro ps Ts
+        induction ps generalizing Ts with
+        | nil =>
+          intro hl _
+          cases Ts with
+          | nil => exact ⟨[], .nil, fun _ _ hm => by simp at hm⟩
+          | cons => simp at hl
+        | cons p ps ihps =>
+          intro hl hm
+          cases Ts with
+          | nil => simp at hl
+          | cons T Ts =>
+            obtain ⟨m, hmn, hm0⟩ := hm 0 (by simp) (by simp)
+            obtain ⟨Γ1, hp1, hs1⟩ := ih m hmn p T hm0
+            obtain ⟨Γ2, hp2, hs2⟩ := ihps Ts (by simpa using hl)
+              (fun i h h' => hm (i + 1) (by simpa using h) (by simpa using h'))
+            exact ⟨Γ1 ++ Γ2, .cons hp1 hp2, sat_append hs1 hs2⟩
+      generalize hs : shape env T = s at hTn
+      have hsθ : shape env (T.sub θ) = s.subst θ := shape_subst_of hs hTn
+      generalize hU : T.sub θ = U at h hsθ
+      generalize ht : (Term.node sp l ps).sub θ = t at h
+      cases h with
+      | unionL hs' h1 =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        obtain ⟨rfl, rfl⟩ := hs'
+        subst ht
+        obtain ⟨Γ, hp, hsat⟩ := ih _ (by omega) _ _ h1
+        exact ⟨Γ, .unionL hs hp, hsat⟩
+      | unionR hs' h1 =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        obtain ⟨rfl, rfl⟩ := hs'
+        subst ht
+        obtain ⟨Γ, hp, hsat⟩ := ih _ (by omega) _ _ h1
+        exact ⟨Γ, .unionR hs hp, hsat⟩
+      | inter hs' h1 h2 =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        obtain ⟨rfl, rfl⟩ := hs'
+        subst ht
+        obtain ⟨Γ1, hp1, hsat1⟩ := ih _ (by omega) _ _ h1
+        obtain ⟨Γ2, hp2, hsat2⟩ := ih _ (by omega) _ _ h2
+        exact ⟨Γ1 ++ Γ2, .inter hs hp1 hp2, sat_append hsat1 hsat2⟩
+      | top hs' _ =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        exact ⟨[], .top hs, fun _ _ hm => by simp at hm⟩
+      | data hs' h1 =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        obtain ⟨rfl, rfl⟩ := hs'
+        subst ht
+        rename_i d us
+        obtain ⟨hd, hlen⟩ := shape_data hs
+        rw [unfold_sub θ hlen (hwf _ hd)] at h1
+        obtain ⟨Γ, hp, hsat⟩ := ih _ (by omega) _ _ h1
+        exact ⟨Γ, .data hs hp, hsat⟩
+      | con hs' hlen hall =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        obtain ⟨rfl, rfl⟩ := hs'
+        rename_i Ts
+        simp only [Term.sub, Term.node.injEq] at ht
+        obtain ⟨-, rfl, rfl⟩ := ht
+        obtain ⟨Γ, hp, hsat⟩ := key ps Ts hlen fun i h h' => by
+          have := hall i (by simpa using h) (by simpa using h')
+          simp only [List.getElem_map] at this
+          exact ⟨_, by omega, this⟩
+        exact ⟨Γ, .con hs hp, hsat⟩
+      | rule hs' =>
+        rw [hsθ] at hs'
+        cases s <;> simp [Shape.subst] at hs'
+        exact ⟨[], .fam hs, fun _ _ hm => by simp at hm⟩
+
+/-! ## 位置を無視する -/
+
+theorem ground_strip : (t : Term) → t.strip.ground = t.ground
+  | .var _ => by simp [Term.strip]
+  | .node sp l as => by
+    simp only [Term.strip, Term.ground]
+    rw [Bool.eq_iff_iff]
+    simp only [List.all_eq_true]
+    constructor
+    · intro h ⟨a, ha⟩ _
+      have := h ⟨a.strip, List.mem_map_of_mem ha⟩ (List.mem_attach _ _)
+      simp only at this
+      rw [ground_strip a] at this
+      exact this
+    · intro h ⟨b, hb⟩ _
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hb
+      simp only
+      rw [ground_strip a]
+      exact h ⟨a, ha⟩ (List.mem_attach _ _)
+
+theorem map_strip_getElem {as bs : List Term} (h : as.map Term.strip = bs.map Term.strip) :
+    as.length = bs.length ∧ ∀ i (h1 : i < as.length) (h2 : i < bs.length), as[i].strip = bs[i].strip := by
+  have hl : as.length = bs.length := by simpa using congrArg List.length h
+  refine ⟨hl, fun i h1 h2 => ?_⟩
+  have := congrArg (·[i]?) h
+  simpa [List.getElem?_map, List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] using this
+
+/-- 型に入るかは、値の位置によらない。 -/
+theorem Mem.of_strip {env : Env} {t T : Term} (h : Mem env t T) :
+    ∀ {t' : Term}, t.strip = t'.strip → Mem env t' T := by
+  induction h with
+  | unionL hs _ ih => intro t' e; exact .unionL hs (ih e)
+  | unionR hs _ ih => intro t' e; exact .unionR hs (ih e)
+  | inter hs _ _ ih1 ih2 => intro t' e; exact .inter hs (ih1 e) (ih2 e)
+  | top hs hc =>
+    intro t' e
+    refine .top hs ?_
+    show t'.ground = true
+    rw [← ground_strip, ← e, ground_strip]; exact hc
+  | data hs _ ih => intro t' e; exact .data hs (ih e)
+  | con hs hlen _ ih =>
+    intro t' e
+    cases t' with
+    | var => simp [Term.strip] at e
+    | node sp' l' ts' =>
+      simp only [Term.strip, Term.node.injEq] at e
+      obtain ⟨-, rfl, e⟩ := e
+      obtain ⟨hl, hi⟩ := map_strip_getElem e
+      exact .con hs (by omega) fun i h h' => ih i (by omega) h' (hi i (by omega) h)
+  | rule hs hk hf hlen hil hσ hres _ _ ih1 ih2 =>
+    intro t' e
+    cases t' with
+    | var => simp [Term.strip] at e
+    | node sp' l' args' =>
+      simp only [Term.strip, Term.node.injEq] at e
+      obtain ⟨-, rfl, e⟩ := e
+      obtain ⟨hl, hi⟩ := map_strip_getElem e
+      exact .rule hs hk hf (by omega) hil
+        (fun i h h' => (hσ i h (by omega)).trans (hi i (by omega) h'))
+        hres
+        (fun i h h' => ih1 i h (by omega) (hi _ (by omega) h'))
+        (fun i h h' h'' => ih2 i h (by omega) h'' (hi _ (by omega) h'))
+
+/-- 引数の列の逆転。 -/
+theorem pats_inv {env : Env} (hwf : WF env) {θ : Nat → Term} :
+    ∀ (ps Ts : List Term), ps.length = Ts.length →
+      (∀ i (h : i < ps.length) (h' : i < Ts.length), Mem env (ps[i].sub θ) (Ts[i].sub θ)) →
+      ∃ Γ, PatsD env ps Ts Γ ∧ Sat env θ Γ
+  | [], [], _, _ => ⟨[], .nil, fun _ _ hm => by simp at hm⟩
+  | p :: ps, T :: Ts, hl, hm => by
+    obtain ⟨n, hn⟩ := (hm 0 (by simp) (by simp)).toH
+    obtain ⟨Γ1, hp1, hs1⟩ := pat_inv hwf n p T hn
+    obtain ⟨Γ2, hp2, hs2⟩ := pats_inv hwf ps Ts (by simpa using hl)
+      (fun i h h' => hm (i + 1) (by simpa using h) (by simpa using h'))
+    exact ⟨Γ1 ++ Γ2, .cons hp1 hp2, sat_append hs1 hs2⟩
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+
+/-- 述語の健全性（頭の型の付け方まで）。仮定は、
+1. 呼ぶほかの述語が証明で、自分を呼ぶのは入力が小さくなる時だけ
+2. どの入力にも、頭の入力が合う節がある（**網羅性**。ここは仮定のまま）
+3. その節は、頭の入力の型の付け方のすべて（`PatsD`）で `ClauseD` を満たす（検査器がしていること）
+4. 入力の型は出力の名前を使わない（読み込みで確かめている） -/
+theorem valid_of_patterns {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Sig)
+    (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
+    (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
+    (himpl : ∀ v ∈ p.impl, (p.outs.all fun a => a.binder != some v) = true)
+    (hins : ∀ a ∈ p.ins, ∀ v ∈ a.ty.vars, (p.outs.all fun a => a.binder != some v) = true)
+    (cover : ∀ (σ : Nat → Term) (xs : List Term),
+      (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
+      (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
+        Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
+      ∃ c ∈ P, ∃ D0 ρ ins outs, ∃ θ : Nat → Term,
+        (∀ v, closed (θ v)) ∧ (∀ t ∈ ins, Det D0 t) ∧
+        (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
+        (∀ v, (p.outs.all fun a => a.binder != some v) = true →
+          Det D0 (ρ v) ∧ (ρ v).sub θ = σ v) ∧
+        ∀ Γ0, PatsD env ins (p.ins.map fun a => a.ty.sub ρ) Γ0 →
+          WFC D0 Γ0 ∧ ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs) :
+    Valid env P p := by
+  refine valid_of_clauses hwf p others hothers μ hμ himpl ?_
+  intro σ xs hσc hxc hlen hbi hmi hmimpl
+  obtain ⟨c, hcP, D0, ρ, ins, outs, θ, hθ, hdins, hstrip, hρ, hall⟩ :=
+    cover σ xs hσc hxc hlen hbi hmi hmimpl
+  obtain ⟨hl, hi⟩ := map_strip_getElem hstrip
+  simp only [List.length_map] at hl
+  obtain ⟨Γ0, hpat, hsat⟩ := pats_inv hwf ins (p.ins.map fun a => a.ty.sub ρ) (by simp; omega)
+    (fun i h h' => by
+      simp only [List.getElem_map]
+      rw [sub_sub]
+      have e : p.ins[i].ty.sub (fun v => (ρ v).sub θ) = p.ins[i].ty.sub σ :=
+        sub_congr _ fun v hv => (hρ v (hins _ (List.getElem_mem _) v hv)).2
+      rw [e]
+      refine (hmi i (by simpa using h') (by omega)).of_strip ?_
+      have := hi i (by simpa using h) (by omega)
+      simp only [List.getElem_map] at this
+      exact this.symm)
+  obtain ⟨hwfc, hc⟩ := hall Γ0 hpat
+  exact ⟨c, hcP, D0, Γ0, ρ, ins, outs, θ, hc, hθ, hwfc, hsat, hdins, hstrip, hρ⟩
+
+end UDep.Sem
