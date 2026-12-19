@@ -296,9 +296,14 @@ def cover (env : Env) (ops : Ops) (p : Sig) (pats : List (List Term)) : Except S
 
 /-! ## 停止性 -/
 
-partial def properSub (a : Term) : Term → Bool
-  | .node _ _ cs => cs.any fun c => c.same a || properSub a c
+/-- `a` は `t` の真部分項（位置は無視）。仕様と、大きさが減ることは `UDepProofs/Measure.lean`。 -/
+def properSub (a : Term) : Term → Bool
+  | .node _ _ cs => properSubList cs
   | .var _ => false
+where
+  properSubList : List Term → Bool
+    | [] => false
+    | c :: cs => c.same a || properSub a c || properSubList cs
 
 def decreasing (p : Sig) (cs : List PClause) : Option Nat :=
   let calls := cs.flatMap fun c =>
