@@ -153,7 +153,12 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
               | _ => false) then some y else none
         | _ => none
     | _ => []
-  for x in (pre ++ cands.filter (!isFam ·) ++ cands.filter isFam).eraseDups do
+  -- 索引を先に分けるのは、判断の型をそのまま分けて失敗した時だけ（先に分けると木が大きくなる）
+  let isUnion (x : Nat) := match Δ.find? (·.1 == x) with
+    | some (_, A) => match shape env A with | .union .. | .inter .. | .bot => true | _ => false
+    | none => false
+  let rest := cands.filter fun x => !isFam x && !isUnion x
+  for x in (cands.filter isUnion ++ cands.filter isFam ++ rest ++ pre).eraseDups do
     let guided := fromHeads.contains x || pre.contains x
     let some i := Δ.findIdx? fun e => e.1 == x && (match shape env e.2 with
         | .union .. | .inter .. | .fam .. | .bot => true
@@ -233,7 +238,10 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
       let prod (xss yss : List (List (Nat × Term))) := xss.flatMap fun xs => yss.map (xs ++ ·)
       let pats := (ins.zip (p.ins.map (fun a => (semTy a).sub r))) ++ ((p.impl.map r).zip (p.implTypes.map (·.sub r)))
       let Γs := pats.foldl (fun acc (t, T) => prod acc (patAll env 40 t T)) [[]]
+      let sub (a b : List (Nat × Term)) := a.all fun e => b.any fun e' => e.1 == e'.1 && e.2.same e'.2
       for Γ0 in Γs.take 16 do
+        -- 同じ節で、文脈がこれより小さい場合がもうあれば、足しても網羅の役に立たない
+        if cases.any (fun cc => cc.ci == ci && sub cc.Γ0 Γ0) then continue
         -- 本体のゴール
         let mut Γ := Γ0
         let mut D := D0
@@ -293,7 +301,8 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
           for e in Γ0.eraseDups do
             let Γt := Γm.erase e
             if caseB env P sigs done grp self j V K { cc with Γ0 := Γt } then Γm := Γt
-          cases := cases ++ [{ cc with Γ0 := Γm }]
+          unless cases.any (fun cc => cc.ci == ci && sub cc.Γ0 Γm) do
+            cases := cases ++ [{ cc with Γ0 := Γm }]
         else if dbg then dbgLog := dbgLog ++ [s!"case {ci} j={j} Γ0={dbgL Γ0} ρ={dbgL ρ} goals={goals.map (dbgL ·.ρ)}"]
     let hs := cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)
     let (cov, st) := (genCov env K hs 10 V (V.map .var) (inCtx p)).run { next := 100000 }

@@ -28,3 +28,7 @@ name = "UDepProofs"
 [[lean_exe]]
 name = "certdbg"
 root = "CertDbg"
+
+[[lean_exe]]
+name = "prof"
+root = "Prof"

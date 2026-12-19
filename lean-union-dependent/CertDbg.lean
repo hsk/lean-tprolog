@@ -5,7 +5,9 @@ def main (args : List String) : IO Unit := do
   let path := args[0]!
   let src ← match UDep.parseSource (← IO.FS.readFile path) files with
     | .ok s => pure s | .error e => throw (IO.userError (toString e))
+  let tc ← IO.monoMsNow
   let r := checkAll src
+  IO.println s!"検査器: 節 {r.program.length} 個、エラー {r.errors.length} 個、{(← IO.monoMsNow) - tc}ms"
   let P := src.rules ++ r.program
   let groups := UDep.sccs (Sem.progGraph src.env P)
   IO.println s!"群: {groups.map fun g => g.filterMap fun i => src.env.sigs[i]?.map (·.name)}"
