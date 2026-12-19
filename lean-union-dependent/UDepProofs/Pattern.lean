@@ -21,7 +21,7 @@ def implσ (k : Ktor) (ps : List Term) : Nat → Term :=
 
 /-- 規則の変数は暗黙の引数（結論と前提は `nimpl` 未満、暗黙の引数の型は `nall` 未満）。規則の名前は重ならない。 -/
 def WFK (env : Env) : Prop :=
-  (∀ k ∈ env.ktors, (∀ v ∈ k.result.vars, v < k.nimpl) ∧ (∀ a ∈ k.args, ∀ v ∈ a.vars, v < k.nimpl) ∧
+  (∀ k ∈ env.ktors, k.nimpl ≤ k.nall ∧ (∀ v ∈ k.result.vars, v < k.nimpl) ∧ (∀ a ∈ k.args, ∀ v ∈ a.vars, v < k.nimpl) ∧
     (∀ a ∈ k.implTypes, ∀ v ∈ a.vars, v < k.nall)) ∧
   (∀ k ∈ env.ktors, ∀ k' ∈ env.ktors, k.name = k'.name → k = k')
 
@@ -184,7 +184,7 @@ theorem pat_inv {env : Env} (hwf : WF env) (hwfk : WFK env) {θ : Nat → Term} 
           simp only [List.getElem_map] at this
           exact this.symm
         obtain ⟨hkw, huniq⟩ := hwfk
-        obtain ⟨_, hargs_v, himpl_v⟩ := hkw k hk
+        obtain ⟨_, _, hargs_v, himpl_v⟩ := hkw k hk
         obtain ⟨Γ1, hp1, hs1⟩ :
             ∃ Γ1, PatsD env (ps.drop k.nimpl) (k.args.map (·.sub (implσ k ps))) Γ1 ∧ Sat env θ Γ1 := by
           apply key
@@ -301,8 +301,10 @@ theorem pats_inv {env : Env} (hwf : WF env) (hwfk : WFK env) {θ : Nat → Term}
 theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
     (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
     (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
-    (himpl : ∀ v ∈ p.impl, (p.outs.all fun a => a.binder != some v) = true)
-    (hins : ∀ a ∈ p.ins, ∀ v ∈ a.ty.vars, (p.outs.all fun a => a.binder != some v) = true)
+    (V : List Nat) (hV : ∀ v ∈ V, (p.outs.all fun a => a.binder != some v) = true)
+    (himplV : ∀ v ∈ p.impl, v ∈ V)
+    (houtV : ∀ a ∈ p.outs, ∀ v ∈ a.ty.vars, v ∈ V ∨ (p.outs.all fun a => a.binder != some v) = false)
+    (hins : ∀ a ∈ p.ins, ∀ v ∈ a.ty.vars, v ∈ V)
     (cover : ∀ (σ : Nat → Term) (xs : List Term),
       (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
       (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
@@ -312,12 +314,11 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
       ∃ c ∈ P, ∃ D0 ρ ins outs, ∃ θ : Nat → Term,
         (∀ v, closed (θ v)) ∧ (∀ t ∈ ins, Det D0 t) ∧
         (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
-        (∀ v, (p.outs.all fun a => a.binder != some v) = true →
-          Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip) ∧
+        (∀ v ∈ V, Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip) ∧
         ∀ Γ0, PatsD env ins (p.ins.map fun a => a.ty.sub ρ) Γ0 →
           WFC D0 Γ0 ∧ ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs) :
     Valid env P p := by
-  refine valid_of_clauses hwf p others hothers μ hμ himpl ?_
+  refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV ?_
   intro σ xs hσc hxc hlen hbi hmi hmimpl
   obtain ⟨c, hcP, D0, ρ, ins, outs, θ, hθ, hdins, hstrip, hρ, hall⟩ :=
     cover σ xs hσc hxc hlen hbi hmi hmimpl
@@ -346,8 +347,8 @@ theorem wfB_sound {env : Env} (h : wfB env = true) : WF env ∧ WFK env := by
   simp only [wfB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨hd, hk⟩, hu⟩ := h
   refine ⟨fun d hdm v hv => hd d hdm v hv, fun k hkm => ?_, fun k hkm k' hk'm hn => ?_⟩
-  · obtain ⟨⟨h1, h2⟩, h3⟩ := hk k hkm
-    exact ⟨h1, h2, h3⟩
+  · obtain ⟨⟨⟨h0, h1⟩, h2⟩, h3⟩ := hk k hkm
+    exact ⟨h0, h1, h2, h3⟩
   · have hl := hu k hkm
     simp only [beq_iff_eq] at hl
     obtain ⟨x, hx⟩ := List.length_eq_one_iff.1 hl

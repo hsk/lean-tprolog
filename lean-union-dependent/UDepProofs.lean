@@ -5,3 +5,5 @@ import UDepProofs.Clause
 import UDepProofs.Measure
 import UDepProofs.Pattern
 import UDepProofs.StripT
+import UDepProofs.Unify
+import UDepProofs.Cover

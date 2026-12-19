@@ -323,7 +323,9 @@ theorem all_false_of_binder {outs : List Arg} {i : Nat} (h : i < outs.length) {b
 theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Sig)
     (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
     (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
-    (himpl : ∀ v ∈ p.impl, (p.outs.all fun a => a.binder != some v) = true)
+    (V : List Nat) (hV : ∀ v ∈ V, (p.outs.all fun a => a.binder != some v) = true)
+    (himplV : ∀ v ∈ p.impl, v ∈ V)
+    (houtV : ∀ a ∈ p.outs, ∀ v ∈ a.ty.vars, v ∈ V ∨ (p.outs.all fun a => a.binder != some v) = false)
     (cover : ∀ (σ : Nat → Term) (xs : List Term),
       (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
       (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
@@ -334,8 +336,7 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
         ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs ∧
         (∀ v, closed (θ v)) ∧ WFC D0 Γ0 ∧ Sat env θ Γ0 ∧ (∀ t ∈ ins, Det D0 t) ∧
         (ins.map (·.sub θ)).map Term.strip = xs.map Term.strip ∧
-        (∀ v, (p.outs.all fun a => a.binder != some v) = true →
-          Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip)) :
+        (∀ v ∈ V, Det D0 (ρ v) ∧ ((ρ v).sub θ).strip = (σ v).strip)) :
     Valid env P p := by
   suffices h : ∀ n σ xs, μ xs = n → ValidAt env P p σ xs from fun σ xs => h _ σ xs rfl
   intro n
@@ -355,17 +356,16 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
       rw [e1, hμ _ _ hstrip] at this
       omega
   obtain ⟨θ', hθ'c, hag, hder, hmem⟩ := clause_sound hwf hc hcP hθ hwfc hsat hcall
-  have hρθ' : ∀ v, (p.outs.all fun a => a.binder != some v) = true →
-      ((ρ v).sub θ').strip = (σ v).strip :=
+  have hρθ' : ∀ v ∈ V, ((ρ v).sub θ').strip = (σ v).strip :=
     fun v hv => by rw [(hρ v hv).1 θ' θ hag]; exact (hρ v hv).2
   let σ'' : Nat → Term := fun v =>
     if (p.outs.all fun a => a.binder != some v) = true then σ v else (ρ v).sub θ'
-  have hσ'' : ∀ v, ((ρ v).sub θ').strip = (σ'' v).strip := by
-    intro v
+  have hσ'' : ∀ a ∈ p.outs, ∀ v ∈ a.ty.vars, ((ρ v).sub θ').strip = (σ'' v).strip := by
+    intro a ha v hv
     simp only [σ'']
-    split
-    · exact hρθ' v (by assumption)
-    · rfl
+    rcases houtV a ha v hv with hv | hv
+    · rw [if_pos (hV v hv)]; exact hρθ' v hv
+    · rw [if_neg (by simp [hv])]
   refine ⟨outs.map (·.sub θ'), σ'', by simp [hc.outLen], ?_, ?_, ?_, ?_, ?_⟩
   · intro v
     simp only [σ'']
@@ -381,14 +381,14 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
     simp only [List.getElem_map]
     refine (hmem i (by simpa using h') h).of_stripT ?_
     rw [sub_sub]
-    exact sub_strip_congr _ fun v _ => hσ'' v
+    exact sub_strip_congr _ fun v hv => hσ'' _ (List.getElem_mem _) v hv
   · refine hder.of_strip ?_
     obtain ⟨sp, hhead⟩ := hc.head
     have h1 : ((p.impl.map ρ).map (·.sub θ')).map Term.strip = (p.impl.map σ).map Term.strip := by
       simp only [List.map_map]
       apply List.map_congr_left
       intro v hv
-      exact hρθ' v (himpl v hv)
+      exact hρθ' v (himplV v hv)
     have h2 : (ins.map (·.sub θ')).map Term.strip = xs.map Term.strip := by
       rw [← hstrip, List.map_congr_left fun t ht => hdins t ht θ' θ hag]
     rw [hhead]

@@ -165,7 +165,7 @@ def testValid (env : Env) (P : Prolog.Program) (ops : Mixfix.Ops) (p : Sig) (dep
 def wfB (env : Env) : Bool :=
   let lt (n : Nat) (t : Term) := t.vars.all (· < n)
   env.datas.all (fun d => lt d.params (mkUnion d.alts)) &&
-  env.ktors.all (fun k => lt k.nimpl k.result && k.args.all (lt k.nimpl) && k.implTypes.all (lt k.nall)) &&
+  env.ktors.all (fun k => decide (k.nimpl ≤ k.nall) && lt k.nimpl k.result && k.args.all (lt k.nimpl) && k.implTypes.all (lt k.nall)) &&
   env.ktors.all (fun k => (env.ktors.filter (·.name == k.name)).length == 1)
 
 end UDep.Sem
