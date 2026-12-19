@@ -103,7 +103,13 @@ p[N, M] :- r[N, M]
 r :: N : nat -> nat
 r[N, N]"),
   ("前の定理を使う", "p :: N : nat -> plus[succ[N], zero, succ[N]]
-p[N, plusS[D]] :- q[N, D]")]
+p[N, plusS[D]] :- q[N, D]"),
+  ("値の型の交差は union に分配する（両向き）", "ev2 ::= zero | succ[od2]
+od2 ::= succ[ev2]
+d1 :: X : nat & (ev2 | od2) -> (nat & ev2) | (nat & od2)
+d1[X, X]
+d2 :: X : (nat & ev2) | (nat & od2) -> nat & (ev2 | od2)
+d2[X, X]")]
 
 def bad : List (String × String × String) := [
   ("規則の前提の値の型を満たさない", "type isEv[nat]
