@@ -279,6 +279,10 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
           match unifyB K.ufuel (famEq k zs A) with
           | .clash => brs := brs ++ [.branch k.name zs ws (.bot 0)]
           | .ok s =>
+            -- 閉じた型の項目の変数が、その型に入らない構成子に決まるなら、枝は空
+            if refutedB env K.fuel s (famCtx k zs ws Δ) then
+              brs := brs ++ [.branch k.name zs ws (.bot 0)]
+              continue
             if !guided then ok := false; break
             let qs' := (qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s)
             match ← genCov env K hs (fuel - 1) (zs ++ ws ++ D) qs' (mapCtxR s (famCtx k zs ws Δ)) with

@@ -134,6 +134,12 @@ def newVars (n : Nat) : M (List Term) := fun s =>
 
 def freeze : M Unit := M.modify fun s => { s with flexFrom := s.next }
 
+/-- 頭の注釈 `(u : 型)` を外す。 -/
+partial def stripAnn : Term → Term
+  | .node _ (.mix "_:_") [u, _] => stripAnn u
+  | .node sp l as => .node sp l (as.map stripAnn)
+  | t => t
+
 def symName : Term → Option String
   | .node _ (.sym n) _ => some n
   | _ => none
@@ -328,6 +334,16 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
   let go := check env mode (fuel - 1)
   match walk s.σ t with
   | .var x => typeVar env mode x T; return .var x
+  | .node _ (.mix "_:_") [.var x, A] =>
+    -- 変数への注釈 `(D1 : evalTo[E1, N1])`: 型を重ねて、索引に名前を付ける
+    unify A T
+    go (.var x) T
+  | .node _ (.mix "_:_") [u, A] =>
+    -- 注釈 `(l2z : lt2[z, s[N]])`: 注釈の型でも調べ、補った暗黙の引数を揃える（索引の名前が節の変数とつながる）
+    let t1 ← go u A
+    let t2 ← go u T
+    unify t1 t2
+    return t2
   | t@(.node sp l args) =>
     match predTy? (resolve s.σ T) with
     | some pt =>

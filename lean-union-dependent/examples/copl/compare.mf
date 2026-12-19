@@ -1,0 +1,77 @@
+-- CoPL 2 章の CompareNat1〜3（tprolog の examples_io/copl/CompareNat*.pl に型を付けたもの）と、3 つが同値であること
+-- 元は `N1 isLessThan N2`。ここでは判断 lt1、lt2、lt3
+#use udep
+
+nat ::= z | s[nat]
+
+-- CompareNat1: 後者と推移律
+type lt1[nat, nat]
+
+---------------- l1Succ
+lt1[N, s[N]]
+
+lt1[N1, N2]   lt1[N2, N3]
+---------------- l1Trans
+lt1[N1, N3]
+
+-- CompareNat2: 0 と、両方の後者
+type lt2[nat, nat]
+
+---------------- l2Zero
+lt2[z, s[N]]
+
+lt2[N1, N2]
+---------------- l2SuccSucc
+lt2[s[N1], s[N2]]
+
+-- CompareNat3: 後者と、右の後者
+type lt3[nat, nat]
+
+---------------- l3Succ
+lt3[N, s[N]]
+
+lt3[N1, N2]
+---------------- l3SuccR
+lt3[N1, s[N2]]
+
+-- lt3 の推移律（右の導出で帰納）
+lt3Trans :: D1 : lt3[A, B], D2 : lt3[B, C] -> lt3[A, C]
+lt3Trans[D1, l3Succ, l3SuccR[D1]]
+lt3Trans[D1, l3SuccR[D2], l3SuccR[D]] :- lt3Trans[D1, D2, D]
+
+-- 3 → 1、1 → 3
+lt3to1 :: D : lt3[A, B] -> lt1[A, B]
+lt3to1[l3Succ, l1Succ]
+lt3to1[l3SuccR[D], l1Trans[E, l1Succ]] :- lt3to1[D, E]
+
+lt1to3 :: D : lt1[A, B] -> lt3[A, B]
+lt1to3[l1Succ, l3Succ]
+lt1to3[l1Trans[D1, D2], E] :- lt1to3[D1, E1], lt1to3[D2, E2], lt3Trans[E1, E2, E]
+
+-- 2 → 3: 0 はどの後者より小さい（索引 N に名前を付けるため、頭で注釈する）
+zLt3 :: N : nat -> lt3[z, s[N]]
+zLt3[z, l3Succ]
+zLt3[s[N], l3SuccR[D]] :- zLt3[N, D]
+
+lt3SuccSucc :: D : lt3[A, B] -> lt3[s[A], s[B]]
+lt3SuccSucc[l3Succ, l3Succ]
+lt3SuccSucc[l3SuccR[D], l3SuccR[E]] :- lt3SuccSucc[D, E]
+
+lt2to3 :: D : lt2[A, B] -> lt3[A, B]
+lt2to3[(l2Zero : lt2[z, s[N]]), D] :- zLt3[N, D]
+lt2to3[l2SuccSucc[D], E2] :- lt2to3[D, E], lt3SuccSucc[E, E2]
+
+-- 3 → 2
+lt2SuccR :: D : lt2[A, B] -> lt2[A, s[B]]
+lt2SuccR[l2Zero, l2Zero]
+lt2SuccR[l2SuccSucc[D], l2SuccSucc[E]] :- lt2SuccR[D, E]
+
+lt2Succ :: N : nat -> lt2[N, s[N]]
+lt2Succ[z, l2Zero]
+lt2Succ[s[N], l2SuccSucc[D]] :- lt2Succ[N, D]
+
+lt3to2 :: D : lt3[A, B] -> lt2[A, B]
+lt3to2[(l3Succ : lt3[N, s[N]]), D] :- lt2Succ[N, D]
+lt3to2[l3SuccR[D], E2] :- lt3to2[D, E], lt2SuccR[E, E2]
+
+?- zLt3[s[s[z]], D], lt3to2[D, E]

@@ -36,6 +36,24 @@ def mapCtxR (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
     | .var y => if y = e.1 then none else some (y, e.2.sub s)
     | _ => none) ++ mapCtx s Δ
 
+/-- 構成子 `l`（引数 `n` 個）の項が型 `T` に入りうるか（保守的: 分からなければ真）。 -/
+def conIn (env : Env) : Nat → Term → Mixfix.Label → Nat → Bool
+  | 0, _, _, _ => true
+  | f + 1, T, l, n => match shape env T with
+    | .union A B => conIn env f A l n || conIn env f B l n
+    | .inter A B => conIn env f A l n && conIn env f B l n
+    | .data d us => conIn env f (unfold d us) l n
+    | .con l' Ts => decide (l' = l) && decide (Ts.length = n)
+    | .bot => false
+    | _ => true
+
+/-- 単一化 `s` が、閉じた型の文脈の項目の変数を、その型に入らない構成子の項に決めたか
+（`eConst` の前提 `N : nat` の `N` が `add[..]` になる）。そうならその枝は空。 -/
+def refutedB (env : Env) (fuel : Nat) (s : Nat → Term) (Γ : List (Nat × Term)) : Bool :=
+  Γ.any fun e => e.2.ground && (match s e.1 with
+    | .node _ l as => !conIn env fuel e.2 l as.length
+    | _ => false)
+
 /-- 場合分けで足す文脈。暗黙の引数の型は、型の引数のない規則だけ（型の引数の値は項にないので）。 -/
 def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat × Term) :=
   (if k.nall = k.nimpl then (zs.take k.nimpl).zip (k.implTypes.map (·.sub (renOf zs))) else []) ++
@@ -230,7 +248,7 @@ where
           (zs ++ ws).all (!D.contains ·) &&
           (match unifyB K.ufuel (famEq k zs A) with
             | .clash => true
-            | .ok s => covB env hs K c (zs ++ ws ++ D)
+            | .ok s => refutedB env K.fuel s (famCtx k zs ws Δ) || covB env hs K c (zs ++ ws ++ D)
                 ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
                 (mapCtxR s (famCtx k zs ws Δ))
             | .fail => false)

@@ -327,22 +327,30 @@ def overload (sigs : List Sig) (clauses : List PClause) (queries : List Prolog.Q
 /-! ## 頭の判断の注釈 `(S : step[E, E2])`
 
 OCaml の多相ヴァリアントのパターン `#t as x` と同じ: 判断 `step` の規則のどれかに当たり、それを `S` で受ける。
-読み込みで、規則ごとの節に展開する（`S` を `eiteT`、`eite[_]`、… に置き換える）。核と意味は変わらない。
-注釈の判断の型と結論が単一化できない規則は、展開しない。 -/
+展開するのは、述語の型でその入力が union の時だけ（union の片側を選ぶため）。読み込みで、規則ごとの節に展開する（`S` を `eiteT`、`eite[_]`、… に置き換える）。核と意味は変わらない。
+注釈の判断の型と結論が単一化できない規則は、展開しない。注釈は `eiteT : step[C, C2]` の形で残り、
+検査器が `C`、`C2` を規則の索引とつなぐ。形への注釈 `(l2z : lt2[z, s[N]])` は展開せず、索引に名前を付けるのに使う。 -/
 
-/-- 項の中の最初の `X : 型` を探す。 -/
-partial def findAnn : Term → Option (Nat × Term)
-  | .node _ (.mix "_:_") [.var x, ty] => some (x, ty)
-  | .node _ _ as => as.findSome? findAnn
+/-- 展開する注釈を探す: 頭の入力のうち、述語の型が union の位置に、そのまま書いた `X : 型`。
+ほかの位置の注釈（入れ子の中も）は、型を付けて索引に名前を付けるだけ（検査器が読む）。 -/
+def findAnn (env : Env) (head : Term) : Option (Nat × Term) :=
+  match head with
+  | .node _ (.sym n) args =>
+    match env.sigs.find? (fun q => q.name == n && q.ins.length + q.outs.length == args.length) with
+    | some q => (q.ins.zip args).findSome? fun (a, t) => match t, a.ty with
+      | .node _ (.mix "_:_") [.var x, ty], .node _ (.mix "_|_") _ => some (x, ty)
+      | _, _ => none
+    | none => none
   | _ => none
 
-partial def dropAnn (x : Nat) : Term → Term
-  | .node _ (.mix "_:_") [.var y, _] => if x == y then .var x else .var y
-  | .node sp l as => .node sp l (as.map (dropAnn x))
+/-- 注釈 `x : 型` の `x` を形 `pat` にする（注釈は残し、検査器が索引の名前をつなぐ）。 -/
+partial def fillAnn (x : Nat) (pat : Term) : Term → Term
+  | .node sp (.mix "_:_") [.var y, ty] => if x == y then .node sp (.mix "_:_") [pat, ty] else .node sp (.mix "_:_") [.var y, ty]
+  | .node sp l as => .node sp l (as.map (fillAnn x pat))
   | t => t
 
 partial def expandAnn (env : Env) (c : PClause) : Except String (List PClause) := do
-  let some (x, ty) := findAnn c.head | return [c]
+  let some (x, ty) := findAnn env c.head | return [c]
   let some j := symName ty | throw s!"{c.line} 行の節: 注釈 {c.names.getD x "_"} : … は判断の型だけに書けます"
   unless env.fams.any (·.name == j) do
     throw s!"{c.line} 行の節: 注釈 {c.names.getD x "_"} : {j}[..] は判断の型だけに書けます（{j} は判断の型ではありません）"
@@ -352,7 +360,7 @@ partial def expandAnn (env : Env) (c : PClause) : Except String (List PClause) :
   let cs := ks.map fun k =>
     let pat : Term := .node none (.sym k.name) ((List.range k.args.length).map fun i => .var (n + i))
     let s := fun i => if i == x then pat else .var i
-    { c with head := (dropAnn x c.head).sub s, body := c.body.map (·.sub s),
+    { c with head := (fillAnn x pat c.head).sub s, body := c.body.map (·.sub s),
              names := c.names ++ k.args.map fun _ => "_" }
   return (← cs.mapM (expandAnn env)).flatten
 

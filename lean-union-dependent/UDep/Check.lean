@@ -345,7 +345,7 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
       | _ => none
     let h := { h with flexExtra := extra }
     let mut cur : List (List Term × St) := [([], h)]
-    let mut used := ins.flatMap Term.vars
+    let mut used := (ins.map stripAnn).flatMap Term.vars
     for g in c.body do
       let (c', u') ← goalStep x used cur g
       cur := c'
@@ -586,7 +586,9 @@ def checkAll (src : Source) : Report := Id.run do
   let mut proved := []
   let mut provedSigs : List Sig := []
   let mut program := []
-  let graph := callGraph env src.clauses
+  -- 停止性は、頭の注釈 `(u : 型)` を外した形で調べる（注釈の型の中の変数は部分項ではない）
+  let plain := src.clauses.map fun c => { c with head := stripAnn c.head }
+  let graph := callGraph env plain
   let groups := sccs graph
   for (p, i) in env.sigs.zipIdx do
     let cs := src.clauses.filter fun c => match sigOf env c.head with
@@ -608,7 +610,7 @@ def checkAll (src : Source) : Report := Id.run do
     if passesGroup then
       es := es ++ [s!"{p.name}: 呼び合う述語（自分も）を、述語の引数に渡しています。停止が確かめられません"]
     let recursive := grp.any fun k => (graph.getD k []).any grp.contains
-    if recursive && (decreasingGroup env grp src.clauses).isNone then
+    if recursive && (decreasingGroup env grp plain).isNone then
       if grp.length == 1 then
         es := es ++ [s!"{p.name}: 自分を呼ぶ所で、小さくなる入力が見つかりません"]
       else

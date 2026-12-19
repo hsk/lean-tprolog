@@ -135,6 +135,53 @@ def Covers (env : Env) (hs : List (List Term × List (Nat × Term))) (qs : List 
     ∃ h ∈ hs, ∃ θc : Nat → Term, (∀ v, closed (θc v)) ∧
       (h.1.map (·.sub θc)).map Term.strip = (qs.map (·.sub θ)).map Term.strip ∧ Sat env θc h.2
 
+/-- 枝が空であること（`refutedB` の意味）。 -/
+def Refuted (env : Env) (s : Nat → Term) (Γ : List (Nat × Term)) : Prop :=
+  ∃ fuel, refutedB env fuel s Γ = true
+
+/-- 構成子 `l` の項が `T` に入るなら、`conIn` は真。 -/
+theorem mem_conIn {env : Env} {t T : Term} (h : Mem env t T) :
+    ∀ fuel sp l ts, t = .node sp l ts → conIn env fuel T l ts.length = true := by
+  induction h with
+  | unionL hs _ ih =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs, ih f sp l ts ht]
+  | unionR hs _ ih =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs, ih f sp l ts ht]
+  | inter hs _ _ ih1 ih2 =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs, ih1 f sp l ts ht, ih2 f sp l ts ht]
+  | top hs _ =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs]
+  | data hs _ ih =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs, ih f sp l ts ht]
+  | con hs hlen _ _ =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f =>
+      simp only [Term.node.injEq] at ht
+      obtain ⟨_, rfl, rfl⟩ := ht
+      simp [conIn, hs, hlen]
+  | rule hs =>
+    intro fuel sp l ts ht
+    cases fuel with
+    | zero => simp [conIn]
+    | succ f => simp [conIn, hs]
+
 inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
     List Nat → List Term → List (Nat × Term) → Prop where
   /-- 葉: 頭 `h` を `s` で写すと入力の列になり、頭の文脈 `Γ0` の型が、場合分けの文脈 `Δ` から付く。 -/
@@ -167,6 +214,7 @@ inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
         (∀ y ∈ zsF k ++ wsF k, y ∉ D) ∧
         (Clash (famEq k (zsF k) A) ∨ MGU (famEq k (zsF k) A) (sF k))) →
       (∀ k ∈ env.ktors, symName k.result = some f → ¬ Clash (famEq k (zsF k) A) →
+        ¬ Refuted env (sF k) (famCtx k (zsF k) (wsF k) Δ) →
         CovD env hs (zsF k ++ wsF k ++ D)
           ((qs.map (·.sub (sing x (famNode k (zsF k) (wsF k))))).map (·.sub (sF k)))
           (mapCtxR (sF k) (famCtx k (zsF k) (wsF k) Δ))) →
@@ -472,7 +520,23 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
         · exact hσc i (by assumption)
         · exact top_closed
       · exact hargsc y (List.mem_of_mem_drop hy)
-    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih k hk hf (fun hc => clash_sound hc θ' hU)
+    -- 枝は空でない: 文脈の項目の値は型に入るので、型に入らない構成子にはならない
+    have hnr : ¬ Refuted env (sF k) (famCtx k (zsF k) (wsF k) Δ) := by
+      rintro ⟨fuel, hr⟩
+      simp only [refutedB, List.any_eq_true, Bool.and_eq_true] at hr
+      obtain ⟨⟨y, B⟩, hyB, hg, hc⟩ := hr
+      obtain ⟨_, _, hm⟩ := hctx y B hyB
+      rw [sub_closed B hg] at hm
+      split at hc
+      · rename_i sp l as hs'
+        have hv := hfac y
+        rw [hs'] at hv
+        have hm' := hm.of_strip hv.symm
+        have := mem_conIn hm' fuel sp l (as.map (·.sub θ')) (by simp [Term.sub])
+        simp only [List.length_map] at this
+        simp [this] at hc
+      · simp at hc
+    obtain ⟨h, hh, θc, hθc, heq, hsc⟩ := ih k hk hf (fun hc => clash_sound hc θ' hU) hnr
       (by
         intro q' hq'
         simp only [List.map_map, List.mem_map] at hq'

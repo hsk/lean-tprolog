@@ -64,7 +64,7 @@ def unionK (k : Nat) : String :=
 
 def main (args : List String) : IO Unit := do
   let n := (args.head? >>= String.toNat?).getD 11
-  let ex := ["nat", "arith", "logic", "list", "union", "mutual", "maplist", "forall", "normal", "safety"]
+  let ex := ["nat", "arith", "logic", "list", "union", "mutual", "maplist", "forall", "normal", "safety", "copl/nat", "copl/compare", "copl/natexp"]
   IO.println s!"繰り返し {n} 回の中央値（ms）"
   IO.println "| ファイル | 述語 | 実行する節 | 読み込み | 検査器 | 証明書 | 核 | 計 |"
   IO.println "| --- | --- | --- | --- | --- | --- | --- | --- |"

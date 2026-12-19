@@ -149,8 +149,9 @@ half :: D : le[succ[M], N] -> K : nat, le[M, K]
 half[leS[D], K, D]")]
 
 def bad : List (String × String × String) := [
-  ("頭の注釈に値の型は書けない", "p :: N : nat -> nat
-p[(X : nat), X]", "判断の型だけに書けます"),
+  ("union の片側を選ぶ注釈に値の型は書けない", "p :: N : nat | ev[zero] -> nat
+p[(X : nat), X]
+p[(X : ev[zero]), zero]", "判断の型だけに書けます"),
   ("出力にだけ出てくる変数でも、導出の型と違う値は断る", "p :: D : le[succ[M], N] -> K : nat, le[M, K]
 p[leS[D], zero, D]", "型に合いません"),
   ("規則の前提の値の型を満たさない", "type isEv[nat]
@@ -320,7 +321,7 @@ def main : IO UInt32 := do
       -- 読み込みで断るのも、言葉が合えばよい
       unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>

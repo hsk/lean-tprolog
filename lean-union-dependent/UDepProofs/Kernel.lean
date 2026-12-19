@@ -206,8 +206,9 @@ theorem covBrs_spec {env : Env} {hs K f x A} :
       symName k.result = some f ∧ zs.length = k.nall ∧ ws.length = k.args.length ∧
       (zs ++ ws).Nodup ∧ (∀ y ∈ zs ++ ws, y ∉ D) ∧
       (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
+        (refutedB env K.fuel s (famCtx k zs ws Δ) = true ∨
         covB env hs K c (zs ++ ws ++ D) ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
-          (mapCtxR s (famCtx k zs ws Δ)) = true)
+          (mapCtxR s (famCtx k zs ws Δ)) = true))
   | [], _, _, _, _ => by simp
   | .branch n zs ws c :: rest, D, qs, Δ, h => by
     simp only [covB.covBrs, Bool.and_eq_true] at h
@@ -224,7 +225,7 @@ theorem covBrs_spec {env : Env} {hs K f x A} :
           simpa using this
         · split at hu
           · rename_i hcl; exact .inl hcl
-          · rename_i s hs; exact .inr ⟨s, hs, hu⟩
+          · rename_i s hs; exact .inr ⟨s, hs, by simpa only [Bool.or_eq_true] using hu⟩
           · simp at hu
       · simp at h1
     · exact covBrs_spec rest D qs Δ h2 b hb
@@ -318,9 +319,10 @@ theorem covB_sound {env : Env} (hwfk : WFK env) {hs K} :
               zs.length = k.nall ∧ ws.length = k.args.length ∧ (zs ++ ws).Nodup ∧
               (∀ y ∈ zs ++ ws, y ∉ D) ∧
               (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
+                (refutedB env K.fuel s (famCtx k zs ws Δ) = true ∨
                 covB env hs K c (zs ++ ws ++ D)
                   ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
-                  (mapCtxR s (famCtx k zs ws Δ)) = true) := by
+                  (mapCtxR s (famCtx k zs ws Δ)) = true)) := by
           intro k hk hf
           rcases hcov k hk with hne | hany
           · exact absurd hf hne
@@ -357,7 +359,7 @@ theorem covB_sound {env : Env} (hwfk : WFK env) {hs K} :
             have es : sF k = s := by simp only [sF, ez, hu]
             rw [es]
             exact (unifyB_sound _ _).1 s hu
-        · intro k hk hf hnc
+        · intro k hk hf hnc hnr
           obtain ⟨zs, ws, c, hb, hbm, hzl, hwl, hnd, hfr, hu⟩ := hbr k hk hf
           have ez : zsF k = zs := by simp only [zsF, hb]
           have ew : wsF k = ws := by simp only [wsF, hb]
@@ -366,7 +368,10 @@ theorem covB_sound {env : Env} (hwfk : WFK env) {hs K} :
           rcases hu with hu | ⟨s, hu, hc⟩
           · exact absurd ((unifyB_sound _ _).2 hu) hnc
           · have es : sF k = s := by simp only [sF, ez, hu]
-            rw [es]
+            rw [es] at hnr ⊢
+            rw [ez, ew] at hnr
+            rcases hc with hr | hc
+            · exact absurd ⟨K.fuel, hr⟩ hnr
             have : sizeOf c < sizeOf (CovCert.fam i brs) := by
               have h1 := List.sizeOf_lt_of_mem hbm
               simp only [CovCert.branch.sizeOf_spec] at h1
