@@ -38,7 +38,7 @@ def famEq (k : Ktor) (zs : List Nat) (A : Term) : List (Term × Term) := [(k.res
 
 /-- 述語の型の入力と暗黙の引数の文脈（網羅の木の根）。 -/
 def inCtx (p : Sig) : List (Nat × Term) :=
-  p.ins.filterMap (fun a => a.binder.map (·, a.ty)) ++ p.impl.zip p.implTypes
+  p.ins.filterMap (fun a => a.binder.map (·, semTy a)) ++ p.impl.zip p.implTypes
 
 /-- 規則 `k` の変数を、パターンの暗黙の引数に写す。 -/
 def implσ (k : Ktor) (ps : List Term) : Nat → Term :=
@@ -247,7 +247,9 @@ def bodyB (env : Env) (sigs : List Sig) (callOk : Nat → List Term → Bool) (K
           (q.impl.zip q.implTypes).all (fun p => hasB env K.fuel Γ (ρ p.1) (p.2.sub ρ)) &&
           ins.all (detB D) && q.impl.all (fun v => detB D (ρ v)) &&
           gc.ρ.all (fun e => !nonOut q.outs e.1 || detB D e.2) &&
-          decide outs.Nodup && outs.all (!D.contains ·)
+          decide outs.Nodup && outs.all (!D.contains ·) &&
+          -- 述語の型の引数を持つ述語の呼び出しは、まだ扱わない
+          q.ins.all (fun a => (predTy? a.ty).isNone)
       then bodyB env sigs callOk K (outs ++ D) (Γ ++ outs.zip (q.outs.map (·.ty.sub ρ))) gs gcs
       else none
     | _, _ => none

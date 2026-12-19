@@ -293,7 +293,7 @@ theorem pats_inv {env : Env} (hwf : WF env) (hwfk : WFK env) {θ : Nat → Term}
 1. 呼ぶほかの述語が証明で、自分を呼ぶのは入力が小さくなる時だけ
 2. どの入力にも、頭の入力が合う節がある（**網羅性**。ここは仮定のまま）
 3. その節は、頭の入力の型の付け方のすべて（`PatsD`）で `ClauseD` を満たす（検査器がしていること）
-4. 入力の型は出力の名前を使わない（読み込みで確かめている） -/
+4. 入力の型は出力の名前を使わない（読み込みで確かめている）。述語の型の引数はない -/
 theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.Program} (p : Sig)
     (others : List Sig) (hothers : ∀ q ∈ others, Valid env P q)
     (μ : List Term → Nat) (hμ : ∀ a b : List Term, a.map Term.strip = b.map Term.strip → μ a = μ b)
@@ -301,6 +301,7 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
     (himplV : ∀ v ∈ p.impl, v ∈ V)
     (houtV : ∀ a ∈ p.outs, ∀ v ∈ a.ty.vars, v ∈ V ∨ (p.outs.all fun a => a.binder != some v) = false)
     (hins : ∀ a ∈ p.ins, ∀ v ∈ a.ty.vars, v ∈ V)
+    (hnop : ∀ a ∈ p.ins, predTy? a.ty = none)
     (cover : ∀ (σ : Nat → Term) (xs : List Term),
       (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
       (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
@@ -315,7 +316,9 @@ theorem valid_of_patterns {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolo
           WFC D0 Γ0 ∧ ClauseD env (p :: others) (CallsOf p others μ ins) p c D0 Γ0 ρ ins outs) :
     Valid env P p := by
   refine valid_of_clauses hwf p others hothers μ hμ V hV himplV houtV ?_
-  intro σ xs hσc hxc hlen hbi hmi hmimpl
+  intro σ xs hσc hxc hlen hbi hmi0 hmimpl
+  have hmi : ∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ) :=
+    fun i h h' => by rw [← semTy_eq (hnop _ (List.getElem_mem h))]; exact hmi0 i h h'
   obtain ⟨c, hcP, D0, ρ, ins, outs, θ, hθ, hdins, hstrip, hρ, hall⟩ :=
     cover σ xs hσc hxc hlen hbi hmi hmimpl
   obtain ⟨hl, hi⟩ := map_strip_getElem hstrip

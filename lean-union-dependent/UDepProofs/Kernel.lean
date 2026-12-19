@@ -414,13 +414,13 @@ theorem bodyB_sound {env : Env} {sigs : List Sig} {callOk : Nat → List Term �
       split at h
       · rename_i hc
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at hc
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hok, hsame⟩, hil⟩, hol⟩, hbi⟩, hbo⟩, hti⟩, htimpl⟩, hdi⟩, hdimpl⟩, hdρ⟩,
-          hnd⟩, hfr⟩ := hc
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hok, hsame⟩, hil⟩, hol⟩, hbi⟩, hbo⟩, hti⟩, htimpl⟩, hdi⟩, hdimpl⟩, hdρ⟩,
+          hnd⟩, hfr⟩, hnop⟩ := hc
         obtain ⟨hq', hc'⟩ := hcall _ _ _ hq hok
         refine .call hq' hc' hil hol (binds_of_bindsAll hbi) ?_ ?_ ?_ (fun t ht => detB_sound (hdi t ht))
           (fun v hv => detB_sound (hdimpl v hv)) (det_ofListTop (by simpa using hdρ)) hnd
           (fun y hy => by simpa using hfr y hy) (bodyB_sound hcall _ _ gs gcs D' Γ' h)
-          (same_strip _ _ hsame)
+          (same_strip _ _ hsame) (fun a ha => by simpa using hnop a ha)
         · intro i h1 h2
           have := binds_of_bindsAll hbo i h1 (by simp; omega)
           simpa using this

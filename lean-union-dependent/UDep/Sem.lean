@@ -45,22 +45,33 @@ inductive Mem (env : Env) : Term → Term → Prop where
         Mem env args[i] (k.implTypes[i].sub σ)) →
       Mem env (.node sp (.sym k.name) args) T
 
-/-- 閉じたゴール `g` が、節から導ける。 -/
+/-- 閉じたゴール `g` が、節から導ける。`call[f[as..], more..]` は `f[as.., more..]`（Prolog の call）。 -/
 inductive Derivable (P : Prolog.Program) : Term → Prop where
   | step : c ∈ P → (∀ v, closed (θ v)) → (c.head.sub θ).strip = g.strip →
       (∀ b ∈ c.body, Derivable P (b.sub θ)) → Derivable P g
+  | call {sp sp' : Option Mixfix.Span} {l : Mixfix.Label} {as more : List Term} :
+      Derivable P (.node none l (as ++ more)) →
+      Derivable P (.node sp (.sym "call") (.node sp' l as :: more))
 
 /-- 述語の型の変数を閉じた値にする写し `σ` で、束縛の名前 `b` が値 `t` を指す。 -/
 def binds (σ : Nat → Term) (a : Arg) (t : Term) : Prop :=
   ∀ b, a.binder = some b → (σ b).strip = t.strip
 
-/-- 述語 `p` が、型の変数の値 `σ` と入力 `xs` について、証明になっている。 -/
-def ValidAt (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=
+
+def top : Term := .node none (.sym "top") []
+
+/-- 意味で使う入力の型。述語の型の引数は、値としては `top`（値の条件は `PredOK`）。 -/
+def semTy (a : Arg) : Term := if (predTy? a.ty).isSome then top else a.ty
+
+/-- 述語 `p` が、型の変数の値 `σ` と入力 `xs` について、証明になっている（`extra` は追加の仮定）。 -/
+def ValidWith (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term)
+    (extra : Prop) : Prop :=
     (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
     (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
-    (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
+    (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] ((semTy p.ins[i]).sub σ)) →
     (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
       Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
+    extra →
     ∃ (ys : List Term) (σ' : Nat → Term),
       ys.length = p.outs.length ∧ (∀ v, closed (σ' v)) ∧
       -- 出力の名前だけを決め直す（入力と暗黙の引数の値は同じ）
@@ -68,6 +79,34 @@ def ValidAt (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs :
       (∀ i (h : i < p.outs.length) (h' : i < ys.length), binds σ' p.outs[i] ys[i]) ∧
       (∀ i (h : i < p.outs.length) (h' : i < ys.length), Mem env ys[i] (p.outs[i].ty.sub σ')) ∧
       Derivable P (.node none (.sym p.name) (p.impl.map σ ++ xs ++ ys))
+
+/-- 述語の型 `pt` を、`call[F, ..]` という述語の型として読む。`F` の値は暗黙の引数 `b`。 -/
+def predSig (b : Nat) (pt : PredTy) : Sig :=
+  let arg : Option Term × Term → Arg := fun (v, t) =>
+    { binder := v.bind fun | .var x => some x | _ => none, ty := t }
+  { name := "call", nvars := 0, names := [], ins := pt.ins.map arg, outs := pt.outs.map arg,
+    impl := [b], implTypes := [top] }
+
+/-- 述語の型の、局所でない変数（外の述語の型の変数）。 -/
+def predOuter (pt : PredTy) : List Nat :=
+  let locals := pt.locals.filterMap fun | .var x => some x | _ => none
+  ((pt.ins ++ pt.outs).flatMap fun (v, t) => v.toList.flatMap Term.vars ++ t.vars).filter
+    (!locals.contains ·)
+
+/-- 値 `t` は、型の変数の値 `σ` のもとで、述語の型 `pt` の証明である: 局所の変数をどう決めても、
+`call[t, 入力.., 出力..]` について述語として証明になっている。 -/
+def PredOK (env : Env) (P : Prolog.Program) (t : Term) (b : Nat) (pt : PredTy) (σ : Nat → Term) : Prop :=
+  ∀ σ' : Nat → Term, (∀ v ∈ predOuter pt, (σ' v).strip = (σ v).strip) → (σ' b).strip = t.strip →
+    ∀ xs, ValidWith env P (predSig b pt) σ' xs True
+
+/-- 述語 `p` の、述語の型の入力には、証明が渡されている。 -/
+def PredsOK (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=
+  ∀ i (h : i < p.ins.length) (h' : i < xs.length) pt b, predTy? p.ins[i].ty = some pt →
+    p.ins[i].binder = some b → PredOK env P xs[i] b pt σ
+
+/-- 述語 `p` が、型の変数の値 `σ` と入力 `xs` について、証明になっている。 -/
+def ValidAt (env : Env) (P : Prolog.Program) (p : Sig) (σ : Nat → Term) (xs : List Term) : Prop :=
+  ValidWith env P p σ xs (PredsOK env P p σ xs)
 
 /-- 述語 `p` が証明である。`P` は実行するプログラム（規則の節と、補った証明の節）。 -/
 def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
@@ -78,7 +117,6 @@ def Valid (env : Env) (P : Prolog.Program) (p : Sig) : Prop :=
 `memB` は `Mem` を、深さを決めて調べる。判断の型の、型の引数は `top` にする（`Mem.rule` の `σ` の選び方の 1 つ）。
 `memB` が `true` なら `Mem` が成り立つ（`UDepProofs/MemB.lean` の `memB_sound`）。 -/
 
-def top : Term := .node none (.sym "top") []
 
 def memB (env : Env) : Nat → Term → Term → Bool
   | 0, _, _ => false

@@ -107,8 +107,25 @@ theorem upd_not {θ : Nat → Term} {outs : List Nat} {ys : List Term} {v : Nat}
 
 theorem Derivable.of_strip {P : Prolog.Program} {g g' : Term} (d : Derivable P g)
     (h : g.strip = g'.strip) : Derivable P g' := by
-  cases d with
-  | step hc hθ hh hb => exact .step hc hθ (hh.trans h) hb
+  induction d generalizing g' with
+  | step hc hθ hh hb _ => exact .step hc hθ (hh.trans h) hb
+  | @call sp sp' l as more _ ih =>
+    cases g' with
+    | var n => simp [Term.strip] at h
+    | node sp2 l2 args2 =>
+      simp only [Term.strip, Term.node.injEq] at h
+      obtain ⟨_, rfl, h⟩ := h
+      cases args2 with
+      | nil => simp at h
+      | cons a rest =>
+        simp only [List.map_cons, List.cons.injEq] at h
+        obtain ⟨ha, hrest⟩ := h
+        cases a with
+        | var _ => simp [Term.strip] at ha
+        | node sp3 l3 as3 =>
+          simp only [Term.strip, Term.node.injEq] at ha
+          obtain ⟨_, rfl, has⟩ := ha
+          exact .call (ih (by simp [Term.strip, List.map_append, has, hrest]))
 
 theorem strip_eq_var {t : Term} {n : Nat} (h : t.strip = (Term.var n).strip) : t = .var n := by
   cases t <;> simp_all [Term.strip]
@@ -117,6 +134,15 @@ theorem Mem.closed {env : Env} {t T : Term} (h : Mem env t T) : closed t := by
   obtain ⟨n, hn⟩ := h.toH; exact hn.closed
 
 theorem top_closed : closed top := by simp [top, closed, Term.ground]
+
+theorem semTy_eq {a : Arg} (h : predTy? a.ty = none) : semTy a = a.ty := by simp [semTy, h]
+
+theorem semTy_vars (a : Arg) : ∀ v ∈ (semTy a).vars, v ∈ a.ty.vars := by
+  intro v hv
+  unfold semTy at hv
+  split at hv
+  · simp [top, Term.vars] at hv
+  · exact hv
 
 /-- 出力の名前でない変数か、ある出力の名前か。 -/
 theorem out_binder_cases (outs : List Arg) (v : Nat) :
@@ -156,6 +182,7 @@ inductive BodyD (env : Env) (sigs : List Sig) (Calls : Sig → List Term → Pro
       outs.Nodup → (∀ y ∈ outs, y ∉ D) →
       BodyD env sigs Calls (outs ++ D) (Γ ++ outs.zip (q.outs.map fun a => a.ty.sub ρ)) rest D' Γ' →
       g.strip = (Term.node none (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var)).strip →
+      (∀ a ∈ q.ins, predTy? a.ty = none) →
       BodyD env sigs Calls D Γ (g :: rest) D' Γ'
 
 theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List Sig}
@@ -172,7 +199,7 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
     intro θ hθ _ _ hwfc hsat
     exact ⟨θ, hθ, fun _ _ => rfl, fun _ h => h, hwfc, hsat, by simp⟩
   | @call D Γ rest D' Γ' g q ρ ins outs hq hc hilen holen hbi hbo0 hti htimpl hdi hdimpl hdρ hnd hfresh
-      _ hgs ih =>
+      _ hgs hnop ih =>
     have hbo : ∀ j (hj : j < q.outs.length) (hj' : j < outs.length) v, q.outs[j].binder = some v →
         ρ v = .var outs[j] := fun j hj hj' v hb => strip_eq_var (hbo0 j hj hj' v hb)
     intro θ hθ hag0 hsub hwfc hsat
@@ -184,9 +211,10 @@ theorem body_sound {env : Env} (hwf : WF env) {P : Prolog.Program} {sigs : List 
       (by simp [hilen])
       (by intro i h h'; simp only [List.getElem_map]; intro b hb
           exact strip_eq_sub θ (hbi i h (by simpa using h') b hb))
-      (by intro i h h'; simp only [List.getElem_map]; rw [← sub_sub]
+      (by intro i h h'; simp only [List.getElem_map]; rw [← sub_sub, semTy_eq (hnop _ (List.getElem_mem h))]
           exact hasD_sound hwf hθ hsat (hti i h (by simpa using h')))
       (by intro i h h'; rw [← sub_sub]; exact hasD_sound hwf hθ hsat (htimpl i h h'))
+      (by intro i h _ pt _ hpt; rw [hnop _ (List.getElem_mem h)] at hpt; cases hpt)
     have hyc : ∀ y ∈ ys, closed y := by
       intro y hy
       obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hy
@@ -325,8 +353,8 @@ theorem BodyD.mono {env : Env} {sigs sigs' : List Sig} {Calls Calls' : Sig → L
     {D Γ gs D' Γ'} (d : BodyD env sigs Calls D Γ gs D' Γ') : BodyD env sigs' Calls' D Γ gs D' Γ' := by
   induction d with
   | nil => exact .nil
-  | call hq hc a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 _ hg ih =>
-    exact .call (hm _ _ hq hc).1 (hm _ _ hq hc).2 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 ih hg
+  | call hq hc a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 _ hg hnop ih =>
+    exact .call (hm _ _ hq hc).1 (hm _ _ hq hc).2 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 ih hg hnop
 
 theorem ClauseD.mono {env : Env} {sigs sigs' : List Sig} {Calls Calls' : Sig → List Term → Prop}
     (hm : ∀ q ins, q ∈ sigs → Calls q ins → q ∈ sigs' ∧ Calls' q ins)
@@ -355,7 +383,7 @@ def Covered (env : Env) (P : Prolog.Program) (G : List (Sig × (List Term → Na
     ∀ (σ : Nat → Term) (xs : List Term),
       (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
       (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
-      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] ((semTy p.ins[i]).sub σ)) →
       (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
         Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
       ∃ c ∈ P, ∃ D0 Γ0 ρ ins outs, ∃ θ : Nat → Term,
@@ -376,7 +404,7 @@ theorem valid_of_group {env : Env} (hwf : WF env) {P : Prolog.Program}
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
-  intro pm hpm σ xs hn hσc hxc hlen hbi hmi hmimpl
+  intro pm hpm σ xs hn hσc hxc hlen hbi hmi hmimpl _hpreds
   obtain ⟨p, μ⟩ := pm
   simp only at hn hσc hxc hlen hbi hmi hmimpl ⊢
   obtain ⟨V, hV, himplV, houtV, cover⟩ := hcov _ hpm
@@ -447,7 +475,7 @@ theorem valid_of_clauses {env : Env} (hwf : WF env) {P : Prolog.Program} (p : Si
     (cover : ∀ (σ : Nat → Term) (xs : List Term),
       (∀ v, closed (σ v)) → (∀ x ∈ xs, closed x) → xs.length = p.ins.length →
       (∀ i (h : i < p.ins.length) (h' : i < xs.length), binds σ p.ins[i] xs[i]) →
-      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] (p.ins[i].ty.sub σ)) →
+      (∀ i (h : i < p.ins.length) (h' : i < xs.length), Mem env xs[i] ((semTy p.ins[i]).sub σ)) →
       (∀ i (h : i < p.impl.length) (h' : i < p.implTypes.length),
         Mem env (σ p.impl[i]) (p.implTypes[i].sub σ)) →
       ∃ c ∈ P, ∃ D0 Γ0 ρ ins outs, ∃ θ : Nat → Term,

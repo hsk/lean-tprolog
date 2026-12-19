@@ -568,7 +568,7 @@ theorem covered_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog
       rw [hb] at e
       simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at e
       obtain ⟨rfl, rfl⟩ := e
-      exact ⟨hbV, det_of_vars (hins _ (List.getElem_mem _))⟩
+      exact ⟨hbV, det_of_vars (fun v hv => hins _ (List.getElem_mem _) v (semTy_vars _ v hv))⟩
     · obtain ⟨i, hi, e⟩ := List.getElem_of_mem hy
       simp only [List.getElem_zip, Prod.mk.injEq] at e
       obtain ⟨rfl, rfl⟩ := e
