@@ -398,9 +398,63 @@ theorem det_ofListTop {D : List Nat} {l : List (Nat × Term)} {outs : List Arg}
     · simp only [nonOut] at h; rw [hv] at h; simp at h
     · exact detB_sound h
 
-theorem bodyB_sound {env : Env} {sigs : List Sig} {callOk : Nat → List Term → (Nat → Term) → Bool}
+theorem bindOkB_sound {f : Sig} {τ : Nat → Term} {fa sa : Arg} (h : bindOkB f τ fa sa = true) :
+    ∀ v, fa.binder = some v → v ∉ fTyVars f ∨ ∃ x, sa.binder = some x ∧ τ v = .var x := by
+  intro v hv
+  simp only [bindOkB, hv, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h with h | h
+  · left
+    intro hm
+    have : (tyVarsB f).contains v = true := List.contains_iff_mem.2 (by simpa [fTyVars, tyVarsB] using hm)
+    rw [this] at h; cases h
+  · right
+    cases hsa : sa.binder with
+    | none => simp [hsa] at h
+    | some x =>
+      simp only [hsa] at h
+      exact ⟨x, rfl, strip_eq_var (same_strip _ _ h)⟩
+
+theorem ofListVar_cases (l : List (Nat × Term)) (v : Nat) :
+    ofListVar l v = .var v ∨ (v, ofListVar l v) ∈ l := by
+  simp only [ofListVar]
+  cases hl : l.lookup v with
+  | none => left; rfl
+  | some t => right; exact lookup_mem hl
+
+theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} (h : simB f s τ κl = true) :
+    Simulates f s τ (ofListVar κl) := by
+  simp only [simB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨himp, hil⟩, hol⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
+  have hin' := fun i h1 h2 => all_zip' hin i h1 h2
+  have hout' := fun i h1 h2 => all_zip' hout i h1 h2
+  simp only [Bool.and_eq_true] at hin' hout'
+  simp only [List.all_eq_true, Option.isNone_iff_eq_none] at hfn hsn
+  refine {
+    impl := himp, inLen := hil, outLen := hol
+    inTy := fun i h1 h2 => same_strip _ _ (hin' i h1 h2).1
+    outTy := fun i h1 h2 => same_strip _ _ (hout' i h1 h2).1
+    fNoPred := hfn, sNoPred := hsn
+    inBind := fun i h1 h2 => bindOkB_sound (hin' i h1 h2).2
+    outBind := fun i h1 h2 => bindOkB_sound (hout' i h1 h2).2
+    inNd := hind, outNd := hond
+    kap := ?_
+    fresh := ?_ }
+  · intro v
+    rcases ofListVar_cases κl v with he | hm
+    · exact .inl he
+    · simp only [List.all_eq_true, Bool.and_eq_true] at hκl
+      obtain ⟨h1, h2⟩ := hκl _ hm
+      exact .inr ⟨h1, List.all_eq_true.2 h2⟩
+  intro v hv ho x hx
+  simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hfr
+  rcases hfr v (by simpa [fTyVars, tyVarsB] using hv) with h | h
+  · rw [ho] at h; cases h
+  · exact List.all_eq_true.2 (h x hx)
+
+theorem bodyB_sound {env : Env} {sigs : List Sig}
+    {callOk : Nat → List Term → (Nat → Term) → List (Nat × List (Nat × Term)) → Bool}
     {K : KParam} {sigs' : List Sig} {Calls : Sig → List Term → (Nat → Term) → Prop}
-    (hcall : ∀ qi q ins ρ, sigs[qi]? = some q → callOk qi ins ρ = true → q ∈ sigs' ∧ Calls q ins ρ) :
+    (hcall : ∀ qi q ins ρ w, sigs[qi]? = some q → callOk qi ins ρ w = true → q ∈ sigs' ∧ Calls q ins ρ) :
     ∀ D Γ gs gcs D' Γ', bodyB env sigs callOk K D Γ gs gcs = some (D', Γ') →
       BodyD env sigs' Calls D Γ gs D' Γ'
   | D, Γ, [], [], D', Γ', h => by
@@ -416,7 +470,7 @@ theorem bodyB_sound {env : Env} {sigs : List Sig} {callOk : Nat → List Term �
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at hc
         obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hok, hsame⟩, hil⟩, hol⟩, hbi⟩, hbo⟩, hti⟩, htimpl⟩, hdi⟩, hdimpl⟩, hdρ⟩,
           hnd⟩, hfr⟩ := hc
-        obtain ⟨hq', hc'⟩ := hcall _ _ _ _ hq hok
+        obtain ⟨hq', hc'⟩ := hcall _ _ _ _ _ hq hok
         refine .call hq' hc' hil hol (binds_of_bindsAll hbi) ?_ ?_ ?_ (fun t ht => detB_sound (hdi t ht))
           (fun v hv => detB_sound (hdimpl v hv)) (det_ofListTop (by simpa using hdρ)) hnd
           (fun y hy => by simpa using hfr y hy) (bodyB_sound hcall _ _ gs gcs D' Γ' h)
@@ -512,13 +566,13 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
             simp only [List.all_eq_true] at hpar
             exact same_strip _ _ (hpar v hv)
           · simp at hpar
-      have hcall : ∀ qi q ins ρ', (sigs ++ parSigs p)[qi]? = some q →
+      have hcall : ∀ qi q ins ρ' w, (sigs ++ parSigs p)[qi]? = some q →
           (callOkB done grp j (headIns p c) (ofListTop cc.ρ) sigs.length (sigPars p) qi ins ρ' &&
-            passB (sigs ++ parSigs p) self (ofListTop cc.ρ) qi ins ρ') = true →
+            passB (sigs ++ parSigs p) (doneSigs sigs done) self (ofListTop cc.ρ) qi ins ρ' w) = true →
           q ∈ (grpG sigs grp).map (·.1) ++ doneSigs sigs done ++ parSigs p ∧
             CallsP (grpG sigs grp) (doneSigs sigs done) (sigPars p) (sizeAt j) (headIns p c)
               (ofListTop cc.ρ) q ins ρ' := by
-        intro qi q ins ρ' hq hok
+        intro qi q ins ρ' w hq hok
         simp only [Bool.and_eq_true] at hok
         obtain ⟨hm, hcg⟩ := hcall0 qi q ins ρ' hq hok.1
         refine ⟨hm, hcg, ?_⟩
@@ -526,8 +580,30 @@ theorem caseB_sound {env : Env} {P : Prolog.Program} {sigs : List Sig} {done : L
         simp only [passB, hq] at hpb
         intro i hi hi' pt b hpt hb
         have := all_zip' hpb i hi hi'
-        simp only [hpt, hb, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at this
-        obtain ⟨⟨rfl, hs⟩, ho⟩ := this
+        simp only [hpt, hb, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at this
+        rcases this with ⟨⟨rfl, hs⟩, ho⟩ | hnm
+        rotate_left
+        · right
+          generalize ins[i] = t at hnm ⊢
+          split at hnm
+          · rename_i sp nm
+            split at hnm
+            · rename_i f hf
+              have hfm := List.mem_of_find?_eq_some hf
+              have hfn : f.name = nm := by simpa using List.find?_some hf
+              refine ⟨f, hfm, _, _, simB_sound hnm, ?_, by simp [Term.strip, hfn]⟩
+              intro v hc
+              rcases ofListVar_cases _ v with he | hm
+              · rw [he] at hc; simp [closed, Term.ground] at hc
+              · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hm
+                split at he
+                · simp only [Option.some.injEq, Prod.mk.injEq] at he
+                  obtain ⟨rfl, he⟩ := he
+                  exact ⟨hu, by rw [← he]⟩
+                · cases he
+            · simp at hnm
+          · simp at hnm
+        left
         have hself : qi < sigs.length := (List.getElem?_eq_some_iff.1 hp).1
         rw [List.getElem?_append_left hself, hp, Option.some.injEq] at hq
         subst hq
