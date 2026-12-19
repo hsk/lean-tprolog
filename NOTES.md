@@ -41,7 +41,7 @@
 - `lean-twelf/`: 試作（2026-12-19）。タグ付きの依存型（Twelf / Lean の帰納的な族）。判断の規則をそのまま Prolog の節として実行でき（答えと導出が出る）、証明は述語として書く。`lake test`、`lake exe ltwelf examples/list.mf`。
   - 構成子は索引を暗黙の引数として項に持つ（書く時と表示では省略、検査器が補う）。索引を Σ の証人にできる（結合法則が Twelf と同じ形）。
   - lean-union-dependent への攻め方の 1 つ目（ここに union を足す）。2 つ目は prover を Curry–Howard に近づける。依存型と union を直交する軸とみる（lean-union-dependent の README）。
-- `lean-union-dependent/`: 試作 2 版目（2026-12-19）。lean-twelf に、タグのない union を足した。値の型（`::=`）はタグなしで構造で決まり、判断の型（`type`）はタグ付き。`lake test`（40 件）、`lake exe ludep examples/union.mf`。
+- `lean-union-dependent/`: 試作 2 版目（2026-12-19）。lean-twelf に、タグのない union を足した。値の型（`::=`）はタグなしで構造で決まり、判断の型（`type`）はタグ付き。`lake test`（40 件）、`lake exe ludep examples/union.mf`。論文の草稿は `lean-union-dependent/paper-draft.md`（2026-12-19 に書き始めた。決まっていないことは草稿の末尾）。
   - `evenOrOdd :: N : nat -> even[N] | odd[N]`、`leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]`、`evenV`（値の細分）から判断 `even` を導く、が通る。
   - 分かったこと: 違う判断の union は構成子で分かる。同じ判断の union（`le[M, N] | le[N, M]`）は分からないので、頭の型の付け方のすべてで検査し、付け方ごとに実行する節を作る。
   - 文献（references.md §0）: LFR（交差だけ。論理プログラムとしての解釈は今後の課題）、Bull/LF∆（帰納的な型がない）。この組み合わせは読んだ範囲では先例がない。
