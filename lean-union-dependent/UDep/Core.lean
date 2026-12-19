@@ -274,8 +274,22 @@ def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
   | .pat, some A => match unifySt s A T with
     | some s' => M.set s'
     | none => M.set { s with Γ := s.Γ ++ [(x, T)] }
-  -- 述語の型は、同じ型の時だけ（入力と出力で向きが違うので）
-  | .body, some A => if (predTy? T).isSome then unify A T else sub env 40 [] A T
+  -- 述語の型: 同じ型か、局所の変数がなければ部分型（入力は広げ、出力は狭める）
+  | .body, some A => match predTy? (resolve s.σ A), predTy? (resolve s.σ T) with
+    | some pa, some pb => match unifySt s A T with
+      | some s' => M.set s'
+      | none =>
+        if !pa.locals.isEmpty || !pb.locals.isEmpty || pa.ins.length != pb.ins.length ||
+            pa.outs.length != pb.outs.length then M.fail else do
+        for ((ba, ta), (bb, tb)) in pa.ins.zip pb.ins ++ pa.outs.zip pb.outs do
+          match ba, bb with
+          | none, none => pure ()
+          | some x, some y => unify x y
+          | _, _ => M.fail
+        for ((_, ta), (_, tb)) in pa.ins.zip pb.ins do sub env 40 [] tb ta
+        for ((_, ta), (_, tb)) in pa.outs.zip pb.outs do sub env 40 [] ta tb
+    | none, some _ => unify A T
+    | _, _ => sub env 40 [] A T
   | .body, none => M.fail
 
 /-- 述語の型 `pt` の値として渡す `l[args..]`（述語の名前か、入力の先頭を渡した形）の準備: 述語を探し、

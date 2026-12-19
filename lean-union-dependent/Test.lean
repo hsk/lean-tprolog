@@ -147,6 +147,11 @@ id :: N : nat -> nat
 id[N, N]
 p :: N : nat -> pos
 p[N, M] :- app[id, N, M]", "app の入力 id が型に合いません"),
+  ("受け取った述語を、出力の狭い型として渡す", "pos ::= succ[nat]
+app :: F : (nat -> pos), X : nat -> pos
+app[F, X, Y] :- call[F, X, Y]
+p :: F : (nat -> nat), N : nat -> pos
+p[F, N, M] :- app[F, N, M]", "app の入力 F が型に合いません"),
   ("値の型と判断の型で同じ名前", "ev ::= zero | succ[succ[ev]]", "ev はもう型として定義されています"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),

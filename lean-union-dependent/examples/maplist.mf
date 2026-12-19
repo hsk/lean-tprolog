@@ -59,6 +59,10 @@ twice[F, X, Z] :- call[F, X, Y], call[F, Y, Z]
 quad :: X : nat -> nat
 quad[X, Y] :- twice[dbl, X, Y]
 
+-- 受け取った述語も、部分型で重ねて渡せる
+twiceE :: F : (nat -> evenN), X : nat -> nat
+twiceE[F, X, Y] :- twice[F, X, Y]
+
 -- 呼び合う述語の間でも渡せる（1 つおきに F を使う）
 mapOdd :: F : (A -> A), L : list[A] -> list[A]
 mapOdd[F, nil, nil]
