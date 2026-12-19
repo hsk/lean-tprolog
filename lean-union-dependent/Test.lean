@@ -272,7 +272,7 @@ def main : IO UInt32 := do
       -- 読み込みで断るのも、言葉が合えばよい
       unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>

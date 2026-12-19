@@ -1,0 +1,52 @@
+-- 単純型付きラムダ計算の正規形。判断の細分の代わりに、値の型の細分（nf、ne）を索引に使う
+#use udep
+
+nat ::= zero | succ[nat]
+list[T] ::= nil | cons[T, list[T]]
+ty ::= base | arr[ty, ty]
+tm ::= var[nat] | lam[tm] | app[tm, tm]
+-- 正規形（tm の細分。値の型なのでタグはない）
+nf ::= lam[nf] | var[nat] | app[ne, nf]
+ne ::= var[nat] | app[ne, nf]
+
+type look[list[ty], nat, ty]
+
+---------------- lz
+look[cons[T, G], zero, T]
+
+look[G, N, T]
+---------------- ls
+look[cons[S, G], succ[N], T]
+
+type of[list[ty], tm, ty]
+
+look[G, N, T]
+---------------- tvar
+of[G, var[N], T]
+
+of[cons[A, G], E, B]
+---------------- tlam
+of[G, lam[E], arr[A, B]]
+
+of[G, E1, arr[A, B]]   of[G, E2, A]
+---------------- tapp
+of[G, app[E1, E2], B]
+
+type isLam[tm]
+
+---------------- il
+isLam[lam[E]]
+
+-- 空の文脈では、中立の項に型は付かない
+neEmpty :: E : ne, D : of[nil, E, T] -> bot
+neEmpty[app[E1, E2], tapp[D1, D2], B] :- neEmpty[E1, D1, B]
+
+botLam :: E : tm, X : bot -> isLam[E]
+
+-- 空の文脈で関数型の正規形は lam
+canonArr :: E : nf, D : of[nil, E, arr[A, B]] -> isLam[E]
+canonArr[lam[E], D, il]
+canonArr[app[E1, E2], D, P] :- neEmpty[app[E1, E2], D, X], botLam[app[E1, E2], X, P]
+canonArr[var[N], D, P] :- neEmpty[var[N], D, X], botLam[var[N], X, P]
+
+?- canonArr[lam[var[zero]], tlam[tvar[lz]], P]
