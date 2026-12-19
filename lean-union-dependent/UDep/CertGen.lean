@@ -220,8 +220,10 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
   -- 値の型の項目を 2 つ以上持つ変数（`1 : tm` と、規則の前提の注釈から来た `1 : val`）は、細分の
   -- 情報を持つので先に分ける（後で族を分けて変数が項に決まると、その情報は使えなくなる）
   let has (x : Nat) (A : Term) : Bool := Δ.any fun e => e.1 == x && e.2.same A
-  let nData (x : Nat) := (Δ.filter fun e => e.1 == x && (match shape env e.2 with
-    | .data .. | .inter .. => true | _ => false)).length
+  -- 型の違う項目の数（同じ型の項目が重なっても数えない）
+  let nData (x : Nat) := ((Δ.filter fun e => e.1 == x && (match shape env e.2 with
+    | .data .. | .inter .. => true | _ => false)).map (·.2)).foldl
+      (fun acc T => if acc.any (·.same T) then acc else acc ++ [T]) [] |>.length
   let refined := cands.filter fun x => fromHeads.contains x && nData x ≥ 2
   for x in (refined ++ cands.filter isUnion ++ cands.filter isFam ++ rest ++ pre).eraseDups do
     let guided := fromHeads.contains x || pre.contains x
@@ -231,7 +233,7 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
         | _ => false)
       | continue
     -- 同じ変数に値の型の項目がほかにもあれば（`1 : tm` と `1 : val` など）、それで分けることも試す
-    let more := if guided then (List.range Δ.length).filter fun i => i != i0 && match Δ[i]? with
+    let more := if guided && refined.contains x then (List.range Δ.length).filter fun i => i != i0 && match Δ[i]? with
         | some e => e.1 == x && (match shape env e.2 with | .data .. | .inter .. => true | _ => false)
         | none => false
       else []

@@ -486,6 +486,8 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
           obtain ⟨h1', h2', _⟩ := hctx y0 B0 hy0
           split at e
           · rename_i y' hs'
+            split at e
+            · simp at e
             simp only [Option.some.injEq, Prod.mk.injEq] at e
             obtain ⟨rfl, rfl⟩ := e
             have hd := hsD y0 h1'
@@ -504,6 +506,8 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
         · obtain ⟨_, _, hm⟩ := hctx y0 B0 hy0
           split at e
           · rename_i y' hs'
+            split at e
+            · simp at e
             simp only [Option.some.injEq, Prod.mk.injEq] at e
             obtain ⟨rfl, rfl⟩ := e
             -- 移った先の変数の値は、元の変数の値と同じ

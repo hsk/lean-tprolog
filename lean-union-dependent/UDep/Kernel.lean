@@ -33,7 +33,7 @@ def mapCtx (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
 前に足す（規則の暗黙の引数の型 `V : val` が、`V` と同じになった入力の変数にも付く）。 -/
 def mapCtxR (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
   Δ.filterMap (fun e => match s e.1 with
-    | .var y => some (y, e.2.sub s)
+    | .var y => if y = e.1 then none else some (y, e.2.sub s)
     | _ => none) ++ mapCtx s Δ
 
 /-- 場合分けで足す文脈。暗黙の引数の型は、型の引数のない規則だけ（型の引数の値は項にないので）。 -/
