@@ -290,8 +290,11 @@ def passPrep (env : Env) (l : Mixfix.Label) (args : List Term) (pt : PredTy) : M
   for (a, u) in q.ins.zip args do
     if let some b := a.binder then unify (r (.var b)) u
   let rest := (q.ins ++ q.outs).drop args.length
-  for (a, (pb, pT)) in rest.zip (pt.ins ++ pt.outs) do
-    unify (r a.ty) pT
+  let nIn := q.ins.length - args.length
+  for ((a, (pb, pT)), idx) in (rest.zip (pt.ins ++ pt.outs)).zip (List.range rest.length) do
+    -- 入力は広げてよく、出力は狭めてよい（述語の型どうしは同じ時だけ）
+    if (predTy? (r a.ty)).isSome || (predTy? pT).isSome then unify (r a.ty) pT
+    else if idx < nIn then sub env 40 [] pT (r a.ty) else sub env 40 [] (r a.ty) pT
     match a.binder, pb with
     | some b, some v => unify (r (.var b)) v
     | some b, none => if rest.any (fun a' => a'.ty.vars.contains b) then M.fail

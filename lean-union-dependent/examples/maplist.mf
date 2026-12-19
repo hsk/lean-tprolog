@@ -46,6 +46,19 @@ mapAll2[F, L, R] :- maplist[maplist[F], L, R]
 addAll2 :: N : nat, L : list[list[nat]] -> list[list[nat]]
 addAll2[N, L, R] :- mapAll2[plus[N], L, R]
 
+-- 型を部分型で広げて渡す: (nat -> evenN) の dbl を (nat -> nat) として（出力は狭めてよく、入力は広げてよい）
+evenN ::= zero | succ[succ[evenN]]
+
+dbl :: N : nat -> evenN
+dbl[zero, zero]
+dbl[succ[N], succ[succ[M]]] :- dbl[N, M]
+
+twice :: F : (nat -> nat), X : nat -> nat
+twice[F, X, Z] :- call[F, X, Y], call[F, Y, Z]
+
+quad :: X : nat -> nat
+quad[X, Y] :- twice[dbl, X, Y]
+
 -- 呼び合う述語の間でも渡せる（1 つおきに F を使う）
 mapOdd :: F : (A -> A), L : list[A] -> list[A]
 mapOdd[F, nil, nil]
@@ -60,4 +73,5 @@ mapEven[F, cons[X, L], cons[X, R]] :- mapOdd[F, L, R]
 ?- mapOdd[succP, cons[zero, cons[zero, cons[zero, nil]]], R]
 ?- incAll2[cons[cons[zero, nil], cons[nil, nil]], R]
 ?- addAll2[succ[zero], cons[cons[zero, cons[zero, nil]], nil], R]
+?- quad[succ[zero], R]
 ?- maplist[plus, cons[zero, nil], cons[succ[zero], nil], R]

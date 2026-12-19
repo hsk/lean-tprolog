@@ -421,8 +421,8 @@ theorem ofListVar_cases (l : List (Nat × Term)) (v : Nat) :
   | none => left; rfl
   | some t => right; exact lookup_mem hl
 
-theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k : Nat}
-    (h : simB f s τ κl k = true) : Simulates f s τ (ofListVar κl) k := by
+theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k : Nat}
+    (h : simB env fuel f s τ κl k = true) : Simulates env f s τ (ofListVar κl) k := by
   simp only [simB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hil, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hfn⟩, hsn⟩, hind⟩, hond⟩, hfr⟩ := h
   have hcap' : ∀ i (h1 : i < k) (h2 : i < f.ins.length), (match predTy? f.ins[i].ty with
@@ -460,8 +460,8 @@ theorem simB_sound {f s : Sig} {τ : Nat → Term} {κl : List (Nat × Term)} {k
       intro hm
       have : (tyVarsB f).contains v = true := List.contains_iff_mem.2 (by simpa [fTyVars, tyVarsB] using hm)
       simp_all
-    inTy := fun i h1 h2 => same_strip _ _ (hin' i h1 h2).1
-    outTy := fun i h1 h2 => same_strip _ _ (hout' i h1 h2).1
+    inTy := fun i h1 h2 => subB_sound env _ _ _ _ (hin' i h1 h2).1
+    outTy := fun i h1 h2 => subB_sound env _ _ _ _ (hout' i h1 h2).1
     fNoPred := fun i h1 h2 => by
       have hl : i - k < (f.ins.drop k).length := by simp; omega
       have := hfn (f.ins.drop k)[i - k] (List.getElem_mem hl)
@@ -623,7 +623,8 @@ theorem kapOkB_sound {b : Nat} {pt : PredTy} {κl : List (Nat × Term)} {ρ : Na
 
 theorem passParB_sound {env : Env} {P : Prolog.Program} {others : List Sig} {Γ : List (Nat × Term)}
     {pars : List (Nat × PredTy)} {ρh ρ : Nat → Term} {b : Nat} {pt : PredTy} {t : Term}
-    {τ : Nat → Term} (h : passParB pars ρh ρ b pt t τ = true) : PassA env P others pars ρh Γ t b pt ρ := by
+    {τ : Nat → Term} {fuel : Nat} (h : passParB env fuel pars ρh ρ b pt t τ = true) :
+    PassA env P others pars ρh Γ t b pt ρ := by
   simp only [passParB, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
   obtain ⟨⟨b', pt'⟩, hm, ⟨⟨⟨⟨⟨hs, hsim⟩, hk⟩, hτ⟩, hnb⟩, hall⟩⟩ := h
   have notin : ∀ {x : Option Nat} {l : List (Option Nat)}, l.contains x = false → x ∉ l := by

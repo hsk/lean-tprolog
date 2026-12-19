@@ -140,6 +140,13 @@ two :: M : nat, N : nat -> nat
 two[M, N, M]
 bad :: L : list[list[nat]] -> list[list[nat]]
 bad[L, R] :- m[m[two], L, R]", "m に先に渡した入力 two が型に合いません"),
+  ("出力の型を広げた述語を渡す", "pos ::= succ[nat]
+app :: F : (nat -> pos), X : nat -> pos
+app[F, X, Y] :- call[F, X, Y]
+id :: N : nat -> nat
+id[N, N]
+p :: N : nat -> pos
+p[N, M] :- app[id, N, M]", "app の入力 id が型に合いません"),
   ("述語でない変数を call する", "p :: N : nat -> nat
 p[N, M] :- call[N, M]", "述語の型ではありません"),
   ("型の合わない述語を渡す", "app :: F : (A -> B), X : A -> B

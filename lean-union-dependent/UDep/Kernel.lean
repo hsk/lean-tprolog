@@ -320,7 +320,7 @@ def bindOkB (f : Sig) (τ : Nat → Term) (fa sa : Arg) : Bool := match fa.binde
     | none => false)
   | none => true
 
-def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : Bool :=
+def simB (env : Env) (fuel : Nat) (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : Bool :=
   let bindOk := bindOkB f τ
   let κ := ofListVar κl
   decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
@@ -329,8 +329,8 @@ def simB (f s : Sig) (τ : Nat → Term) (κl : List (Nat × Term)) (k : Nat) : 
     | none => a.ty.ground) && match a.binder with
     | some v => !(tyVarsB f).contains v
     | none => true) &&
-  ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
-  (f.outs.zip s.outs).all (fun (fa, sa) => (fa.ty.sub τ).same (sa.ty.sub κ) && bindOk fa sa) &&
+  ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => subB env fuel [] (sa.ty.sub κ) (fa.ty.sub τ) && bindOk fa sa) &&
+  (f.outs.zip s.outs).all (fun (fa, sa) => subB env fuel [] (fa.ty.sub τ) (sa.ty.sub κ) && bindOk fa sa) &&
   κl.all (fun e => (s.outs.all fun a => a.binder != some e.1) &&
     e.2.vars.all fun u => s.outs.all fun a => a.binder != some u) &&
   (f.ins.drop k).all (fun a => (predTy? a.ty).isNone) && s.ins.all (fun a => (predTy? a.ty).isNone) &&
@@ -383,11 +383,11 @@ def kapOkB (b : Nat) (pt : PredTy) (κl : List (Nat × Term)) (ρ : Nat → Term
     (e.2.sub (extS pt ρ extη)).same (ρ e.1)
 
 /-- 頭で受け取った述語（`pars` のどれか）を、述語の型 `(b, pt)` の入力に渡す（`Sem.PassG` の 3 つ目）。 -/
-def passParB (pars : List (Nat × PredTy)) (ρh ρ : Nat → Term) (b : Nat) (pt : PredTy) (t : Term)
+def passParB (env : Env) (fuel : Nat) (pars : List (Nat × PredTy)) (ρh ρ : Nat → Term) (b : Nat) (pt : PredTy) (t : Term)
     (τ : Nat → Term) : Bool :=
   pars.any fun (b', pt') =>
     let bs := (predSig b' pt').ins.map (·.binder)
-    t.same (ρh b') && simB (predSig b' pt') (predSig b pt) τ (kapList pt ρ) 0 && kapOkB b pt (kapList pt ρ) ρ &&
+    t.same (ρh b') && simB env fuel (predSig b' pt') (predSig b pt) τ (kapList pt ρ) 0 && kapOkB b pt (kapList pt ρ) ρ &&
     (τ b').same (.var b) && !bs.contains (some b') &&
     (predOuter pt').all fun v => !bs.contains (some v) &&
       (τ v).vars.all (fun u => (predOuter pt).contains u || !(predVars b pt).contains u) &&
@@ -402,7 +402,7 @@ def passArgB (env : Env) (P : Prolog.Program) (K : KParam) (others : List Sig) (
     let τ := ofListTop w.τ
     (match t with
       | .node _ (.sym nm) cs => match others.find? (·.name == nm) with
-        | some f => simB f (predSig b pt) τ (kapList pt ρ) cs.length && kapOkB b pt (kapList pt ρ) ρ &&
+        | some f => simB env K.fuel f (predSig b pt) τ (kapList pt ρ) cs.length && kapOkB b pt (kapList pt ρ) ρ &&
           implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f) &&
           (cs.zip f.ins).all (fun (c, a) => match predTy? a.ty, a.binder with
             | none, _ => hasB env K.fuel Γ c a.ty
@@ -414,7 +414,7 @@ def passArgB (env : Env) (P : Prolog.Program) (K : KParam) (others : List Sig) (
             | some _, none => true)
         | none => false
       | _ => false) ||
-    passParB pars ρh ρ b pt t τ
+    passParB env K.fuel pars ρh ρ b pt t τ
 
 /-- 呼ぶ述語 `qs[qi]` の、述語の型の入力に渡すもの: 自分（`self`）を呼ぶ時に、頭で受け取った述語を
 そのまま渡す（型の局所でない変数は、頭と同じ）か、`passArgB`。 -/
