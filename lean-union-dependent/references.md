@@ -52,7 +52,8 @@
 - **LFR §3〜§6**: §3 は遺伝的な代入で標準形だけに型を付け、決定可能性。§4 は高階の細分の部分型を η 展開で暗に定める（定理 4.1、5 通りの定義が同値）。§5 は証明の無関係性（LFI）。§6 は LFR を LFI に翻訳: 細分 → 述語（`even : nat → type`）、細分の導出 → 証明、交差 → 対、`⊤` → 単位型。十分性のために証明の無関係性が要る
 - **LF∆ のメタ理論**（§2.2、付録）: 型の一意性（定理 3）、強正規化（定理 4。忘れる写しで系 B へ）、合流性、主部簡約、決定可能性（定理 7）。部分型は関連含意の住人で説明し、`∩` の `∪` への分配律は住まないので落とす（定理 8）。Pfenning の細分型を符号化（系 9）
 - **Wang–Nadathur 2013**（arXiv:1307.1738、PDF を読んだ）: モード、停止性、入力と出力の網羅性の手順を M2 の証明に翻訳し、正しさを証明（定理 37）。文脈と補題なし、定義中の述語しか呼ばない仕様に限る。今後は M2+
-- **Hickey 2001**（MetaPRL Volume I、`papers/hickey-2001-metaprl-volume1.pdf`）: §14.10 の `Itt_union` はタグ付きの和 `A + B`。§14.23 `Itt_tunion` は依存する union `∪x:A.B[x]`、等しさはどれかの場合で等しいこと（`∪T:U. T→T` は `Void→Void` を含み等しさが自明になる）、除去は等式のゴールだけ。§14.24 `Itt_bunion` は `A ∪ B = ∪x:Bool. if x then A else B`。Kopylov 2004 は未入手
+- **Hickey 2001**（MetaPRL Volume I、`papers/hickey-2001-metaprl-volume1.pdf`）: §14.10 の `Itt_union` はタグ付きの和 `A + B`。§14.23 `Itt_tunion` は依存する union `∪x:A.B[x]`、等しさはどれかの場合で等しいこと（`∪T:U. T→T` は `Void→Void` を含み等しさが自明になる）、除去は等式のゴールだけ。§14.24 `Itt_bunion` は `A ∪ B = ∪x:Bool. if x then A else B`。
+- **Kopylov 2004**（`papers/kopylov-2004-type-theoretical-foundations.pdf`）: §2.3.5 の union の除去は `u : A ⊢ c[u] ∈ C[u]` と `u : B ⊢ c[u] ∈ C[u]` から `u : A ∪ B ⊢ c[u] ∈ C[u]`（同じ項）。場合ごとに違う証拠の規則は構成的でないが、所属のように計算の内容がなければ正しい。union の等しさは和の推移閉包。族の union は証人を隠した ∃。§2.3.6: 点ごとの関数性では ∆ が u に依存してよい
 
 ## 1. 交差型・union 型と Curry–Howard（最重要）
 
