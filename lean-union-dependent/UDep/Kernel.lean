@@ -36,6 +36,15 @@ def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat �
 
 def famEq (k : Ktor) (zs : List Nat) (A : Term) : List (Term × Term) := [(k.result.sub (renOf zs), A)]
 
+/-- 述語の、述語の型の引数（名前と型）。 -/
+def sigPars (p : Sig) : List (Nat × PredTy) :=
+  p.ins.filterMap fun a => match a.binder, predTy? a.ty with
+    | some b, some pt => some (b, pt)
+    | _, _ => none
+
+/-- 述語の型の引数を、`call` の述語の型として読んだもの。 -/
+def parSigs (p : Sig) : List Sig := (sigPars p).map fun e => predSig e.1 e.2
+
 /-- 述語の型の入力と暗黙の引数の文脈（網羅の木の根）。 -/
 def inCtx (p : Sig) : List (Nat × Term) :=
   p.ins.filterMap (fun a => a.binder.map (·, semTy a)) ++ p.impl.zip p.implTypes
@@ -231,7 +240,7 @@ structure GoalCert where
   outs : List Nat
   deriving Inhabited
 
-def bodyB (env : Env) (sigs : List Sig) (callOk : Nat → List Term → Bool) (K : KParam) :
+def bodyB (env : Env) (sigs : List Sig) (callOk : Nat → List Term → (Nat → Term) → Bool) (K : KParam) :
     List Nat → List (Nat × Term) → List Term → List GoalCert → Option (List Nat × List (Nat × Term))
   | D, Γ, [], [] => some (D, Γ)
   | D, Γ, g :: gs, gc :: gcs => match sigs[gc.callee]?, g with
@@ -239,7 +248,7 @@ def bodyB (env : Env) (sigs : List Sig) (callOk : Nat → List Term → Bool) (K
       let ρ := ofListTop gc.ρ
       let ins := (args.drop q.impl.length).take q.ins.length
       let outs := gc.outs
-      if callOk gc.callee ins &&
+      if callOk gc.callee ins ρ &&
           g.same (.node none (.sym q.name) (q.impl.map ρ ++ ins ++ outs.map .var)) &&
           decide (ins.length = q.ins.length) && decide (outs.length = q.outs.length) &&
           bindsAll ρ q.ins ins && bindsAll ρ q.outs (outs.map .var) &&
@@ -274,14 +283,18 @@ def headOuts (p : Sig) (c : Prolog.Clause) : List Term := match c.head with
   | _ => []
 
 /-- 呼んでよい: 前の群の述語（`done`）か、同じ群（`grp`、述語の番号と測る位置）の述語で、
-その位置 `jq` の引数が、頭の入力の `j` 番目の真部分項の時。 -/
-def callOkB (done : List Nat) (grp : List (Nat × Nat)) (j : Nat) (hIns : List Term) (qi : Nat)
-    (ins : List Term) : Bool :=
-  done.contains qi || match grp.lookup qi with
+その位置 `jq` の引数が、頭の入力の `j` 番目の真部分項の時。`n` 番から後ろは述語の型の引数（`pars`）で、
+名前と、型の局所でない変数の写しが、頭の写し `ρh` と同じ時。 -/
+def callOkB (done : List Nat) (grp : List (Nat × Nat)) (j : Nat) (hIns : List Term) (ρh : Nat → Term)
+    (n : Nat) (pars : List (Nat × PredTy)) (qi : Nat) (ins : List Term) (ρ : Nat → Term) : Bool :=
+  (decide (qi < n) && (done.contains qi || match grp.lookup qi with
     | some jq => (match ins[jq]?, hIns[j]? with
       | some a, some h => properSub a h
       | _, _ => false)
-    | none => false
+    | none => false)) ||
+  (decide (n ≤ qi) && match pars[qi - n]? with
+    | some (b, pt) => (b :: predOuter pt).all fun v => (ρ v).same (ρh v)
+    | none => false)
 
 def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat))
     (self j : Nat) (V : List Nat)
@@ -295,7 +308,7 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     decide (ins.length = p.ins.length) && decide (outs.length = p.outs.length) &&
     bindsAll ρ p.ins ins && bindsAll ρ p.outs outs &&
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
-    (match bodyB env sigs (callOkB done grp j ins) K cc.D0 cc.Γ0 c.body cc.goals with
+    (match bodyB env (sigs ++ parSigs p) (callOkB done grp j ins ρ sigs.length (sigPars p)) K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
       | none => false)
   | _, _ => false
@@ -322,6 +335,7 @@ def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     p.ins.all (fun a => a.ty.vars.all V.contains) &&
     p.ins.all (fun a => match a.binder with | some b => V.contains b | none => false) &&
     p.implTypes.all (fun a => a.vars.all V.contains) &&
+    (sigPars p).all (fun e => V.contains e.1 && (predOuter e.2).all V.contains) &&
     pc.cases.all (caseB env P sigs done grp self pc.j V K) &&
     covB env (pc.cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)) K pc.cov V (V.map .var) (inCtx p)
   | none => false

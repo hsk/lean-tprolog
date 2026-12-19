@@ -549,15 +549,17 @@ theorem covered_of_cover {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog
     (hins : ∀ a ∈ p.ins, ∀ v ∈ a.ty.vars, v ∈ V)
     (hinb : ∀ i (h : i < p.ins.length), ∃ b, p.ins[i].binder = some b ∧ b ∈ V)
     (himplT : ∀ a ∈ p.implTypes, ∀ v ∈ a.vars, v ∈ V)
+    (hpar : ∀ e ∈ sigPars p, e.1 ∈ V ∧ ∀ v ∈ predOuter e.2, v ∈ V)
     (cls : List CaseOf)
     (hcls : ∀ cl ∈ cls, cl.c ∈ P ∧ (∀ t ∈ cl.ins, Det cl.D0 t) ∧ (∀ v ∈ V, Det cl.D0 (cl.ρ v)) ∧
       cl.ins.length = p.ins.length ∧
       (∀ i (h : i < p.ins.length) (h' : i < cl.ins.length), binds cl.ρ p.ins[i] cl.ins[i]) ∧
       WFC cl.D0 cl.Γ0 ∧
-      ClauseD env (G.map (·.1) ++ others) (CallsG G others μ cl.ins) p cl.c cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
+      ClauseD env (G.map (·.1) ++ others ++ parSigs p) (CallsG G others (sigPars p) μ cl.ins cl.ρ) p cl.c
+        cl.D0 cl.Γ0 cl.ρ cl.ins cl.outs)
     (hcov : CovD env (cls.map fun cl => (V.map cl.ρ, cl.Γ0)) V (V.map .var) (inCtx p)) :
     Covered env P G others p μ := by
-  refine ⟨V, hV, himplV, houtV, ?_⟩
+  refine ⟨V, hV, himplV, houtV, hpar, ?_⟩
   intro σ xs hσc hxc hlen hbi hmi hmimpl
   have hwfc : WFC V (inCtx p) := by
     intro y B hy

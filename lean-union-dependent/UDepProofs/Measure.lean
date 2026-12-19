@@ -91,19 +91,20 @@ theorem sizeAt_strip (j : Nat) (a b : List Term) (h : a.map Term.strip = b.map T
 
 /-- 検査器が見つけた位置 `j` で、自分を呼ぶ引数が頭の真部分項なら、`CallsOf` の条件が成り立つ。 -/
 theorem calls_of_properSub {p : Sig} {others : List Sig} {j : Nat} {headIns ins : List Term}
-    (hj : j < ins.length) (hj' : j < headIns.length)
-    (h : properSub ins[j] headIns[j] = true) : CallsOf p others (sizeAt j) headIns p ins := by
+    {ρ : Nat → Term} (hj : j < ins.length) (hj' : j < headIns.length)
+    (h : properSub ins[j] headIns[j] = true) : CallsOf p others (sizeAt j) headIns p ins ρ := by
   refine .inr ⟨rfl, fun θ => ?_⟩
   simp only [sizeAt, List.getD_eq_getElem?_getD, List.getElem?_map,
     List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
   exact (properSub_sound _ _ h).lt θ
 
 /-- 群の中の呼び出し: 呼ぶ述語の位置 `jq` の引数が、頭の位置 `j` の真部分項なら、`CallsG` の条件が成り立つ。 -/
-theorem callsG_of_properSub {G : List (Sig × (List Term → Nat))} {others : List Sig} {q : Sig}
+theorem callsG_of_properSub {G : List (Sig × (List Term → Nat))} {others : List Sig}
+    {pars : List (Nat × PredTy)} {q : Sig} {ρh ρ : Nat → Term}
     {j jq : Nat} {headIns ins : List Term} (hq : (q, sizeAt jq) ∈ G)
     (hj : jq < ins.length) (hj' : j < headIns.length)
-    (h : properSub ins[jq] headIns[j] = true) : CallsG G others (sizeAt j) headIns q ins := by
-  refine .inr ⟨sizeAt jq, hq, fun θ => ?_⟩
+    (h : properSub ins[jq] headIns[j] = true) : CallsG G others pars (sizeAt j) headIns ρh q ins ρ := by
+  refine .inr (.inl ⟨sizeAt jq, hq, fun θ => ?_⟩)
   simp only [sizeAt, List.getD_eq_getElem?_getD, List.getElem?_map,
     List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
   exact (properSub_sound _ _ h).lt θ
