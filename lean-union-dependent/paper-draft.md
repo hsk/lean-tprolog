@@ -24,10 +24,10 @@ TypeScript や Scala 3 には union 型があり、型の計算で `2 + 2 = 4` �
 
 依存型とタグのない union を、直交する 2 つの軸とみる。
 
-| | union なし | union あり |
-| --- | --- | --- |
-| 依存型なし | 型のない Prolog | 前稿（lean-union、lean-union-poly） |
-| 依存型あり | Twelf 型（lean-twelf） | 本稿 |
+|              | union なし             | union あり                          |
+| ------------ | ---------------------- | ----------------------------------- |
+| 依存型なし   | 型のない Prolog        | 前稿（lean-union、lean-union-poly） |
+| 依存型あり   | Twelf 型（lean-twelf） | 本稿                                |
 
 本稿は右下を、左下（タグ付きの依存型）に union を足す方向で作った。値の型の層はタグのないまま、判断の型の層はタグ付きのままにして、2 層の間を索引でつなぐ（§2）。
 
@@ -126,7 +126,14 @@ leSS[leS[E], leS[leS[E]]]
 
 検査器は、節の頭の型の付け方を、union の左右について**すべて**列挙し、そのどれでも本体と出力が型に合うことを調べる。暗黙の引数の補い方は付け方ごとに違うので、付け方ごとに実行する節を作る。
 
-これは、Dunfield の union の除去規則（評価文脈 `E[e0]` の `e0` を、union の左右の型で検査する）に近い [Dunfield 2012]。Dunfield は、`e0` が 1 回だけ評価される位置にあることを健全性の条件にしている。Prolog の節の頭は、値の決まった項と 1 回だけ照合するので、この条件は自然に満たされる（と考えている。形式的には確かめていない）。
+同じ書き方の除去規則は、ほかの系にもある。
+
+- Dunfield の `∨E` [Dunfield 2012]: `e0 : A1 ∨ A2` を評価位置に 1 つだけ含む式 `E[e0]` を、`x1 : A1 ⊢ E[x1] : C` と `x2 : A2 ⊢ E[x2] : C` の両方で検査する。同じ `E` を両方の型で調べる点が、本稿の「同じ節を、すべての付け方で調べる」と同じである。違いは実行の仕方で、Dunfield は union をタグ付きの和に翻訳し、`∨E` を `case` にする。本稿は値にタグを付けず、付け方ごとに作った節の中から、Prolog の単一化と後戻りで合うものを選ぶ
+- LF∆ の強い union の除去 [Honsell ほか 2018]: `[∆1, ∆2] : Πx:σ ∪ τ. ρ` を、2 つの場合の証明の「本質」（型の情報を消した λ 項）が等しい時だけ認める。本稿でも、付け方ごとの節は暗黙の引数（型の情報）だけが違い、暗黙の引数を消すと同じ節になる。ただし本稿の union は、項の集合の和そのもので、論理を関連論理（LF∆ が対応させる B+）に変えるものではない
+
+Dunfield は、`e0` が評価位置に 1 回だけ現れることを健全性の条件にしている。`f e0 e0` で、参照を書き換える `e0` が 1 回目は `A1`、2 回目は `A2` の値になる例が挙がっている。本稿では、入力は閉じた項で、節の頭とは 1 回だけ照合し、書き換えもないので、この種の反例は起きない（と考えている。形式的には §6 の `pat_inv` が、値を 1 つ決めた後の付け方の存在を言うだけで、この条件を名指しで扱ってはいない）。
+
+Dunfield の翻訳は一貫性（coherence）を持たない。同じ式でも、型の導出の選び方で翻訳後の結果が変わる。本稿の意味 `Valid` は「型に入る出力が導ける」ことだけを言うので、付け方の違う節が違う答えを返しても、健全性は崩れない。一貫性は主張しない。
 
 ### 3.3 代価
 
@@ -247,7 +254,14 @@ maplist[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], maplist[F, L, R]
 
 ## 9. 判断の細分は要るか
 
-LFR [Lovas–Pfenning 2010] は、LF に「細分」（型の部分集合）の層を足した。典型例は、項のうち正規形だけを集めた型である。本稿の言語で同じことをするには、判断の型どうしの包含（細分の宣言）が要ると予想していた。
+LFR [Lovas–Pfenning 2010] は、LF に「細分」（sort）の層を足した。細分は、LF で型の付いた項にだけ付く（保守的な拡張）。本稿の言語で同じことをするには、判断の型どうしの包含（細分の宣言）が要ると予想していた。
+
+LFR の論文の例を見ると、細分しているのは、どれも構文の側である。
+
+- 自然数の細分 `even ❁ nat`、`odd ❁ nat`、`pos ❁ nat`。構成子の細分を交差で書く（`s :: even → odd ∧ odd → even ∧ ⊤ → pos`）。包含は宣言する（`odd ≤ pos`）
+- 型付きの λ 計算の式 `exp` を、値 `val` と計算 `cmp` に細分する（`val ≤ cmp`、`lam :: (val A → cmp B) → val (A ⇒ B)`）。評価の述語 `eval :: cmp A → val A → sort` を細分で検査すると、評価が値を返すことが分かる
+
+本稿では、これらは値の型の細分として書ける。`evenV ::= zero | succ[oddV]` は LFR の `even` と同じ集合で、包含（`evenV <: nat`）は宣言せずに構造から決まる。構成子 `succ` に型を付け直す必要もない。LFR は細分を判断 `even x`（証明の無関係性つき）に翻訳して意味を与えるが、本稿では値の型の細分と判断の両方を書け、その間を証明（`evenVEven :: N : evenV -> even[N]`）でつなぐ。
 
 実際に書くと、要らなかった。項をタグのない値の型にすると、正規形は値の型の細分として書ける。
 
@@ -263,21 +277,59 @@ ne ::= var[nat] | app[ne, nf]
 canonArr :: E : nf, D : of[nil, E, arr[A, B]] -> isLam[E]
 ```
 
-項にタグがないので、LFR が判断の細分でしていたことの多くは、値の型の細分で済む。判断の細分が要るのは、導出の木の形そのものを狭めたい時だけで、まだそういう例は見つかっていない。
+項にタグがないので、LFR が細分でしていたことの多くは、値の型の細分で済む。判断の細分が要るのは、導出の木の形そのものを狭めたい時だけで、まだそういう例は見つかっていない。
+
+違いも 1 つある。LFR の `eval` の検査は「評価が止まれば値を返す」という部分的な正しさで、止まることは言わない。本稿の述語は証明なので停止性を検査し、止まらない評価（値呼びの λ 計算の評価など）はそのままでは書けない。
 
 ## 10. 関連研究
 
-（印は末尾の参考文献を参照。本文を全部読んだものは少ない）
+（印は末尾の参考文献を参照。読んだ範囲を印で示す）
 
-- **LF と Twelf** [Harper ほか 1993、Pfenning–Schürmann 1999]: 判断を族として定義し、「∀∃」の定理を論理プログラムとして書いて、モード、停止性、網羅性の検査で確かめる。本稿の判断の層と検査はこの形を借りた。違いは、項が一階であること、union があること、検査器を信用せず核を証明したこと
-- **LFR** [Lovas–Pfenning 2010]: LF に細分と交差を足した。union はない。結論の今後の課題に、細分の論理プログラムとしての解釈と、それに対する網羅性と停止性の検査が挙がっている。本稿はちょうどこの場所にあたる（ただし細分の層ではなく、値の型の層で union を入れた。§9）
-- **LF∆ と Bull** [Honsell ほか 2018、Stolze–Liquori 2020]: LF に強い交差と強い union を足した。強い union の除去は、2 つの場合の証明が同じ形であることを求め、本稿の「構成子で場合分けする」union とは別物である。Bull の今後の課題の 1 番目が帰納的な型で、まだない
-- **Dunfield の翻訳** [Dunfield 2012]: 交差を対、union を和に翻訳する。単純型で、翻訳に一貫性がない。union の除去規則の条件は §3.2 と同じ形
-- **Nuprl** [Allen ほか 2006]: 計算的型理論で union 型を持つ。論理型言語ではなく、union は型の等しさと合わさって扱いが難しい
-- **集合論的な型（CDuce）** [Frisch ほか 2008]: 型を値の集合、部分型を包含とする。本稿の値の型の層の意味はこれに近い。依存型はない
-- **TypeScript、Scala 3**: union 型を持ち、型の計算で具体的な等式は確かめられるが、全称の命題は証明できない（手元の実験。references.md §3、§4）
+### 10.1 LF と Twelf
 
-読んだ範囲では、「帰納的な族があり、論理プログラムとして実行でき、タグのない union を持つ依存型」の先例は見つからなかった。
+LF [Harper ほか 1993] は、判断を型の族として表し、導出をその族の項とする。Twelf [Pfenning–Schürmann 1999] は、LF の宣言を制約論理プログラムとして実行し、「∀∃」の形の定理を論理プログラムとして書いて、モード [Rohwedder–Pfenning 1996]、停止性、網羅性 [Schürmann–Pfenning 2003] の検査で確かめる。本稿の判断の層と 3 つの検査は、この形を借りた。
+
+網羅性は、依存型があると一般には決められない。Schürmann–Pfenning の算法は、止まって、成功するか、閉じた例があるとは限らない反例の集合を返す。本稿の検査器も完全ではなく、通らない時は「証明書が作れない」と言うだけだが、通った時には、核が確かめた網羅の木が残る。Twelf の全域性の検査から明示的な証明を取り出す研究 [Wang–Nadathur 2013] と同じ向きの考えである。
+
+本稿との違いは、項が一階であること（高階の抽象構文は扱わない）、値の型の層にタグのない union があること、検査器を信用せず、核の健全性を証明したことである。
+
+### 10.2 細分: LFR
+
+§9 で述べた。LFR には交差があり、union はない（本文に union の語が出てこない）。結論で、今後の課題として次の 3 つを挙げている。
+
+- 細分の宣言の論理プログラムとしての解釈
+- それに対する網羅性と停止性の検査
+- そのための、細分つきの単一化
+
+本稿は、値の型の層で union を入れ、この 3 つ（単一化は一階で、部分型とは分けて扱う）を持つ論理型言語になっている。ただし、LFR の目的である、高階の抽象構文の上の細分と、表現の十分性（adequacy）の議論は、本稿にはない。
+
+### 10.3 強い union: LF∆ と Bull
+
+LF∆ [Honsell ほか 2018] は、LF に強い交差、強い union、最小の関連含意を足し、Pfenning の細分型を含むと述べる。強い接続詞は証明の形を見る。強い交差 `A ∩ B` は、同じ証明が `A` と `B` の両方の証明であること、強い union の除去は、2 つの場合の証明の本質が等しいことを求める（§3.2）。論理は、Meyer–Routley の最小関連論理 B+ に対応する。
+
+Bull [Stolze–Liquori 2020] は LF∆ の型検査器で、高階の単一化と双方向の検査を持つ。今後の課題の 1 番目が帰納的な型、2 番目が、union と交差を含む部分型を法とする単一化である。後者の例として、`Pos | Neg` の値を場合分けし、両方の場合に同じ関数を型の変換付きで適用するもの（Pierce の例）を挙げ、変換の型を推測したいと書いている。本稿で場合分けの両方に同じことをするなら、場合分けをせずに 1 つの節を書けばよく、検査器がすべての付け方で調べる。ただし本稿には述語の型の交差がないので、この例そのものは書けない。また、部分型を法とする単一化を解いたわけでもない。索引は普通の一階の単一化で、部分型は別の検査で扱っている。
+
+### 10.4 翻訳: Dunfield
+
+Dunfield [Dunfield 2012] は、交差を対、union を和に翻訳し、型のない λ 計算に落とす。併合 `e1 ,, e2` により、空でない型の交差は空でない。単純型で、依存型はない。翻訳には一貫性がない（§3.2）。本稿は翻訳をせず、型の付け方ごとに節を作るので、これは翻訳の一種とも見られるが、値にタグを足さない点が違う。
+
+### 10.5 union を持つ型理論: Nuprl
+
+Nuprl の計算的型理論 [Allen ほか 2006] は、タグ付きの和 `A + B` とは別に、union 型を持つ（Hickey、Kopylov による導入）。型が等しさを持つので、`A ∪ B` の要素の区別が `A` や `B` より少なくなることがある（情報を隠す）。論文では互いに素な union だけを使っている。本稿の等しさは項の構文上の等しさなので、union は項の集合の和そのもので、この現象は起きない。Nuprl は論理型言語ではない。
+
+### 10.6 交差を持つ依存型: Cedille
+
+Cedille の型理論 CDLE [Stump–Jenkins 2018] は Curry 流（型の注釈を消した項に型を付ける）で、構成の計算に 3 つの構成を足し、帰納法を λ 符号化から導く。依存交差型 `ι x : T. T'`（Kopylov による）は、2 つの成分の消去後の項が βη で等しいことを求める。union はない。本稿の暗黙の引数は、Cedille の消える引数と違って項の中に残る。導出の木から何の判断かを決めるためである（§2.2）。
+
+### 10.7 集合論的な型と、実用の言語
+
+CDuce の意味論 [Frisch ほか 2008] は、型を値の集合、部分型を集合の包含とし、関数型、union、交差、否定について完全な判定を与える。本稿の値の型の層の意味（`Mem`）はこれに近いが、関数型と否定はなく、部分型の検査は健全だが完全ではない。依存型はない。
+
+TypeScript と Scala 3 は union 型を持ち、型の計算で具体的な等式は確かめられるが、全称の命題（`∀n. n + 0 = n`）は証明できなかった（手元の実験。references.md §3、§4）。
+
+### 10.8 まとめ
+
+読んだ範囲では、帰納的な判断の族があり、論理プログラムとして実行でき、タグのない union を持つ依存型の言語は見つからなかった。LFR の今後の課題（細分の論理プログラムとしての解釈と、網羅性、停止性の検査）と、Bull の今後の課題（帰納的な型、union を含む部分型と単一化）が、この場所を指している。
 
 ## 11. 今後
 
@@ -293,18 +345,22 @@ canonArr :: E : nf, D : of[nil, E, arr[A, B]] -> isLam[E]
 - §1.3 の主張 4 つのどれを前に出すか
 - §3.2 の「Prolog の節の頭は 1 回だけ照合する」を形式的に確かめるか
 - §8 の時間の測り方（起動を除く、繰り返して中央値を取る）
-- §10 の文献を読む（LFR、Dunfield、Bull は要旨と一部だけ）
+- §3.2 の付け方の列挙と、Dunfield や LF∆ の除去規則との対応を、定理として書くか
+- §10 で、本文を一部しか読んでいない文献（LFR の §3〜§6、LF∆ のメタ理論、Nuprl の union の導入 Hickey 2001 と Kopylov 2004、Wang–Nadathur は要旨だけ）
 
 ## 参考文献
 
-印: ◎ 本文を読んだ、○ 要旨か一部を読んだ、△ 書誌と抄録（検索結果）だけを確かめた。
+印: ◎ 本文を読んだ、○ 要旨か一部を読んだ（括弧に読んだ所）、△ 書誌と抄録（検索結果）だけを確かめた。
 
 1. ○ R. Harper, F. Honsell, G. Plotkin. A Framework for Defining Logics. *J. ACM* 40(1):143–184, 1993.
-2. ○ F. Pfenning, C. Schürmann. System Description: Twelf — A Meta-Logical Framework for Deductive Systems. *CADE-16*, LNCS 1632, 202–206, 1999.
-3. ○ W. Lovas, F. Pfenning. Refinement Types for Logical Frameworks and Their Interpretation as Proof Irrelevance. *Logical Methods in Computer Science* 6(4), 2010.
-4. ○ J. Dunfield. Elaborating Intersection and Union Types. *ICFP 2012*（arXiv:1206.5386）.
-5. ○ F. Honsell, L. Liquori, C. Stolze, I. Scagnetto. The Delta-framework. arXiv:1808.04193, 2018.
-6. ○ C. Stolze, L. Liquori. A Type Checker for a Logical Framework with Union and Intersection Types. *FSCD 2020*.
-7. ○ S. Allen ほか. Innovations in Computational Type Theory using Nuprl. *Journal of Applied Logic* 4(4), 2006.
-8. ◎ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008.
-9. ○ A. Stump, C. Jenkins. Syntax and Semantics of Cedille. arXiv, 2018.
+2. ○ F. Pfenning, C. Schürmann. System Description: Twelf — A Meta-Logical Framework for Deductive Systems. *CADE-16*, LNAI 1632, 202–206, 1999.（要旨と §1）
+3. ○ E. Rohwedder, F. Pfenning. Mode and Termination Checking for Higher-Order Logic Programs. *ESOP 1996*, LNCS 1058, 296–310.（要旨と §1）
+4. ○ C. Schürmann, F. Pfenning. A Coverage Checking Algorithm for LF. *TPHOLs 2003*, LNCS 2758, 120–135.（要旨と §1）
+5. △ Y. Wang, G. Nadathur. Towards Extracting Explicit Proofs from Totality Checking in Twelf. arXiv:1307.1738, 2013.
+6. ○ W. Lovas, F. Pfenning. Refinement Types for Logical Frameworks and Their Interpretation as Proof Irrelevance. *Logical Methods in Computer Science* 6(4:5), 2010.（§1、§2、§7）
+7. ○ J. Dunfield. Elaborating Intersection and Union Types. *ICFP 2012*. arXiv:1206.5386v2, 2020.（要旨、§2、§3、§7）
+8. ○ F. Honsell, L. Liquori, C. Stolze, I. Scagnetto. The ∆-framework. arXiv:1808.04193, 2018.（要旨、§1、型の規則の図）
+9. ○ C. Stolze, L. Liquori. A Type Checker for a Logical Framework with Union and Intersection Types. *FSCD 2020*. arXiv:2002.10803.（要旨と今後の課題）
+10. ○ S. Allen, M. Bickford, R. Constable, R. Eaton, C. Kreitz, L. Lorigo, E. Moran. Innovations in Computational Type Theory using Nuprl. *Journal of Applied Logic* 4(4), 2006.（§2.3.3、§2.7）
+11. ○ A. Stump, C. Jenkins. Syntax and Semantics of Cedille. arXiv:1806.04709v3, 2021.（§1 と依存交差型の箇所）
+12. ○ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008.（序論と結び）
