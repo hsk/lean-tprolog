@@ -104,6 +104,22 @@ r :: N : nat -> nat
 r[N, N]"),
   ("前の定理を使う", "p :: N : nat -> plus[succ[N], zero, succ[N]]
 p[N, plusS[D]] :- q[N, D]"),
+  ("構成子で作る入力は、変数の入力の後に検査する（暗黙の引数の型を確かめるため）", "val2 ::= zero | succ[val2]
+type value2[nat]
+
+V : val2
+---------------- vl2
+value2[V]
+
+type isz2[nat]
+
+---------------- iz2
+isz2[zero]
+
+q :: D : isz2[E], V : value2[E] -> isz2[E]
+q[D, vl2, D]
+p :: D : isz2[E] -> isz2[E]
+p[iz2, R] :- q[iz2, vl2, R]"),
   ("値の型の交差は union に分配する（両向き）", "ev2 ::= zero | succ[od2]
 od2 ::= succ[ev2]
 d1 :: X : nat & (ev2 | od2) -> (nat & ev2) | (nat & od2)
@@ -191,7 +207,7 @@ app[F, X, Y] :- call[F, X, Y]
 two :: M : nat, N : nat -> nat
 two[M, N, M]
 p :: N : nat -> nat
-p[N, M] :- app[two, N, M]", "求める型: (?A -> ?B)"),
+p[N, M] :- app[two, N, M]", "求める型: (nat -> ?A)"),
   ("引数の数で分けた名前の表示", "m :: F : (A -> B), L : list[A] -> list[B]
 m[F, nil, nil]
 m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
@@ -279,7 +295,7 @@ def main : IO UInt32 := do
       -- 読み込みで断るのも、言葉が合えばよい
       unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>

@@ -1,0 +1,123 @@
+-- 真偽値と自然数の小さな言語（TAPL 8 章）の型安全性: 進行と保存
+-- 値は値の型（タグなし）で表す。進行の結論は union「値か、1 歩進む」
+#use udep
+
+ty ::= bool | natT
+tm ::= tru | fls | ite[tm, tm, tm] | z | s[tm] | prd[tm] | isz[tm]
+-- 値（tm の細分。タグなし）
+nv ::= z | s[nv]
+val ::= tru | fls | nv
+
+type of[tm, ty]
+
+---------------- ttru
+of[tru, bool]
+
+---------------- tfls
+of[fls, bool]
+
+of[C, bool]   of[A, T]   of[B, T]
+---------------- tite
+of[ite[C, A, B], T]
+
+---------------- tz
+of[z, natT]
+
+of[E, natT]
+---------------- ts
+of[s[E], natT]
+
+of[E, natT]
+---------------- tprd
+of[prd[E], natT]
+
+of[E, natT]
+---------------- tisz
+of[isz[E], bool]
+
+-- 1 歩の評価
+type step[tm, tm]
+
+---------------- eiteT
+step[ite[tru, A, B], A]
+
+---------------- eiteF
+step[ite[fls, A, B], B]
+
+step[C, C2]
+---------------- eite
+step[ite[C, A, B], ite[C2, A, B]]
+
+step[E, E2]
+---------------- es
+step[s[E], s[E2]]
+
+---------------- eprdZ
+step[prd[z], z]
+
+V : nv
+---------------- eprdS
+step[prd[s[V]], V]
+
+step[E, E2]
+---------------- eprd
+step[prd[E], prd[E2]]
+
+---------------- eiszZ
+step[isz[z], tru]
+
+V : nv
+---------------- eiszS
+step[isz[s[V]], fls]
+
+step[E, E2]
+---------------- eisz
+step[isz[E], isz[E2]]
+
+-- 値であること（値の型を判断にする）
+type value[tm]
+
+V : val
+---------------- vl
+value[V]
+
+type isnv[tm]
+
+V : nv
+---------------- inv
+isnv[V]
+
+-- 標準形: natT の値は数の値、bool の値は tru か fls
+canonNat :: V : value[E], D : of[E, natT] -> isnv[E]
+canonNat[vl, tz, inv]
+canonNat[vl, ts[D], inv]
+
+type isbool[tm]
+
+---------------- ibt
+isbool[tru]
+
+---------------- ibf
+isbool[fls]
+
+canonBool :: V : value[E], D : of[E, bool] -> isbool[E]
+canonBool[vl, ttru, ibt]
+canonBool[vl, tfls, ibf]
+
+-- 保存: 型の付いた項が 1 歩進んでも、型は変わらない
+pres :: D : of[E, T], S : step[E, E2] -> of[E2, T]
+pres[tite[DC, DA, DB], eiteT, DA]
+pres[tite[DC, DA, DB], eiteF, DB]
+pres[tite[DC, DA, DB], eite[S], tite[DC2, DA, DB]] :- pres[DC, S, DC2]
+pres[ts[D], es[S], ts[D2]] :- pres[D, S, D2]
+pres[tprd[D], eprdZ, tz]
+pres[tprd[ts[D]], eprdS, D]
+pres[tprd[D], eprd[S], tprd[D2]] :- pres[D, S, D2]
+pres[tisz[D], eiszZ, ttru]
+pres[tisz[D], eiszS, tfls]
+pres[tisz[D], eisz[S], tisz[D2]] :- pres[D, S, D2]
+
+-- 進行（値か、1 歩進む）は、違う判断の union `value[E] | step[E, E2]` を受け取る側で、
+-- 進む側を変数 1 つで受ける書き方がまだないので、ここでは書いていない（README の「まだないもの」）
+
+?- pres[tite[ttru, tz, ts[tz]], eiteT, D]

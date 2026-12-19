@@ -263,7 +263,15 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
       let qs ← instSig q
       (qs.ins.zip ins).forM fun (a, t) => bindArg a t
       (qs.outs.zip outs).forM fun (a, t) => bindArg a t
-      let ins' ← (ins.zip qs.ins).mapM fun (t, a) => check x.env .body 60 t a.ty
+      -- 変数の入力を先に検査して型の変数を決め、構成子で作る入力（`vl` など、暗黙の引数の型を
+      -- 確かめる必要があるもの）は後にする。結果は元の順に戻す
+      let order := (List.range ins.length).filter (fun i => match ins[i]? with | some (.var _) => true | _ => false) ++
+        (List.range ins.length).filter (fun i => match ins[i]? with | some (.var _) => false | _ => true)
+      let checked ← order.filterMapM fun i => do
+        match ins[i]?, qs.ins[i]? with
+        | some t, some a => return some (i, ← check x.env .body 60 t a.ty)
+        | _, _ => return none
+      let ins' := (List.range ins.length).map fun i => ((checked.find? (·.1 == i)).map (·.2)).getD ins[i]!
       typeImpl x.env .body qs
       for (v, a) in outVars.zip qs.outs do
         M.modify fun s => { s with Γ := s.Γ ++ [(v, a.ty)] }
@@ -280,7 +288,9 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
           if let some (_, c) := (bindArg a t cur).head? then cur := c
         for (a, t) in qs.outs.zip outs do
           if let some (_, c) := (bindArg a t cur).head? then cur := c
-        for (t, a) in ins.zip qs.ins do
+        let pairs := ins.zip qs.ins
+        for (t, a) in pairs.filter (fun (t, _) => match t with | .var _ => true | _ => false) ++
+            pairs.filter (fun (t, _) => match t with | .var _ => false | _ => true) do
           match (check x.env .body 60 t a.ty cur).head? with
           | some (_, c) => cur := c
           | none => return explain x s!"{q.name} の入力" t a.ty cur
