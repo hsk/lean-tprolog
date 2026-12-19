@@ -144,11 +144,20 @@ Curry–Howard の対応を定理にした。述語の型を論理式に写し�
 - 値の型の細分（`evenV`）は LFR の細分に近いが、union があり、実行できる。LFR の結論が今後の課題に挙げていた「論理プログラムとしての解釈」と「網羅性の検査」は、この試作では動いていて、核の健全性を証明した
 - 1 版目で書けなかった「索引をそのまま Σ の証人にする」形は、タグ付きにしたので書ける（lean-twelf と同じ）
 
-## 頭の判断の注釈（[examples/safety.mf](examples/safety.mf)）
+## 頭の注釈（[examples/safety.mf](examples/safety.mf)、[examples/copl/](examples/copl/)）
 
-違う判断の union `value[C] | step[C, C2]` の片側を変数のまま受けるには、節の頭に `(S : step[C, C2])` と書く。OCaml の多相ヴァリアントのパターン `#t as x` と同じで、判断 `step` の規則のどれかに当たる。読み込みで規則ごとの節に展開する（`UDep/Load.lean` の `expandAnn`）ので、核と意味は変わらない。注釈の型と結論が単一化できない規則は展開しない。
+- 違う判断の union `value[C] | step[C, C2]` の入力に `(S : step[C, C2])` と書くと、判断 `step` の規則のどれかに当たる（OCaml の多相ヴァリアントのパターン `#t as x` と同じ）。読み込みで規則ごとの節に展開する（`UDep/Load.lean` の `expandAnn`）ので、核と意味は変わらない。展開するのは、述語の型でその入力が union の位置だけ
+- ほかの位置の注釈は、型を重ねて索引に名前を付ける: `(ePlus[(D1 : evalTo[E1, N1]), D2, P] : evalTo[add[E1, E2], N])`。暗黙の引数には名前がないので、本体で索引を使う時に要る
+- 出力にだけ出てくる「ある」の変数（`prdStep[ins, V, eprdS]` の `V`）は、ほかの出力の導出の型で決まる（検査器の `flexExtra`）
 
-出力にだけ出てくる「ある」の変数（`prdStep[ins, V, eprdS]` の `V`）は、ほかの出力の導出の型で決まる（検査器の `flexExtra`）。暗黙の引数に名前が付けられないので、これがないと書けなかった。
+## CoPL（[examples/copl/](examples/copl/)）
+
+tprolog の `examples_io/copl/` に型を付け、証明を書いたもの。整数は Peano の自然数、構文解析器は移していない。
+- `nat.mf`: plus と times（一意性、全域性、交換法則、結合法則）
+- `compare.mf`: 3 つの「より小さい」の同値性
+- `natexp.mf`: EvalNatExp と ReduceNatExp（評価の全域性と一意性、評価から何歩かの簡約、決定的な簡約の決定性）。式は数をそのまま含む `exp ::= nat | add[exp, exp] | mul[exp, exp]`
+- 核の網羅の木は、閉じた値の型の項目（E-Const の前提 `N : nat`）の変数が型に入らない構成子に決まる枝を空とみる（`refutedB`、健全性は `mem_conIn`）。これで決定性の交わる場合が消える
+- 定義を共有する仕組みがない（`#use` で読めるのは指示だけ）ので、ファイルごとに定義を写している
 
 ## まだないもの
 
