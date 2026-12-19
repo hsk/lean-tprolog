@@ -125,9 +125,20 @@ od2 ::= succ[ev2]
 d1 :: X : nat & (ev2 | od2) -> (nat & ev2) | (nat & od2)
 d1[X, X]
 d2 :: X : (nat & ev2) | (nat & od2) -> nat & (ev2 | od2)
-d2[X, X]")]
+d2[X, X]"),
+  ("頭の判断の注釈は、判断の規則ごとの節に展開する（違う判断の union を変数で受ける）", "sw :: R : ev[N] | od[N] -> od[N] | ev[N]
+sw[(S : ev[N]), S]
+sw[(S : od[N]), S]"),
+  ("出力にだけ出てくる「ある」の変数は、出力の導出の型で決まる", "pred :: D : ev[succ[N]] -> M : nat, od[M]
+pred[evS[D], M, D]
+half :: D : le[succ[M], N] -> K : nat, le[M, K]
+half[leS[D], K, D]")]
 
 def bad : List (String × String × String) := [
+  ("頭の注釈に値の型は書けない", "p :: N : nat -> nat
+p[(X : nat), X]", "判断の型だけに書けます"),
+  ("出力にだけ出てくる変数でも、導出の型と違う値は断る", "p :: D : le[succ[M], N] -> K : nat, le[M, K]
+p[leS[D], zero, D]", "型に合いません"),
   ("規則の前提の値の型を満たさない", "type isEv[nat]
 
 X : evenV

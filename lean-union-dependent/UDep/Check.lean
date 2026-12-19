@@ -335,6 +335,15 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
   -- 頭の型の付け方のすべてで、本体と出力を調べる。付け方ごとに、補った節を作る
   let mut clauses : List Prolog.Clause := []
   for ((ps, ins'), h) in heads do
+    -- 出力にだけ出てくる「ある」の変数（`prdStep[ins, V, eprdS]` の `V`）は、出力の導出の型で決めてよい
+    let inVars := (ps.impl ++ ins').flatMap (fun t => (resolve h.σ t).vars)
+    let bodyVars := c.body.flatMap Term.vars
+    let cands := (ps.outs.filterMap (·.binder)).map Term.var ++
+      (outs.flatMap Term.vars |>.filter (fun v => !bodyVars.contains v && !(ins.flatMap Term.vars).contains v)).map Term.var
+    let extra := cands.filterMap fun t => match walk h.σ t with
+      | .var v => if inVars.contains v then none else some v
+      | _ => none
+    let h := { h with flexExtra := extra }
     let mut cur : List (List Term × St) := [([], h)]
     let mut used := ins.flatMap Term.vars
     for g in c.body do
@@ -345,8 +354,19 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
     let mut done : Option Prolog.Clause := none
     for (goals, s) in cur do
       if done.isSome then break
-      let m : M (List Term) := (outs.zip ps.outs).mapM fun (t, a) => check env .body 60 t a.ty
-      match (m s).head? with
+      let m0 : M (List Term) := (outs.zip ps.outs).mapM fun (t, a) => check env .body 60 t a.ty
+      -- 決まっていない変数の出力（`prdStep[ins, V, eprdS]` の `V`）は、ほかの出力の型から決まる。
+      -- そのため、元の順で通らなければ、その変数の出力を後に調べる
+      let isVar (t : Term) := match walk s.σ t with | .var v => s.flexExtra.contains v | _ => false
+      let idx := (List.range outs.length).filter (fun i => !isVar outs[i]!) ++
+        (List.range outs.length).filter (fun i => isVar outs[i]!)
+      let m1 : M (List Term) := do
+        let r ← idx.mapM fun i => do
+          match outs[i]?, ps.outs[i]? with
+          | some t, some a => return (i, ← check env .body 60 t a.ty)
+          | _, _ => M.fail
+        return (List.range outs.length).map fun i => ((r.find? (·.1 == i)).map (·.2)).getD outs[i]!
+      match ((m0 s).head? <|> (m1 s).head?) with
       | some (outs', s') =>
         let head := resolve s'.σ (.node sp l (ps.impl ++ ins' ++ outs'))
         let body := goals.map (resolve s'.σ)

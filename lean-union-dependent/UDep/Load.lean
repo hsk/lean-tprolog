@@ -324,6 +324,38 @@ def overload (sigs : List Sig) (clauses : List PClause) (queries : List Prolog.Q
   let qs := queries.map fun q => { q with goal := renameGoal sigs q.goal }
   (sigs', cs, qs)
 
+/-! ## 頭の判断の注釈 `(S : step[E, E2])`
+
+OCaml の多相ヴァリアントのパターン `#t as x` と同じ: 判断 `step` の規則のどれかに当たり、それを `S` で受ける。
+読み込みで、規則ごとの節に展開する（`S` を `eiteT`、`eite[_]`、… に置き換える）。核と意味は変わらない。
+注釈の判断の型と結論が単一化できない規則は、展開しない。 -/
+
+/-- 項の中の最初の `X : 型` を探す。 -/
+partial def findAnn : Term → Option (Nat × Term)
+  | .node _ (.mix "_:_") [.var x, ty] => some (x, ty)
+  | .node _ _ as => as.findSome? findAnn
+  | _ => none
+
+partial def dropAnn (x : Nat) : Term → Term
+  | .node _ (.mix "_:_") [.var y, _] => if x == y then .var x else .var y
+  | .node sp l as => .node sp l (as.map (dropAnn x))
+  | t => t
+
+partial def expandAnn (env : Env) (c : PClause) : Except String (List PClause) := do
+  let some (x, ty) := findAnn c.head | return [c]
+  let some j := symName ty | throw s!"{c.line} 行の節: 注釈 {c.names.getD x "_"} : … は判断の型だけに書けます"
+  unless env.fams.any (·.name == j) do
+    throw s!"{c.line} 行の節: 注釈 {c.names.getD x "_"} : {j}[..] は判断の型だけに書けます（{j} は判断の型ではありません）"
+  let n := c.names.length
+  let ks := env.ktors.filter fun k => k.isRule && symName k.result == some j &&
+    (unifySt { next := n + k.nall, flexFrom := 0 } ty (k.result.sub fun i => .var (n + i))).isSome
+  let cs := ks.map fun k =>
+    let pat : Term := .node none (.sym k.name) ((List.range k.args.length).map fun i => .var (n + i))
+    let s := fun i => if i == x then pat else .var i
+    { c with head := (dropAnn x c.head).sub s, body := c.body.map (·.sub s),
+             names := c.names ++ k.args.map fun _ => "_" }
+  return (← cs.mapM (expandAnn env)).flatten
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
   let raw ← trees.foldlM addItem {}
@@ -344,7 +376,8 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
     if shapes.contains r.name then throw ⟨r.pos, s!"規則の名前 '{r.name}' は、値の型の構成子と同じです"⟩
     let k ← ruleKtor env r
     env := { env with ktors := env.ktors ++ [k] }
-  let (sigs, clauses, queries) := overload env.sigs raw.src.clauses raw.src.queries
+  let clauses ← (raw.src.clauses.mapM (expandAnn env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
+  let (sigs, clauses, queries) := overload env.sigs clauses.flatten raw.src.queries
   let sigs ← (sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
   env := { env with sigs }
   let rules := env.ktors.map ruleClause

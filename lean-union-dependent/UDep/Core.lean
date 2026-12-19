@@ -72,6 +72,8 @@ structure St where
   σ : List (Nat × Term) := []
   next : Nat := 0
   flexFrom : Nat := 0
+  /-- `flexFrom` より下でも決めてよい変数（節の出力にだけ出てくる「ある」の変数）。 -/
+  flexExtra : List Nat := []
   /-- 変数の型。 -/
   Γ : List (Nat × Term) := []
 
@@ -97,6 +99,8 @@ partial def resolve (σ : List (Nat × Term)) (t : Term) : Term :=
   | .node sp l as => .node sp l (as.map (resolve σ))
   | v => v
 
+def St.flex (s : St) (x : Nat) : Bool := x ≥ s.flexFrom || s.flexExtra.contains x
+
 partial def unifySt (s : St) (a b : Term) : Option St :=
   let a := walk s.σ a
   let b := walk s.σ b
@@ -106,12 +110,12 @@ partial def unifySt (s : St) (a b : Term) : Option St :=
   | .var x, .var y =>
     if x == y then some s
     -- どちらも決めてよいなら、新しい方（番号の大きい方）を決める。名前のある変数を残すため
-    else if x ≥ s.flexFrom && y ≥ s.flexFrom then (if x > y then bind x b else bind y a)
-    else if x ≥ s.flexFrom then bind x b
-    else if y ≥ s.flexFrom then bind y a
+    else if s.flex x && s.flex y then (if x > y then bind x b else bind y a)
+    else if s.flex x then bind x b
+    else if s.flex y then bind y a
     else none
-  | .var x, _ => if x ≥ s.flexFrom then bind x b else none
-  | _, .var y => if y ≥ s.flexFrom then bind y a else none
+  | .var x, _ => if s.flex x then bind x b else none
+  | _, .var y => if s.flex y then bind y a else none
   | .node _ l as, .node _ l' bs =>
     if l == l' && as.length == bs.length then
       (as.zip bs).foldlM (fun s (a, b) => unifySt s a b) s
@@ -194,8 +198,8 @@ partial def sub (env : Env) (fuel : Nat) (hyps : List (Term × Term)) (A B : Ter
   | .union a1 a2, _ => go a1 B; go a2 B
   | _, .inter b1 b2 => go A b1; go A b2
   | .inter a1 a2, _ => M.orElse (go a1 B) (go a2 B)
-  | .var x, _ => if x ≥ s.flexFrom then unify A B else M.fail
-  | _, .var y => if y ≥ s.flexFrom then unify A B else M.fail
+  | .var x, _ => if s.flex x then unify A B else M.fail
+  | _, .var y => if s.flex y then unify A B else M.fail
   | .data d as, _ =>
     let byName := match shape env B with
       | .data d' _ => if d.name == d'.name then unify A B else M.fail
@@ -348,7 +352,7 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
     | .bot => M.fail
     | .var y =>
       -- まだ決まっていない型: その構成子を持つ値の型か判断の型を当てる
-      if y < s.flexFrom then M.fail else
+      if !s.flex y then M.fail else
       let n := match l with | .sym n => n | _ => ""
       let ds := env.datas.filter fun d => d.alts.any fun a => match a with
         | .node _ l' as => l' == l && as.length == args.length

@@ -83,14 +83,17 @@ value[V]
 
 type isnv[tm]
 
+---------------- inz
+isnv[z]
+
 V : nv
----------------- inv
-isnv[V]
+---------------- ins
+isnv[s[V]]
 
 -- 標準形: natT の値は数の値、bool の値は tru か fls
 canonNat :: V : value[E], D : of[E, natT] -> isnv[E]
-canonNat[vl, tz, inv]
-canonNat[vl, ts[D], inv]
+canonNat[vl, tz, inz]
+canonNat[vl, ts[D], ins]
 
 type isbool[tm]
 
@@ -117,7 +120,48 @@ pres[tisz[D], eiszZ, ttru]
 pres[tisz[D], eiszS, tfls]
 pres[tisz[D], eisz[S], tisz[D2]] :- pres[D, S, D2]
 
--- 進行（値か、1 歩進む）は、違う判断の union `value[E] | step[E, E2]` を受け取る側で、
--- 進む側を変数 1 つで受ける書き方がまだないので、ここでは書いていない（README の「まだないもの」）
+-- 進行: 型の付いた項は、値か、1 歩進む（違う判断の union）
+-- 部分項の結果の「進む」側は、頭の注釈 `(S : step[E, E2])` で受ける（step の規則ごとの節に展開される）
+prog :: D : of[E, T] -> E2 : tm, value[E] | step[E, E2]
+prog[ttru, tru, vl]
+prog[tfls, fls, vl]
+prog[tz, z, vl]
+prog[tite[DC, DA, DB], E2, S] :- prog[DC, C2, R], progIte[R, tite[DC, DA, DB], E2, S]
+prog[ts[D], E3, R2] :- prog[D, E2, R], progS[R, D, E3, R2]
+prog[tprd[D], E3, S] :- prog[D, E2, R], progP[R, D, E3, S]
+prog[tisz[D], E3, S] :- prog[D, E2, R], progZ[R, D, E3, S]
+
+progIte :: R : value[C] | step[C, C2], D : of[ite[C, A, B], T] -> E2 : tm, step[ite[C, A, B], E2]
+progIte[(S : step[C, C2]), D, ite[C2, A, B], eite[S]]
+progIte[vl, tite[DC, DA, DB], E2, S] :- canonBool[vl, DC, IB], boolStep[IB, tite[DC, DA, DB], E2, S]
+
+boolStep :: IB : isbool[C], D : of[ite[C, A, B], T] -> E2 : tm, step[ite[C, A, B], E2]
+boolStep[ibt, D, A, eiteT]
+boolStep[ibf, D, B, eiteF]
+
+progS :: R : value[E] | step[E, E2], D : of[E, natT] -> E3 : tm, value[s[E]] | step[s[E], E3]
+progS[(S : step[E, E2]), D, s[E2], es[S]]
+progS[vl, D, s[E], V] :- canonNat[vl, D, IN], sVal[IN, V]
+
+sVal :: IN : isnv[E] -> value[s[E]]
+sVal[inz, vl]
+sVal[ins, vl]
+
+progP :: R : value[E] | step[E, E2], D : of[E, natT] -> E3 : tm, step[prd[E], E3]
+progP[(S : step[E, E2]), D, prd[E2], eprd[S]]
+progP[vl, D, E3, S] :- canonNat[vl, D, IN], prdStep[IN, E3, S]
+
+prdStep :: IN : isnv[E] -> E2 : tm, step[prd[E], E2]
+prdStep[inz, z, eprdZ]
+prdStep[ins, V, eprdS]
+
+progZ :: R : value[E] | step[E, E2], D : of[E, natT] -> E3 : tm, step[isz[E], E3]
+progZ[(S : step[E, E2]), D, isz[E2], eisz[S]]
+progZ[vl, D, E3, S] :- canonNat[vl, D, IN], iszStep[IN, E3, S]
+
+iszStep :: IN : isnv[E] -> E2 : tm, step[isz[E], E2]
+iszStep[inz, tru, eiszZ]
+iszStep[ins, fls, eiszS]
 
 ?- pres[tite[ttru, tz, ts[tz]], eiteT, D]
+?- prog[tite[tisz[tprd[ts[tz]]], tz, ts[tz]], E2, R]
