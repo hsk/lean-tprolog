@@ -114,7 +114,8 @@ def wild : Nat := 1000000
 /-- 述語の型の値として渡す項 `t` の、入力（先に渡した分の後）と出力の型。前に確かめた述語の名前なら、
 その型の変数を、先に渡した述語の型から決める（決まらないものは `wild` 以上の変数）。頭で受け取った
 述語なら、その型を頭の写し `r` で写したもの。 -/
-partial def passTy (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat → Term) (t : Term) :
+partial def passTy (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat → Term) (Γ : List (Nat × Term))
+    (t : Term) :
     Option (List Term × List Term) :=
   let named := match t with
     | .node _ (.sym nm) cs => (others.find? (fun (g : Sig) => g.name == nm)).map (·, cs)
@@ -122,11 +123,17 @@ partial def passTy (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat �
   match named with
   | some (f, cs) =>
     let m := (List.range cs.length).foldl (fun (m : List (Nat × Term)) (j : Nat) => match f.ins[j]?, cs[j]? with
-      | some (a : Arg), some c => match predTy? a.ty, passTy others pars r c with
+      | some (a : Arg), some c => match predTy? a.ty, passTy others pars r Γ c with
         | some ptj, some (is, os) =>
           ((ptj.ins.map (fun (x : Option Term × Term) => x.2)).zip is ++
             (ptj.outs.map (fun (x : Option Term × Term) => x.2)).zip os).foldl
             (fun m (p, u) => (matchT m p u).getD m) m
+        -- 先に渡した値が文脈の変数なら、その型から決める
+        | none, _ => match c with
+          | .var x => match Γ.lookup x with
+            | some T => (matchT m a.ty T).getD m
+            | none => m
+          | _ => m
         | _, _ => m
       | _, _ => m) []
     let σ (v : Nat) : Term := (m.lookup v).getD (.var (wild + v))
@@ -327,7 +334,7 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
             let pre := (q.ins.zip qins).flatMap fun (a, t) => match predTy? a.ty, a.binder with
               | some pt, some b =>
                 if qi == self && (r b).same t then (predOuter pt).map fun v => (v, r v)
-                else match passTy others (sigPars p) r t with
+                else match passTy others (sigPars p) r Γ t with
                   | some (fis, fos) =>
                     -- 呼ぶ先の外の変数を、渡す項の型（決まらない所は大きな番号の変数）と照合して決める
                     let outer := predOuter pt

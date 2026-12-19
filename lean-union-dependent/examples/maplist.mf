@@ -71,6 +71,12 @@ mapEven :: F : (A -> A), L : list[A] -> list[A]
 mapEven[F, nil, nil]
 mapEven[F, cons[X, L], cons[X, R]] :- mapOdd[F, L, R]
 
+-- 部分適用で先に渡す入力の型は、型の変数でもよい（呼ぶ所で決まる）
+cons1 :: X : A, L : list[A] -> list[A]
+cons1[X, L, cons[X, L]]
+pushAll :: X : B, L : list[list[B]] -> list[list[B]]
+pushAll[X, L, R] :- maplist[cons1[X], L, R]
+
 -- 述語を受け取る述語を受け取る（中の述語の型は 1 階で、局所の変数と名前がないもの）
 app :: G : ((A -> B), list[A] -> list[B]), F : (A -> B), L : list[A] -> list[B]
 app[G, F, L, R] :- call[G, F, L, R]
@@ -90,3 +96,4 @@ addAllG[N, L, R] :- app2[maplist, plus[N], L, R]
 ?- quad[succ[zero], R]
 ?- maplist[plus, cons[zero, nil], cons[succ[zero], nil], R]
 ?- addAllG[succ[zero], cons[zero, cons[succ[zero], nil]], R]
+?- pushAll[zero, cons[nil, cons[cons[succ[zero], nil], nil]], R]

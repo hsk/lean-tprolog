@@ -347,7 +347,7 @@ def simB (env : Env) (fuel : Nat) (f s : Sig) (τ : Nat → Term) (κl : List (N
   decide (f.ins.length = k + s.ins.length) && decide (f.outs.length = s.outs.length) &&
   (f.ins.take k).all (fun a => (match predTy? a.ty with
     | some pt => (predOuter pt).all fun v => !(f.ins.map (·.binder)).contains (some v)
-    | none => a.ty.ground) && match a.binder with
+    | none => true) && match a.binder with
     | some v => !(tyVarsB f).contains v
     | none => true) &&
   ((f.ins.drop k).zip s.ins).all (fun (fa, sa) => inOkB env fuel τ κ fa sa && bindOk fa sa) &&
@@ -425,7 +425,10 @@ def passArgB (env : Env) (P : Prolog.Program) (K : KParam) (others : List Sig) (
         | some f => simB env K.fuel f (predSig b pt) τ (kapList pt ρ) cs.length && kapOkB b pt (kapList pt ρ) ρ &&
           implTypedB env K.fuel f && (f.impl.isEmpty || wrapperB P f) &&
           (cs.zip f.ins).all (fun (c, a) => match predTy? a.ty, a.binder with
-            | none, _ => hasB env K.fuel Γ c a.ty
+            | none, _ =>
+              a.ty.vars.all (fun v => (τ v).vars.all fun u =>
+                (predOuter pt).contains u || !(predVars b pt).contains u) &&
+              hasB env K.fuel Γ c ((a.ty.sub τ).sub (extS pt ρ extη))
             | some ptj, some bj =>
               (predOuter ptj).all (fun v => (τ v).vars.all fun u =>
                 (predOuter pt).contains u || !(predVars b pt).contains u) &&

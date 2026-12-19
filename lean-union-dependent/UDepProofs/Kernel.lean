@@ -438,7 +438,7 @@ theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hil, hol⟩, hcap⟩, hin⟩, hout⟩, hκl⟩, hind⟩, hond⟩, hfr⟩ := h
   have hcap' : ∀ i (h1 : i < k) (h2 : i < f.ins.length), (match predTy? f.ins[i].ty with
       | some pt => (predOuter pt).all fun v => !(f.ins.map (·.binder)).contains (some v)
-      | none => f.ins[i].ty.ground) = true ∧
+      | none => true) = true ∧
       (match f.ins[i].binder with
         | some v => !(tyVarsB f).contains v
         | none => true) = true := by
@@ -453,10 +453,6 @@ theorem simB_sound {env : Env} {fuel : Nat} {f s : Sig} {τ : Nat → Term} {κl
   simp only [Bool.and_eq_true] at hin' hout'
   refine {
     inLen := hil, outLen := hol
-    capTy := fun i h1 h2 hp => by
-      have := (hcap' i h1 h2).1
-      rw [hp] at this
-      exact this
     capPred := fun i h1 h2 pt hp v hv hm => by
       have := (hcap' i h1 h2).1
       rw [hp, List.all_eq_true] at this
@@ -688,8 +684,14 @@ theorem passArgB_sound {env : Env} (hwf : WF env) (hwfk : WFK env) {P : Prolog.P
             (hw.imp id wrapperB_sound) (kapOkB_sound hk) (by simp [Term.strip, hfn]) ?_ ?_ ?_
           · intro j h1 h2 hp
             have := all_zip' hcs j h1 h2
-            simp only [hp] at this
-            exact hasB_sound env _ _ _ _ this
+            simp only [hp, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+              List.contains_iff_mem] at this
+            refine ⟨fun v hv u hu => ?_, hasB_sound env _ _ _ _ this.2⟩
+            rcases this.1 v hv u hu with h | h
+            · exact .inl h
+            · right; intro hm'
+              have : (predVars b pt).contains u = true := List.contains_iff_mem.2 hm'
+              rw [this] at h; cases h
           · intro j h1 h2 ptj bj hp hb v hv u hu
             have := all_zip' hcs j h1 h2
             simp only [hp, hb, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
