@@ -347,11 +347,17 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
     unify A T
     go (.var x) T
   | .node _ (.mix "_:_") [u, A] =>
-    -- 注釈 `(l2z : lt2[z, s[N]])`: 注釈の型でも調べ、補った暗黙の引数を揃える（索引の名前が節の変数とつながる）
-    let t1 ← go u A
-    let t2 ← go u T
-    unify t1 t2
-    return t2
+    -- 注釈 `(l2z : lt2[z, s[N]])`: 索引の名前を節の変数とつなぐ。求める型が union でなければ、
+    -- 注釈の型を先に重ねる（本体で、暗黙の引数が注釈からしか決まらない時のため）
+    match shape env (walk s.σ T) with
+    | .union .. =>
+      let t1 ← go u A
+      let t2 ← go u T
+      unify t1 t2
+      return t2
+    | _ =>
+      unify A T
+      go u T
   | t@(.node sp l args) =>
     match predTy? (resolve s.σ T) with
     | some pt =>

@@ -1,0 +1,181 @@
+-- CoPL の EvalML1 と EvalContML1 の関係: 直接の評価から、継続を使う評価が出る
+-- 定義は ml1.mf と contml1.mf と同じ（写した）
+#use udep
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type plus[nat, nat, nat]
+
+---------------- pZero
+plus[z, N, N]
+
+plus[N1, N2, N]
+---------------- pSucc
+plus[s[N1], N2, s[N]]
+
+type times[nat, nat, nat]
+
+---------------- tZero
+times[z, N, z]
+
+times[N1, N2, N3]   plus[N2, N3, N4]
+---------------- tSucc
+times[s[N1], N2, N4]
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type minus[nat, nat, nat]
+
+---------------- mZero
+minus[N, z, N]
+
+minus[N1, N2, N]
+---------------- mSucc
+minus[s[N1], s[N2], N]
+
+type lessThan[nat, nat, bool]
+
+---------------- ltZero
+lessThan[z, s[N], tru]
+
+---------------- ltNot
+lessThan[N, z, fls]
+
+lessThan[N1, N2, B]
+---------------- ltSucc
+lessThan[s[N1], s[N2], B]
+
+-- 値はタグのない union
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
+
+type eval[e, v]
+
+---------------- eInt
+eval[int[N], N]
+
+---------------- eBool
+eval[bol[B], B]
+
+eval[E1, tru]   eval[E2, V]
+---------------- eIfT
+eval[ife[E1, E2, E3], V]
+
+eval[E1, fls]   eval[E3, V]
+---------------- eIfF
+eval[ife[E1, E2, E3], V]
+
+eval[E1, I1]   eval[E2, I2]   plus[I1, I2, I3]
+---------------- ePlus
+eval[add[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   minus[I1, I2, I3]
+---------------- eMinus
+eval[sub[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   times[I1, I2, I3]
+---------------- eTimes
+eval[mul[E1, E2], I3]
+
+eval[E1, I1]   eval[E2, I2]   lessThan[I1, I2, I3]
+---------------- eLt
+eval[less[E1, E2], I3]
+
+-- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
+frame ::= fAddL[e] | fAddR[v] | fSubL[e] | fSubR[v] | fMulL[e] | fMulR[v] | fLtL[e] | fLtR[v] | fIf[e, e]
+cont ::= ret | push[frame, cont]
+
+-- e >> k evalto v
+type evalK[e, cont, v]
+-- v => k evalto v
+type applyK[v, cont, v]
+
+applyK[N, K, V]
+---------------- kInt
+evalK[int[N], K, V]
+
+applyK[B, K, V]
+---------------- kBool
+evalK[bol[B], K, V]
+
+---------------- kRet
+applyK[V, ret, V]
+
+evalK[E1, push[fIf[E2, E3], K], V]
+---------------- kIf
+evalK[ife[E1, E2, E3], K, V]
+
+evalK[E2, K, V]
+---------------- kIfT
+applyK[tru, push[fIf[E2, E3], K], V]
+
+evalK[E3, K, V]
+---------------- kIfF
+applyK[fls, push[fIf[E2, E3], K], V]
+
+evalK[E1, push[fAddL[E2], K], V]
+---------------- kPlus
+evalK[add[E1, E2], K, V]
+
+evalK[E, push[fAddR[V1], K], V2]
+---------------- kPlusL
+applyK[V1, push[fAddL[E], K], V2]
+
+plus[I1, I2, I3]   applyK[I3, K, V]
+---------------- kPlusR
+applyK[I2, push[fAddR[I1], K], V]
+
+evalK[E1, push[fSubL[E2], K], V]
+---------------- kMinus
+evalK[sub[E1, E2], K, V]
+
+evalK[E, push[fSubR[V1], K], V2]
+---------------- kMinusL
+applyK[V1, push[fSubL[E], K], V2]
+
+minus[I1, I2, I3]   applyK[I3, K, V]
+---------------- kMinusR
+applyK[I2, push[fSubR[I1], K], V]
+
+evalK[E1, push[fMulL[E2], K], V]
+---------------- kTimes
+evalK[mul[E1, E2], K, V]
+
+evalK[E, push[fMulR[V1], K], V2]
+---------------- kTimesL
+applyK[V1, push[fMulL[E], K], V2]
+
+times[I1, I2, I3]   applyK[I3, K, V]
+---------------- kTimesR
+applyK[I2, push[fMulR[I1], K], V]
+
+evalK[E1, push[fLtL[E2], K], V]
+---------------- kLt
+evalK[less[E1, E2], K, V]
+
+evalK[E, push[fLtR[V1], K], V2]
+---------------- kLtL
+applyK[V1, push[fLtL[E], K], V2]
+
+lessThan[I1, I2, I3]   applyK[I3, K, V]
+---------------- kLtR
+applyK[I2, push[fLtR[I1], K], V]
+
+-- eval[E, V] で、V を継続 K に渡すと W になるなら、E を継続 K で評価すると W になる
+toK :: D : eval[E, V], A : applyK[V, K, W] -> evalK[E, K, W]
+toK[eInt, A, kInt[A]]
+toK[eBool, A, kBool[A]]
+toK[ePlus[D1, D2, P], A, kPlus[X]] :- toK[D2, kPlusR[P, A], Y], toK[D1, kPlusL[Y], X]
+toK[eMinus[D1, D2, P], A, kMinus[X]] :- toK[D2, kMinusR[P, A], Y], toK[D1, kMinusL[Y], X]
+toK[eTimes[D1, D2, P], A, kTimes[X]] :- toK[D2, kTimesR[P, A], Y], toK[D1, kTimesL[Y], X]
+toK[eLt[D1, D2, P], A, kLt[X]] :- toK[D2, kLtR[P, A], Y], toK[D1, kLtL[Y], X]
+toK[(eIfT[D1, D2] : eval[ife[E1, E2, E3], V]), A, kIf[X]] :- toK[D2, A, Y], toK[D1, (kIfT[Y] : applyK[tru, push[fIf[E2, E3], K], W]), X]
+toK[(eIfF[D1, D3] : eval[ife[E1, E2, E3], V]), A, kIf[X]] :- toK[D3, A, Y], toK[D1, (kIfF[Y] : applyK[fls, push[fIf[E2, E3], K], W]), X]
+
+-- 継続が空なら、直接の評価と同じ値
+toRet :: D : eval[E, V] -> evalK[E, ret, V]
+toRet[D, X] :- toK[D, kRet, X]
+
+-- 例: if 1 < 2 then 3 else 4
+?- eval[ife[less[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], V, D], toRet[D, X]

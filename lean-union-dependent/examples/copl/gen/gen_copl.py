@@ -627,6 +627,116 @@ typing[G, fix[E1], tarr[T1, T2]]
 """ + typing_rules() + typing_queries("PolyTypingML4.pl")
     open(OUT + "polytypingml4.mf", "w").write(s)
 
-for f in [ml1, ml2, ml3, ml4, ml5, contml1, lazyml3, typingml4, polytypingml4]:
+def ml4safety():
+    ev = open(OUT + "ml4.mf").read()
+    ev = ev[ev.index("nat ::= z"):ev.index("-- 元のテスト")]
+    tyf = open(OUT + "typingml4.mf").read()
+    tyf = tyf[tyf.index("ty ::= tint"):tyf.index("-- 元のテスト")]
+    s = """-- CoPL の EvalML4 と TypingML4 の型の安全性: 型が付いて評価できれば、値はその型を持つ
+-- 定義は ml4.mf と typingml4.mf と同じ（定義を共有する仕組みがないので写した）
+#use udep
+
+""" + ev + tyf + """-- 値と環境の型付け
+type vtyping[v, ty]
+type etyping[env, tenv]
+
+N : nat
+---------------- vInt
+vtyping[N, tint]
+
+B : bool
+---------------- vBool
+vtyping[B, tbool]
+
+etyping[C, G]   typing[tbind[G, T1], E, T2]
+---------------- vCls
+vtyping[cls[C, E], tarr[T1, T2]]
+
+etyping[C, G]   typing[tbind[tbind[G, tarr[T1, T2]], T1], E, T2]
+---------------- vRcls
+vtyping[rcls[C, E], tarr[T1, T2]]
+
+---------------- vNil
+vtyping[vnil, tlist[T]]
+
+vtyping[V1, T]   vtyping[V2, tlist[T]]
+---------------- vCons
+vtyping[vcons[V1, V2], tlist[T]]
+
+---------------- etEmpty
+etyping[empty, tempty]
+
+etyping[C, G]   vtyping[V, T]
+---------------- etBind
+etyping[bind[C, V], tbind[G, T]]
+
+-- 値の型付けの逆転（本体の出力は変数にするので、補題にする）
+invCls :: R : vtyping[cls[C, E], tarr[T1, T2]] -> G : tenv, etyping[C, G], typing[tbind[G, T1], E, T2]
+invCls[vCls[Et, Ty], G, Et, Ty]
+
+invRcls :: R : vtyping[rcls[C, E], tarr[T1, T2]] -> G : tenv, etyping[C, G], typing[tbind[tbind[G, tarr[T1, T2]], T1], E, T2]
+invRcls[vRcls[Et, Ty], G, Et, Ty]
+
+invCons :: R : vtyping[vcons[V1, V2], tlist[T]] -> vtyping[V1, T], vtyping[V2, tlist[T]]
+invCons[vCons[A, B], A, B]
+
+-- 型の安全性（評価の導出についての帰納法）
+sound :: Ev : eval[C, E, V], Ty : typing[G, E, T], Et : etyping[C, G] -> vtyping[V, T]
+sound[eInt, tInt, Et, vInt]
+sound[eBool, tBool, Et, vBool]
+sound[eVar1, tVar1, etBind[Et, VT], VT]
+sound[eVar2[D], tVar2[Ty], etBind[Et, VT], R] :- sound[D, Ty, Et, R]
+sound[eLet[D1, D2], tLet[T1, T2], Et, R] :- sound[D1, T1, Et, R1], sound[D2, T2, etBind[Et, R1], R]
+sound[eLetRec[D], tLetRec[T1, T2], Et, R] :- sound[D, T2, etBind[Et, vRcls[Et, T1]], R]
+sound[eFun, tFun[Ty], Et, vCls[Et, Ty]]
+sound[eApp[D1, D2, D3], tApp[T1, T2], Et, R] :- sound[D1, T1, Et, R1], invCls[R1, G2, Et2, TyB], sound[D2, T2, Et, R2], sound[D3, TyB, etBind[Et2, R2], R]
+sound[eAppRec[D1, D2, D3], tApp[T1, T2], Et, R] :- sound[D1, T1, Et, R1], invRcls[R1, G2, Et2, TyB], sound[D2, T2, Et, R2], sound[D3, TyB, etBind[etBind[Et2, R1], R2], R]
+sound[eNil, tNil, Et, vNil]
+sound[eCons[D1, D2], tCons[T1, T2], Et, vCons[R1, R2]] :- sound[D1, T1, Et, R1], sound[D2, T2, Et, R2]
+sound[eMatchNil[D1, D2], tMatch[T1, T2, T3], Et, R] :- sound[D2, T2, Et, R]
+sound[eMatchCons[D1, D3], tMatch[T1, T2, T3], Et, R] :- sound[D1, T1, Et, R1], invCons[R1, RA, RB], sound[D3, T3, etBind[etBind[Et, RA], RB], R]
+sound[eIfT[D1, D2], tIf[T1, T2, T3], Et, R] :- sound[D2, T2, Et, R]
+sound[eIfF[D1, D3], tIf[T1, T2, T3], Et, R] :- sound[D3, T3, Et, R]
+sound[ePlus[D1, D2, P], tPlus[T1, T2], Et, vInt]
+sound[eMinus[D1, D2, P], tMinus[T1, T2], Et, vInt]
+sound[eTimes[D1, D2, P], tTimes[T1, T2], Et, vInt]
+sound[eLt[D1, D2, P], tLt[T1, T2], Et, vBool]
+
+-- 例: let double = fun x -> x + x in double 1
+-- 判断の導出は、最後の引数に書けば名前で受け取れる
+?- eval[empty, let[fun[add[var[z], var[z]]], app[var[z], int[s[z]]]], V, Ev], typing[tempty, let[fun[add[var[z], var[z]]], app[var[z], int[s[z]]]], T, Ty], sound[Ev, Ty, etEmpty, R]
+"""
+    open(OUT + "ml4safety.mf", "w").write(s)
+
+def contequiv():
+    ev = open(OUT + "ml1.mf").read()
+    ev = ev[ev.index("nat ::= z"):ev.index("-- 元のテスト")]
+    k = open(OUT + "contml1.mf").read()
+    k = k[k.index("-- 継続の枠"):k.index("-- 元のテスト")]
+    s = """-- CoPL の EvalML1 と EvalContML1 の関係: 直接の評価から、継続を使う評価が出る
+-- 定義は ml1.mf と contml1.mf と同じ（写した）
+#use udep
+
+""" + ev + k + """-- eval[E, V] で、V を継続 K に渡すと W になるなら、E を継続 K で評価すると W になる
+toK :: D : eval[E, V], A : applyK[V, K, W] -> evalK[E, K, W]
+toK[eInt, A, kInt[A]]
+toK[eBool, A, kBool[A]]
+toK[ePlus[D1, D2, P], A, kPlus[X]] :- toK[D2, kPlusR[P, A], Y], toK[D1, kPlusL[Y], X]
+toK[eMinus[D1, D2, P], A, kMinus[X]] :- toK[D2, kMinusR[P, A], Y], toK[D1, kMinusL[Y], X]
+toK[eTimes[D1, D2, P], A, kTimes[X]] :- toK[D2, kTimesR[P, A], Y], toK[D1, kTimesL[Y], X]
+toK[eLt[D1, D2, P], A, kLt[X]] :- toK[D2, kLtR[P, A], Y], toK[D1, kLtL[Y], X]
+toK[(eIfT[D1, D2] : eval[ife[E1, E2, E3], V]), A, kIf[X]] :- toK[D2, A, Y], toK[D1, (kIfT[Y] : applyK[tru, push[fIf[E2, E3], K], W]), X]
+toK[(eIfF[D1, D3] : eval[ife[E1, E2, E3], V]), A, kIf[X]] :- toK[D3, A, Y], toK[D1, (kIfF[Y] : applyK[fls, push[fIf[E2, E3], K], W]), X]
+
+-- 継続が空なら、直接の評価と同じ値
+toRet :: D : eval[E, V] -> evalK[E, ret, V]
+toRet[D, X] :- toK[D, kRet, X]
+
+-- 例: if 1 < 2 then 3 else 4
+?- eval[ife[less[int[s[z]], int[s[s[z]]]], int[s[s[s[z]]]], int[s[s[s[s[z]]]]]], V, D], toRet[D, X]
+"""
+    open(OUT + "contequiv.mf", "w").write(s)
+
+for f in [ml1, ml2, ml3, ml4, ml5, contml1, lazyml3, typingml4, polytypingml4, ml4safety, contequiv]:
     f()
 print("ok")
