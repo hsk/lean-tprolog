@@ -21,10 +21,13 @@ def main (args : List String) : IO UInt32 := do
     let program := src.rules ++ r.program
     -- 検査器（信じなくてよい）が通した述語に証明書を作り、核（`Sem.progB`）で確かめる。
     -- 核が通せば、述語はすべて証明である（`UDepProofs` の `all_valid`）。
-    let (gs, bad) := Sem.genProg src.env program
+    let (gs, bad, capped) := Sem.genProgInfo src.env program
     if !bad.isEmpty then
       for n in bad do
-        IO.eprintln s!"{path}: {UDep.plainName n}: 検査器は通しましたが、核が確かめる証明書が作れません"
+        let why := if capped.contains n then
+          "（網羅の木の探索が手数の上限に達しました。同じ判断の union の入力が多いと、型の付け方が指数的に増えます）"
+          else ""
+        IO.eprintln s!"{path}: {UDep.plainName n}: 検査器は通しましたが、核が確かめる証明書が作れません{why}"
       return 1
     if !Sem.progB src.env program {} gs then
       IO.eprintln s!"{path}: 核が証明書を通しません"

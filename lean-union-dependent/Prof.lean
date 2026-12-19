@@ -32,4 +32,5 @@ def main (args : List String) : IO Unit := do
     let (c, log) := Sem.genPred env P [] [(i, 0)] i 0 (dbg := true)
     IO.println s!"genPred {i}: {c.isSome} {(← IO.monoMsNow) - t0}ms"
     for l in log.take 3 do IO.println (l.take 300)
+    for l in log do if l.startsWith "steps=" then IO.println (l.take 60)
     (← IO.getStdout).flush

@@ -167,9 +167,16 @@ partial def passWit (others : List Sig) (pars : List (Nat × PredTy)) (r : Nat �
 structure GenSt where
   next : Nat
   log : List String := []
+  /-- 網羅の木の探索で訪れた所の数。`limit` を超えたら探索をやめる（作れない時に、分け方の順を
+  すべて試して止まらなくなるのを防ぐ）。 -/
+  steps : Nat := 0
+  limit : Nat := 5000000
 
 partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat × Term)))
     (fuel : Nat) (D : List Nat) (qs : List Term) (Δ : List (Nat × Term)) : StateM GenSt (Option CovCert) := do
+  let st ← get
+  if st.steps ≥ st.limit then return none
+  set { st with steps := st.steps + 1 + hs.length }  -- 葉の照合は節の数だけする
   -- 葉
   for (h, _) in hs, ci in List.range hs.length do
     if h.length == qs.length then
@@ -255,6 +262,9 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
       if ok then return some (.fam i brs)
     | _ => continue
   return none
+
+/-- 網羅の木の探索が手数の上限に達したことを、`genPred` の記録に残す印。 -/
+def capMark : String := "探索の上限"
 
 /-- 述語 `sigs[self]` の証明書を、測る位置 `j` で作る。`done` は前の群、`grp` はこの群。 -/
 def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat × Nat)) (self j : Nat)
@@ -367,7 +377,8 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
     let hs := cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)
     let (cov, st) := (genCov env K hs 10 V (V.map .var) (inCtx p)).run { next := 100000 }
     if dbg then dbgLog := dbgLog ++ st.log.take 12
-    if dbg then dbgLog := dbgLog ++ [s!"j={j} cases={cases.map (·.ci)} cov={cov.isSome} V={V} Δ={dbgL (inCtx p)} hs={hs.map fun h => (h.1.map dbgT, dbgL h.2)}"]
+    if st.steps ≥ st.limit then dbgLog := dbgLog ++ [capMark]
+    if dbg then dbgLog := dbgLog ++ [s!"steps={st.steps} j={j} cases={cases.map (·.ci)} cov={cov.isSome} V={V} Δ={dbgL (inCtx p)} hs={hs.map fun h => (h.1.map dbgT, dbgL h.2)}"]
     if let some cov := cov then
       let pc : PredCert := { V, j, cases, cov }
       if predB env P sigs done grp self K pc then return (some pc, dbgLog)
@@ -382,25 +393,37 @@ def progGraph (env : Env) (P : Prolog.Program) : List (List Nat) :=
           | some n => env.sigs.findIdx? (·.name == n)
           | none => none
 
-/-- プログラム全体の証明書（群の列）。作れなかった述語の名前も返す。 -/
-def genProg (env : Env) (P : Prolog.Program) (K : KParam := {}) : List GroupCert × List String := Id.run do
+/-- 証明書を作る。作れなかった述語の名前と、そのうち網羅の木の探索が手数の上限に達した述語の名前も返す。 -/
+def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
+    List GroupCert × List String × List String := Id.run do
   let mut done : List Nat := []
   let mut out : List GroupCert := []
   let mut bad : List String := []
+  let mut capped : List String := []
   for grp in sccs (progGraph env P) do
     let choices := grp.foldr (fun i acc => match env.sigs[i]? with
       | some p => (List.range (max 1 p.ins.length)).flatMap fun j => acc.map ((i, j) :: ·)
       | none => []) [[]]
     let mut found : Option GroupCert := none
+    let mut hitCap := false
     for js in choices do
-      let certs := js.map fun (i, j) => (i, (genPred env P done js i j K).1)
-      if certs.all (·.2.isSome) then
-        found := some (certs.filterMap fun (i, c) => c.map (i, ·))
+      let certs := js.map fun (i, j) => (i, genPred env P done js i j K)
+      if certs.any (·.2.2.contains capMark) then hitCap := true
+      if certs.all (·.2.1.isSome) then
+        found := some (certs.filterMap fun (i, c) => c.1.map (i, ·))
         break
     match found with
     | some g => out := out ++ [g]
-    | none => bad := bad ++ grp.filterMap fun i => env.sigs[i]?.map (·.name)
+    | none =>
+      let ns := grp.filterMap fun i => env.sigs[i]?.map (·.name)
+      bad := bad ++ ns
+      if hitCap then capped := capped ++ ns
     done := done ++ grp
-  return (out, bad)
+  return (out, bad, capped)
+
+/-- プログラム全体の証明書（群の列）。作れなかった述語の名前も返す。 -/
+def genProg (env : Env) (P : Prolog.Program) (K : KParam := {}) : List GroupCert × List String :=
+  let (gs, bad, _) := genProgInfo env P K
+  (gs, bad)
 
 end UDep.Sem
