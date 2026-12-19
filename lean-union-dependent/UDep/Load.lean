@@ -124,8 +124,37 @@ def ruleKtor (env : Env) (r : RawRule) : Except Error Ktor := do
              args := r.ts.dropLast, result, isRule := true, names := r.names }
   | [] => throw ⟨r.pos, s!"規則 {r.name}: 索引の型が合いません"⟩
 
+/-- 読んだままの述語の型 `(N : nat -> even[N])` を `#pred` の形に直す。局所の変数は、
+この型の中だけに出てくる変数。 -/
+def normPredTypes (p : Sig) : Sig :=
+  let raw (a : Arg) : Option (List Term × List Term) := match a.ty with
+    | .node _ (.mix "_->_") [i, o] => some (termCommas i, termCommas o)
+    | _ => none
+  let comp : Term → Option Term × Term := fun
+    | .node _ (.mix "_:_") [v@(.var _), t] => (some v, t)
+    | t => (none, t)
+  let all := p.ins ++ p.outs
+  let conv (k : Nat) (a : Arg) : Arg := match raw a with
+    | none => a
+    | some (is, os) =>
+      let others := (List.range all.length).filter (· != k) |>.flatMap fun j => match all[j]? with
+        | some b => b.ty.vars ++ b.binder.toList
+        | none => []
+      let mine := (a.ty.vars).eraseDups
+      let locals := mine.filter (!others.contains ·)
+      { a with ty := PredTy.toTerm { locals := locals.map Term.var, ins := is.map comp, outs := os.map comp } }
+  { p with ins := (List.range p.ins.length).filterMap fun k => (p.ins[k]?).map (conv k) }
+
+/-- 述語の型の、局所の変数。 -/
+def sigLocals (p : Sig) : List Nat :=
+  p.ins.flatMap fun a => match predTy? a.ty with
+    | some pt => pt.locals.filterMap fun | .var v => some v | _ => none
+    | none => []
+
 /-- 述語の型を調べ、暗黙の入力（索引の変数）を決める。 -/
 def prepareSig (env : Env) (p : Sig) : Except String Sig := do
+  let p := normPredTypes p
+  let locals := sigLocals p
   let binders := (p.ins ++ p.outs).filterMap (·.binder)
   let m : M St := do
     for a in p.ins ++ p.outs do
@@ -136,7 +165,8 @@ def prepareSig (env : Env) (p : Sig) : Except String Sig := do
     M.get
   let some (s, _) := (m { next := p.nvars }).head?
     | throw s!"述語 {p.name} の型: 索引の型が合いません"
-  let impl := (List.range p.nvars).filter fun i => !binders.contains i && (s.Γ.lookup i).isSome
+  let impl := (List.range p.nvars).filter fun i =>
+    !binders.contains i && !locals.contains i && (s.Γ.lookup i).isSome
   let inVars := (p.ins.flatMap fun a => a.ty.vars ++ a.binder.toList)
   for i in impl do
     unless inVars.contains i do

@@ -1,0 +1,65 @@
+-- 依存する述語の型: 「どの N にも証明を返す述語」を引数に取る
+#use udep
+
+nat ::= zero | succ[nat]
+list[T] ::= nil | cons[T, list[T]]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[zero]
+
+odd[N]
+---------------- evS
+even[succ[N]]
+
+even[N]
+---------------- odS
+odd[succ[N]]
+
+type parity[nat]
+
+even[N]
+---------------- isEven
+parity[N]
+
+odd[N]
+---------------- isOdd
+parity[N]
+
+flip :: parity[N] -> parity[succ[N]]
+flip[isEven[D], isOdd[odS[D]]]
+flip[isOdd[D], isEven[evS[D]]]
+
+evenOrOdd :: N : nat -> parity[N]
+evenOrOdd[zero, isEven[evZ]]
+evenOrOdd[succ[M], P] :- evenOrOdd[M, D], flip[D, P]
+
+-- リストの全要素について parity が言える
+type allP[list[nat]]
+
+---------------- allNil
+allP[nil]
+
+parity[X]   allP[L]
+---------------- allCons
+allP[cons[X, L]]
+
+-- F は「どの N にも parity[N] の証明を返す」述語。N はこの型の中だけの名前
+allParity :: F : (N : nat -> parity[N]), L : list[nat] -> allP[L]
+allParity[F, nil, allNil]
+allParity[F, cons[X, L], allCons[D, E]] :- call[F, X, D], allParity[F, L, E]
+
+allParityNat :: L : list[nat] -> allP[L]
+allParityNat[L, D] :- allParity[evenOrOdd, L, D]
+
+-- 暗黙の引数のある述語も渡せる。M はこの型の中だけの名前（どの M についても）
+twice :: F : (parity[M] -> parity[succ[M]]), D : parity[N] -> parity[succ[succ[N]]]
+twice[F, D, E] :- call[F, D, D1], call[F, D1, E]
+
+flip2 :: parity[N] -> parity[succ[succ[N]]]
+flip2[D, E] :- twice[flip, D, E]
+
+?- allParityNat[cons[zero, cons[succ[zero], nil]], D]
+?- flip2[isEven[evZ], E]

@@ -228,16 +228,42 @@ def typeOf? (s : St) (x : Nat) : Option Term :=
 
 /-! ## 述語の型（高階の述語の引数）
 
-`F : (A, B -> C)` の型は、`A`、`B` を入力に `C` を出力にする、型を書いた述語。値は述語の名前か、
-入力の先頭を渡した形（`plus[N]`）。データの中には書けない（述語の型の引数にだけ書ける）。 -/
+`F : (N : nat -> even[N])` の型は、入力と出力を持つ、型を書いた述語。値は述語の名前か、
+入力の先頭を渡した形（`plus[N]`）。データの中には書けない（述語の型の引数にだけ書ける）。
+読み込みで `#pred[#vars[局所の変数..], #ins[#arg[名前, 型]..], #outs[..]]` の形に直す。
+局所の変数は、この型の中だけに出てくる変数で「どの値についても」の意味（`N` や、`parity[M]` の `M`）。 -/
 
 partial def termCommas : Term → List Term
   | .node _ (.mix "_,_") [a, b] => a :: termCommas b
   | t => [t]
 
-def arrowOf? : Term → Option (List Term × List Term)
-  | .node _ (.mix "_->_") [i, o] => some (termCommas i, termCommas o)
+structure PredTy where
+  locals : List Term
+  ins : List (Option Term × Term)
+  outs : List (Option Term × Term)
+
+def PredTy.toTerm (p : PredTy) : Term :=
+  let arg : Option Term × Term → Term := fun (b, t) => match b with
+    | some v => .node none (.sym "#arg") [v, t]
+    | none => .node none (.sym "#arg") [t]
+  .node none (.sym "#pred") [.node none (.sym "#vars") p.locals,
+    .node none (.sym "#ins") (p.ins.map arg), .node none (.sym "#outs") (p.outs.map arg)]
+
+def predTy? : Term → Option PredTy
+  | .node _ (.sym "#pred") [.node _ _ ls, .node _ _ is, .node _ _ os] =>
+    let arg : Term → Option (Option Term × Term) := fun
+      | .node _ _ [v, t] => some (some v, t)
+      | .node _ _ [t] => some (none, t)
+      | _ => none
+    do return { locals := ls, ins := ← is.mapM arg, outs := ← os.mapM arg }
   | _ => none
+
+/-- 局所の変数を、新しい変数にする。 -/
+def PredTy.freshen (p : PredTy) (vs : List Term) : PredTy :=
+  let m := p.locals.zip vs |>.filterMap fun (l, v) => match l with | .var x => some (x, v) | _ => none
+  let f (t : Term) := t.sub fun x => (m.lookup x).getD (.var x)
+  let g : Option Term × Term → Option Term × Term := fun (b, t) => (b.map f, f t)
+  { locals := vs, ins := p.ins.map g, outs := p.outs.map g }
 
 /-- 変数 `x` が型 `T` に入るか。`pat` なら型を足す（複数あれば交差型）。 -/
 def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
@@ -249,7 +275,7 @@ def typeVar (env : Env) (mode : Mode) (x : Nat) (T : Term) : M Unit := do
     | some s' => M.set s'
     | none => M.set { s with Γ := s.Γ ++ [(x, T)] }
   -- 述語の型は、同じ型の時だけ（入力と出力で向きが違うので）
-  | .body, some A => if (arrowOf? T).isSome then unify A T else sub env 40 [] A T
+  | .body, some A => if (predTy? T).isSome then unify A T else sub env 40 [] A T
   | .body, none => M.fail
 
 /-- 項 `t` が型 `T` に入るか。判断の構成子に暗黙の引数を補った項を返す。解はいくつもありうる。 -/
@@ -260,23 +286,33 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
   match walk s.σ t with
   | .var x => typeVar env mode x T; return .var x
   | t@(.node sp l args) =>
-    match arrowOf? (walk s.σ T) with
-    | some (ai, ao) =>
+    match predTy? (resolve s.σ T) with
+    | some pt =>
       -- 述語の名前か、入力の先頭を渡した形。渡す述語の残りの引数の型は、述語の型の各々と同じ
       let .sym f := l | M.fail
-      let n := args.length + ai.length + ao.length
+      let n := args.length + pt.ins.length + pt.outs.length
       let some q := env.sigs.find? (fun q =>
           (q.name == f || q.name == s!"{f}/{n}") && q.ins.length + q.outs.length == n) | M.fail
-      -- 暗黙の引数のある述語は、実行の時に補えないので渡せない（まだ）
-      unless q.impl.isEmpty && args.length ≤ q.ins.length do M.fail
-      let rest := (q.ins ++ q.outs).drop args.length
-      let restBs := rest.filterMap (·.binder)
-      unless rest.all (fun a => a.ty.vars.all (!restBs.contains ·)) do M.fail
+      unless args.length ≤ q.ins.length do M.fail
       let r ← fresh q.nvars
       for (a, u) in q.ins.zip args do
         if let some b := a.binder then unify (r (.var b)) u
       let args' ← (args.zip q.ins).mapM fun (u, a) => go u (r a.ty)
-      for (a, A) in rest.zip (ai ++ ao) do unify (r a.ty) A
+      let rest := (q.ins ++ q.outs).drop args.length
+      for (a, (pb, pT)) in rest.zip (pt.ins ++ pt.outs) do
+        unify (r a.ty) pT
+        match a.binder, pb with
+        | some b, some v => unify (r (.var b)) v
+        | some b, none => if rest.any (fun a' => a'.ty.vars.contains b) then M.fail
+        | none, _ => pure ()
+      -- 一般性: 局所の変数は、互いに違う変数のままで、外の型と渡した引数に出てこない
+      let s' ← M.get
+      let locals := pt.locals.map (walk s'.σ)
+      let some vs := locals.mapM (fun | .var v => some v | _ => none) | M.fail
+      unless vs.eraseDups.length == vs.length do M.fail
+      let localVars := pt.locals.filterMap fun | .var v => some v | _ => none
+      let outer := (((resolve s.σ T).vars.filter (!localVars.contains ·)).map Term.var ++ args').map (resolve s'.σ)
+      if outer.any (fun t => t.vars.any vs.contains) then M.fail
       return .node sp (.sym q.name) args'
     | none =>
     match shape env (walk s.σ T) with
@@ -325,8 +361,11 @@ partial def check (env : Env) (mode : Mode) (fuel : Nat) (t T : Term) : M Term :
 /-- 型が正しいか。索引に型を付ける（`pat` なら索引の変数に型が付く）。 -/
 partial def wfType (env : Env) (mode : Mode) (T : Term) : M Unit := do
   let s ← M.get
-  if let some (ai, ao) := arrowOf? (walk s.σ T) then
-    (ai ++ ao).forM (wfType env mode)
+  if let some pt := predTy? (resolve s.σ T) then
+    for (b, A) in pt.ins ++ pt.outs do
+      wfType env mode A
+      if mode == .pat then
+        if let some (.var v) := b.map (walk s.σ) then typeVar env .pat v A
     return
   match shape env (walk s.σ T) with
   | .var _ | .top | .bot => return ()

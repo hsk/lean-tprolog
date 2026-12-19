@@ -34,7 +34,8 @@ structure ISig where
 def instSig (s : Sig) (rigid : Bool := false) : M ISig := do
   let r0 ← fresh s.nvars
   let binders := (s.ins ++ s.outs).filterMap (·.binder)
-  let isTy (i : Nat) := !s.impl.contains i && !binders.contains i
+  let locals := sigLocals s
+  let isTy (i : Nat) := !s.impl.contains i && !binders.contains i && !locals.contains i
   let r : Term → Term := if rigid then
       Term.sub fun i => if i < s.nvars && isTy i then .node none (.sym (match s.names.getD i "_" with | "_" => s!"T{i}" | n => n)) []
         else r0 (.var i)
@@ -56,9 +57,13 @@ def bindArg (a : Arg) (t : Term) : M Unit :=
 /-! ## 表示 -/
 
 def showSig (ops : Ops) (s : Sig) : String :=
-  let ty (T : Term) := match arrowOf? T with
-    | some (ai, ao) => s!"({", ".intercalate (ai.map (Prolog.show' ops · s.names))} -> " ++
-        s!"{", ".intercalate (ao.map (Prolog.show' ops · s.names))})"
+  let ty (T : Term) := match predTy? T with
+    | some pt =>
+      let one : Option Term × Term → String := fun (b, A) => match b with
+        | some v => s!"{Prolog.show' ops v s.names} : {Prolog.show' ops A s.names}"
+        | none => Prolog.show' ops A s.names
+      let os := if pt.outs.isEmpty then "" else s!" -> {", ".intercalate (pt.outs.map one)}"
+      s!"({", ".intercalate (pt.ins.map one)}{os})"
     | none => Prolog.show' ops T s.names
   let arg (a : Arg) := match a.binder with
     | some b =>
@@ -118,10 +123,12 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
     let mut firstErr : Option String := none
     for (done, s) in sts do
       let some A := typeOf? s fv | throw s!"{x.label}: call の {x.show {} f} は、述語の型の引数ではありません"
-      let some (ai, ao) := arrowOf? (resolve s.σ A)
+      let some pt0 := predTy? (resolve s.σ A)
         | throw s!"{x.label}: call の {x.show {} f} の型 {x.show s A} は、述語の型ではありません"
-      unless ai.length + ao.length == rest.length do
-        throw s!"{x.label}: call の {x.show {} f} は、引数を {ai.length + ao.length} 個取ります"
+      unless pt0.ins.length + pt0.outs.length == rest.length do
+        throw s!"{x.label}: call の {x.show {} f} は、引数を {pt0.ins.length + pt0.outs.length} 個取ります"
+      let ai := pt0.ins
+      let ao := pt0.outs
       let ins := rest.take ai.length
       let outs := rest.drop ai.length
       outVars := []
@@ -133,8 +140,12 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
           outVars := outVars ++ [v]
         | _ => throw s!"{x.label}: call の出力 {x.show {} o} は、変数にします"
       let m : M Term := do
-        let ins' ← (ins.zip ai).mapM fun (t, T) => check x.env .body 60 t T
-        for (v, T) in outVars.zip ao do
+        -- 局所の変数は、呼ぶたびに新しくする
+        let pt := pt0.freshen (← newVars pt0.locals.length)
+        for ((b, _), t) in pt.ins.zip ins ++ pt.outs.zip outs do
+          if let some v := b then unify v t
+        let ins' ← (ins.zip pt.ins).mapM fun (t, (_, T)) => check x.env .body 60 t T
+        for (v, (_, T)) in outVars.zip pt.outs do
           M.modify fun s => { s with Γ := s.Γ ++ [(v, T)] }
         freeze
         return .node sp (.sym "call") (f :: ins' ++ outs)
@@ -143,7 +154,7 @@ partial def goalStep (x : Ctx) (used : List Nat) (sts : List (List Term × St)) 
       | [] =>
         let err := Id.run do
           let mut cur := s
-          for (t, T) in ins.zip ai do
+          for (t, (_, T)) in ins.zip ai do
             match (check x.env .body 60 t T cur).head? with
             | some (_, c) => cur := c
             | none => return mismatch x s!"call の入力" t T cur
@@ -366,7 +377,7 @@ def passedPreds (env : Env) (g : Term) : List Nat :=
     (List.range q.ins.length).flatMap fun i =>
       match q.ins[i]?, (args[i]? : Option Term) with
       | some a, some (Term.node _ (.sym f) _) =>
-        if (arrowOf? a.ty).isSome then
+        if (predTy? a.ty).isSome then
           (List.range env.sigs.length).filter fun k => match env.sigs[k]? with
             | some s => s.name == f || s.name.startsWith (f ++ "/")
             | none => false
@@ -378,7 +389,7 @@ def passedPreds (env : Env) (g : Term) : List Nat :=
 意味（`Sem.ValidAt`）と核はまだ高階を扱わないので、物差しと証明書の対象から外す。 -/
 def usesHO (env : Env) (cs : List PClause) : List String :=
   env.sigs.filterMap fun p =>
-    let hasArrow := p.ins.any fun a => (arrowOf? a.ty).isSome
+    let hasArrow := p.ins.any fun a => (predTy? a.ty).isSome
     let mine := cs.filter fun c => match sigOf env c.head with
       | some q => q.name == p.name
       | none => false
@@ -489,7 +500,15 @@ def checkAll (src : Source) : Report := Id.run do
     if es.isEmpty then proved := proved ++ [s!"{p.name} :: {showSig src.ops p}"]
     errs := errs ++ es
     program := program ++ elabs
-  return { errors := errs, proved, program }
+  -- 暗黙の引数のある述語を call で呼べるように、暗黙の引数を補う中継ぎの節
+  let wrappers := env.sigs.filterMap fun p =>
+    if p.impl.isEmpty then none else
+    let n := p.ins.length + p.outs.length
+    let xs := (List.range n).map Term.var
+    let is := (List.range p.impl.length).map fun i => Term.var (n + i)
+    some { name := "", head := .node none (.sym p.name) xs,
+           body := [.node none (.sym p.name) (is ++ xs)], nvars := n + p.impl.length : Prolog.Clause }
+  return { errors := errs, proved, program := program ++ wrappers }
 
 /-! ## 問い合わせ -/
 

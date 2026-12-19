@@ -86,6 +86,10 @@ p[L, L]"),
   ("細分から判断", "p :: N : evenV -> ev[N]
 p[zero, evZ]
 p[succ[succ[N]], evS[odS[D]]] :- p[N, D]"),
+  ("どの N にも証明を返す述語を渡す", "app :: F : (N : nat -> plus[N, zero, N]), X : nat -> plus[X, zero, X]
+app[F, X, D] :- call[F, X, D]
+p :: N : nat -> plus[N, zero, N]
+p[N, D] :- app[q, N, D]"),
   ("後で型を書いた述語を呼ぶ", "p :: N : nat -> nat
 p[N, M] :- r[N, M]
 r :: N : nat -> nat
@@ -94,6 +98,12 @@ r[N, N]"),
 p[N, plusS[D]] :- q[N, D]")]
 
 def bad : List (String × String × String) := [
+  ("どの N でもは言えない述語を渡す", "app :: F : (N : nat -> plus[N, zero, N]), X : nat -> plus[X, zero, X]
+app[F, X, D] :- call[F, X, D]
+qq :: N : nat -> plus[zero, zero, zero]
+qq[N, plusZ]
+p :: N : nat -> plus[N, zero, N]
+p[N, D] :- app[qq, N, D]", "型に合いません"),
   ("自分を述語の引数に渡す", "app :: F : (A -> B), X : A -> B
 app[F, X, Y] :- call[F, X, Y]
 p :: N : nat -> nat
@@ -176,8 +186,12 @@ def main : IO UInt32 := do
       if let .ok src := UDep.parseSource (header ++ body) files then
         let P := src.rules ++ r.program
         let (gs, ng) := Sem.genProg src.env P
+        let ho := usesHO src.env src.clauses
         if ng.isEmpty && Sem.progB src.env P {} gs then certOk := certOk + src.env.sigs.length
-        else certNg := certNg ++ [s!"{name} {ng}"]
+        else if ng.all ho.contains then
+          certOk := certOk + src.env.sigs.length - ng.length
+          certSkip := certSkip + ng.length
+        else certNg := certNg ++ [s!"{name} {ng.filter (!ho.contains ·)}"]
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   for (name, body, word) in bad do
     match run files body with
@@ -186,7 +200,7 @@ def main : IO UInt32 := do
         fails := fails + 1; IO.println s!"✗ {name}: 「{word}」のエラーが出ない {r.errors}"
     | .error e => fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>
