@@ -169,7 +169,7 @@ inductive CovD (env : Env) (hs : List (List Term × List (Nat × Term))) :
       (∀ k ∈ env.ktors, symName k.result = some f → ¬ Clash (famEq k (zsF k) A) →
         CovD env hs (zsF k ++ wsF k ++ D)
           ((qs.map (·.sub (sing x (famNode k (zsF k) (wsF k))))).map (·.sub (sF k)))
-          (mapCtx (sF k) (famCtx k (zsF k) (wsF k) Δ))) →
+          (mapCtxR (sF k) (famCtx k (zsF k) (wsF k) Δ))) →
       CovD env hs D qs Δ
 
 
@@ -480,23 +480,47 @@ theorem covD_sound {env : Env} (hwf : WF env) (hwfk : WFK env)
         exact Det.sub (Det.sub ((hq q hq0).mono hsub) (Det.sing hcD)) hsD)
       (by
         intro y B hy
-        simp only [mapCtx, List.mem_map] at hy
-        obtain ⟨⟨y0, B0⟩, hy0, e⟩ := hy
-        simp only [Prod.mk.injEq] at e
-        obtain ⟨rfl, rfl⟩ := e
-        obtain ⟨h1', h2', _⟩ := hctx y0 B0 hy0
-        exact ⟨h1', h2'.sub hsD⟩)
+        simp only [mapCtxR, mapCtx, List.mem_append, List.mem_filterMap, List.mem_map] at hy
+        rcases hy with ⟨⟨y0, B0⟩, hy0, e⟩ | ⟨⟨y0, B0⟩, hy0, e⟩
+        · -- 変数が別の変数に移った項目
+          obtain ⟨h1', h2', _⟩ := hctx y0 B0 hy0
+          split at e
+          · rename_i y' hs'
+            simp only [Option.some.injEq, Prod.mk.injEq] at e
+            obtain ⟨rfl, rfl⟩ := e
+            have hd := hsD y0 h1'
+            rw [hs'] at hd
+            exact ⟨Det.mem hd, h2'.sub hsD⟩
+          · simp at e
+        · simp only [Prod.mk.injEq] at e
+          obtain ⟨rfl, rfl⟩ := e
+          obtain ⟨h1', h2', _⟩ := hctx y0 B0 hy0
+          exact ⟨h1', h2'.sub hsD⟩)
       θ' hθ'c
       (by
         intro y B hy
-        simp only [mapCtx, List.mem_map] at hy
-        obtain ⟨⟨y0, B0⟩, hy0, e⟩ := hy
-        simp only [Prod.mk.injEq] at e
-        obtain ⟨rfl, rfl⟩ := e
-        obtain ⟨_, _, hm⟩ := hctx y0 B0 hy0
-        refine hm.of_stripT ?_
-        rw [sub_sub]
-        exact (sub_strip_congr _ fun v _ => hfac v).symm)
+        simp only [mapCtxR, mapCtx, List.mem_append, List.mem_filterMap, List.mem_map] at hy
+        rcases hy with ⟨⟨y0, B0⟩, hy0, e⟩ | ⟨⟨y0, B0⟩, hy0, e⟩
+        · obtain ⟨_, _, hm⟩ := hctx y0 B0 hy0
+          split at e
+          · rename_i y' hs'
+            simp only [Option.some.injEq, Prod.mk.injEq] at e
+            obtain ⟨rfl, rfl⟩ := e
+            -- 移った先の変数の値は、元の変数の値と同じ
+            have hv : (θ' y0).strip = (θ' y').strip := by
+              have := hfac y0
+              rw [hs'] at this
+              simpa [Term.sub] using this.symm
+            refine (hm.of_strip hv).of_stripT ?_
+            rw [sub_sub]
+            exact (sub_strip_congr _ fun v _ => hfac v).symm
+          · simp at e
+        · simp only [Prod.mk.injEq] at e
+          obtain ⟨rfl, rfl⟩ := e
+          obtain ⟨_, _, hm⟩ := hctx y0 B0 hy0
+          refine hm.of_stripT ?_
+          rw [sub_sub]
+          exact (sub_strip_congr _ fun v _ => hfac v).symm)
     refine ⟨h, hh, θc, hθc, heq.trans ?_, hsc⟩
     simp only [List.map_map]
     apply List.map_congr_left

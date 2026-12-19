@@ -217,50 +217,65 @@ partial def genCov (env : Env) (K : KParam) (hs : List (List Term × List (Nat �
     | some (_, A) => match shape env A with | .union .. | .inter .. | .bot => true | _ => false
     | none => false
   let rest := cands.filter fun x => !isFam x && !isUnion x
-  for x in (cands.filter isUnion ++ cands.filter isFam ++ rest ++ pre).eraseDups do
+  -- 値の型の項目を 2 つ以上持つ変数（`1 : tm` と、規則の前提の注釈から来た `1 : val`）は、細分の
+  -- 情報を持つので先に分ける（後で族を分けて変数が項に決まると、その情報は使えなくなる）
+  let has (x : Nat) (A : Term) : Bool := Δ.any fun e => e.1 == x && e.2.same A
+  let nData (x : Nat) := (Δ.filter fun e => e.1 == x && (match shape env e.2 with
+    | .data .. | .inter .. => true | _ => false)).length
+  let refined := cands.filter fun x => fromHeads.contains x && nData x ≥ 2
+  for x in (refined ++ cands.filter isUnion ++ cands.filter isFam ++ rest ++ pre).eraseDups do
     let guided := fromHeads.contains x || pre.contains x
-    let some i := Δ.findIdx? fun e => e.1 == x && (match shape env e.2 with
+    let some i0 := Δ.findIdx? fun e => e.1 == x && (match shape env e.2 with
         | .union .. | .inter .. | .fam .. | .bot => true
         | .data .. | .con .. => guided
         | _ => false)
       | continue
-    let (_, A) := Δ[i]!
-    modify fun s => if s.log.length > 40 then s else { s with log := s.log ++ [s!"split {x} : {dbgT A} qs={qs.map dbgT} fuel={fuel}"] }
-    match shape env A with
-    | .union A1 A2 =>
-      let some c1 ← genCov env K hs fuel D qs ((x, A1) :: Δ) | continue
-      let some c2 ← genCov env K hs fuel D qs ((x, A2) :: Δ) | continue
-      return some (.union i c1 c2)
-    | .inter A1 A2 =>
-      let some c ← genCov env K hs fuel D qs ((x, A1) :: (x, A2) :: Δ) | continue
-      return some (.inter i c)
-    | .data d us =>
-      let some c ← genCov env K hs fuel D qs ((x, unfold d us) :: Δ) | continue
-      return some (.data i c)
-    | .bot => return some (.bot i)
-    | .con l Ts =>
-      let ys ← fresh Ts.length
-      let qs' := qs.map (·.sub (sing x (.node none l (ys.map .var))))
-      let some c ← genCov env K hs (fuel - 1) (ys ++ D) qs'
-        (ys.zip Ts ++ mapCtx (sing x (.node none l (ys.map .var))) Δ) | continue
-      return some (.con i ys c)
-    | .fam f _ =>
-      let mut brs : List CovCert := []
-      let mut ok := true
-      for k in env.ktors.filter (symName ·.result == some f) do
-        let zs ← fresh k.nall
-        let ws ← fresh k.args.length
-        match unifyB K.ufuel (famEq k zs A) with
-        | .clash => brs := brs ++ [.branch k.name zs ws (.bot 0)]
-        | .ok s =>
-          if !guided then ok := false; break
-          let qs' := (qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s)
-          match ← genCov env K hs (fuel - 1) (zs ++ ws ++ D) qs' (mapCtx s (famCtx k zs ws Δ)) with
-          | some c => brs := brs ++ [.branch k.name zs ws c]
-          | none => ok := false
-        | .fail => ok := false
-      if ok then return some (.fam i brs)
-    | _ => continue
+    -- 同じ変数に値の型の項目がほかにもあれば（`1 : tm` と `1 : val` など）、それで分けることも試す
+    let more := if guided then (List.range Δ.length).filter fun i => i != i0 && match Δ[i]? with
+        | some e => e.1 == x && (match shape env e.2 with | .data .. | .inter .. => true | _ => false)
+        | none => false
+      else []
+    for i in more ++ [i0] do
+      let (_, A) := Δ[i]!
+      modify fun s => if s.log.length > 40 then s else { s with log := s.log ++ [s!"split {x} : {dbgT A} qs={qs.map dbgT} fuel={fuel}"] }
+      match shape env A with
+      | .union A1 A2 =>
+        let some c1 ← genCov env K hs fuel D qs ((x, A1) :: Δ) | continue
+        let some c2 ← genCov env K hs fuel D qs ((x, A2) :: Δ) | continue
+        return some (.union i c1 c2)
+      | .inter A1 A2 =>
+        -- 分けた後の項目がもうあれば、分け直さない（堂々巡りを防ぐ）
+        if has x A1 && has x A2 then continue
+        let some c ← genCov env K hs fuel D qs ((x, A1) :: (x, A2) :: Δ) | continue
+        return some (.inter i c)
+      | .data d us =>
+        if has x (unfold d us) then continue
+        let some c ← genCov env K hs fuel D qs ((x, unfold d us) :: Δ) | continue
+        return some (.data i c)
+      | .bot => return some (.bot i)
+      | .con l Ts =>
+        let ys ← fresh Ts.length
+        let qs' := qs.map (·.sub (sing x (.node none l (ys.map .var))))
+        let some c ← genCov env K hs (fuel - 1) (ys ++ D) qs'
+          (ys.zip Ts ++ mapCtx (sing x (.node none l (ys.map .var))) Δ) | continue
+        return some (.con i ys c)
+      | .fam f _ =>
+        let mut brs : List CovCert := []
+        let mut ok := true
+        for k in env.ktors.filter (symName ·.result == some f) do
+          let zs ← fresh k.nall
+          let ws ← fresh k.args.length
+          match unifyB K.ufuel (famEq k zs A) with
+          | .clash => brs := brs ++ [.branch k.name zs ws (.bot 0)]
+          | .ok s =>
+            if !guided then ok := false; break
+            let qs' := (qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s)
+            match ← genCov env K hs (fuel - 1) (zs ++ ws ++ D) qs' (mapCtxR s (famCtx k zs ws Δ)) with
+            | some c => brs := brs ++ [.branch k.name zs ws c]
+            | none => ok := false
+          | .fail => ok := false
+        if ok then return some (.fam i brs)
+      | _ => continue
   return none
 
 /-- 網羅の木の探索が手数の上限に達したことを、`genPred` の記録に残す印。 -/

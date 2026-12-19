@@ -207,7 +207,7 @@ theorem covBrs_spec {env : Env} {hs K f x A} :
       (zs ++ ws).Nodup ∧ (∀ y ∈ zs ++ ws, y ∉ D) ∧
       (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
         covB env hs K c (zs ++ ws ++ D) ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
-          (mapCtx s (famCtx k zs ws Δ)) = true)
+          (mapCtxR s (famCtx k zs ws Δ)) = true)
   | [], _, _, _, _ => by simp
   | .branch n zs ws c :: rest, D, qs, Δ, h => by
     simp only [covB.covBrs, Bool.and_eq_true] at h
@@ -320,7 +320,7 @@ theorem covB_sound {env : Env} (hwfk : WFK env) {hs K} :
               (unifyB K.ufuel (famEq k zs A) = .clash ∨ ∃ s, unifyB K.ufuel (famEq k zs A) = .ok s ∧
                 covB env hs K c (zs ++ ws ++ D)
                   ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
-                  (mapCtx s (famCtx k zs ws Δ)) = true) := by
+                  (mapCtxR s (famCtx k zs ws Δ)) = true) := by
           intro k hk hf
           rcases hcov k hk with hne | hany
           · exact absurd hf hne

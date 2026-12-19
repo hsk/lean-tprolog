@@ -29,6 +29,13 @@ def famNode (k : Ktor) (zs ws : List Nat) : Term :=
 def mapCtx (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
   Δ.map fun e => (e.1, e.2.sub s)
 
+/-- 単一化の写し `s` で文脈を写す。項目の変数が `s` で別の変数に移るなら、移った先の変数の項目も
+前に足す（規則の暗黙の引数の型 `V : val` が、`V` と同じになった入力の変数にも付く）。 -/
+def mapCtxR (s : Nat → Term) (Δ : List (Nat × Term)) : List (Nat × Term) :=
+  Δ.filterMap (fun e => match s e.1 with
+    | .var y => some (y, e.2.sub s)
+    | _ => none) ++ mapCtx s Δ
+
 /-- 場合分けで足す文脈。暗黙の引数の型は、型の引数のない規則だけ（型の引数の値は項にないので）。 -/
 def famCtx (k : Ktor) (zs ws : List Nat) (Δ : List (Nat × Term)) : List (Nat × Term) :=
   (if k.nall = k.nimpl then (zs.take k.nimpl).zip (k.implTypes.map (·.sub (renOf zs))) else []) ++
@@ -225,7 +232,7 @@ where
             | .clash => true
             | .ok s => covB env hs K c (zs ++ ws ++ D)
                 ((qs.map (·.sub (sing x (famNode k zs ws)))).map (·.sub s))
-                (mapCtx s (famCtx k zs ws Δ))
+                (mapCtxR s (famCtx k zs ws Δ))
             | .fail => false)
         | none => false) &&
       covBrs f x A rest D qs Δ
