@@ -442,14 +442,14 @@ sound :: Ev : C |- E evalto V, Ty : G ||- E has T, Et : C envof G -> V isof T
 CoPL の評価器の問い合わせでは、値は変数を含まない木として使われる。そこで Mercury [Somogyi–Henderson–Conway 1996; Henderson–Somogyi–Conway 1996] と同じ手法を使った。Mercury と違って、モードと決定性は宣言させず、問い合わせから推論する。
 
 - **モード**: 呼び出しごとに、値の決まった引数を入力とし、述語とモードの組ごとに手続きを作る。単一化は、照らし合わせ、項を作る、値を置く、のどれかになり、束縛の表、巻き戻し、出現検査が要らなくなる
-- **索引と決定性**: 入力の名前で節を引く。答えが高々 1 つの手続き（最大不動点で求める）は普通の関数として呼ぶ
-- **switch の検出**: 頭が同じで、最初の呼び出しの出力の形だけが食い違う節の組（`eIfT` と `eIfF` の条件の値 `tru` と `fls`）は、両方は成功しない。後の節は前の節の呼び出しの結果を使い回す。Mercury はプログラマが書いた選言からこれを見つけるが、ここでは本の規則そのままの節の組から見つける
-- **C への翻訳**: 手続きを C の関数にする。答えが複数ありうる手続きは成功の継続で書き、節のレジスタは構造体に置く。値は 1 語で、下位 2 ビットで、セルへのポインタ（構成子の番号は上位 16 ビット）、引数のない構成子、自然数を分ける。メモリは問い合わせごとに丸ごと捨てる
+- **索引と決定性**: 入力の名前で節を引く。答えが高々 1 つの手続き（最大不動点で求める。Mercury も、宣言のない手続きは答えのない `erroneous` から始めて単調に繰り返す）は普通の関数として呼ぶ
+- **switch の検出**: 頭が同じで、最初の呼び出しの出力の形だけが食い違う節の組（`eIfT` と `eIfF` の条件の値 `tru` と `fls`）は、両方は成功しない。後の節は前の節の呼び出しの結果を使い回す。Mercury は節の組を 1 つの選言に直し、入口で値の決まった変数を枝ごとに違う関数記号と照らし合わせる所を switch にする。枝に共通の分解の単一化はくくり出してから探し直すが、くくり出すのは単一化だけである。ここでは枝に共通の呼び出しをくくり出し、その出力で switch にする
+- **C への翻訳**: 手続きを C の関数にする。答えが複数ありうる手続きは成功の継続で書き、節のレジスタは構造体に置く。値は 1 語で、下位 2 ビットで、セルへのポインタ（構成子の番号は上位 16 ビット）、引数のない構成子、自然数を分ける（Mercury も下位 2 ビットの印を使い、上位のビットに置く案も挙げている）。メモリは問い合わせごとに丸ごと捨てる。最後の呼び出しの後に項を作る節は、項の欄の番地を渡して末尾呼び出しにする（Mercury の論文が提案している形。当時の Mercury は実装していなかった）
 
 型の層が効くのは 2 か所である。
 
 1. **型が値の表現を決める**: `s` を選択肢に持つ値の型がすべて `s[nat の仲間]` の形なら、型の検査を通ったプログラムでは `s` の引数はいつも自然数なので、`s^k[z]` を機械の整数 `k` で持ってよい。型がないと、`s[foo]` のような項がありうるので使えない。階乗の問い合わせで 2 倍速くなった。この推論は証明していない（例では答えがすべて一致した）
-2. **使わない導出の木を作らない**: 依存型の判断を実行すると、答えと一緒に導出の木ができる。呼び出しの出力が、節のほかの所に出てこない変数なら、その位置を捨てるモードの手続きを作る（Mercury の使わない出力の除去）。問い合わせで導出を `_` で受けると（`eval[empty, E, R, _]`）、`eval`、`plus`、`lessThan` の導出を作らない版が呼び合い、fib 18 が 1076 μs から 503 μs になった。証明を項として持つ言語では、確保の大半が導出の木なので、この最適化が大きく効く
+2. **使わない導出の木を作らない**: 依存型の判断を実行すると、答えと一緒に導出の木ができる。呼び出しの出力が、節のほかの所に出てこない変数なら、その位置を捨てるモードの手続きを作る（Mercury には、手続きの中で使われない引数を消す特殊化がある。ここでは呼ぶ側で使われない出力を消す）。問い合わせで導出を `_` で受けると（`eval[empty, E, R, _]`）、`eval`、`plus`、`lessThan` の導出を作らない版が呼び合い、fib 18 が 1076 μs から 503 μs になった。証明を項として持つ言語では、確保の大半が導出の木なので、この最適化が大きく効く
 
 | fib 10（EvalML3、導出つき、μs） | 時間 |
 | --- | ---: |
@@ -460,7 +460,7 @@ CoPL の評価器の問い合わせでは、値は変数を含まない木とし
 | Mercury 22.01（同じ手続きを書き出したもの、Boehm GC） | 37 |
 | SWI-Prolog 10.0.2（出現検査なし） | 403 |
 
-確保の方法をそろえる（Boehm GC）と Mercury と同じくらいで、残りの時間の大半は確保である。答えが複数ありうる評価器（パターン照合のある EvalML5、名前呼びの EvalLazyML3）でも同じ傾向で、EvalLazyML3 の fib 10 は 1.39 ms（Boehm GC で 4.2 ms、Mercury 4.0 ms）だった。手法ごとの効果は、モードが 4〜10 倍、索引が約 2 倍、決定性と switch が合わせて 1.3 倍、C への翻訳が 55〜114 倍である。
+確保の方法をそろえる（Boehm GC）と Mercury と同じくらいで、残りの時間の大半は確保である。Mercury の論文も、Boehm GC は後戻りで安く領域を戻せないため、確保の多い測定で遅く出ると書いている（GC なしの版はその約 2〜4 倍速い）。答えが複数ありうる評価器（パターン照合のある EvalML5、名前呼びの EvalLazyML3）でも同じ傾向で、EvalLazyML3 の fib 10 は 1.39 ms（Boehm GC で 4.2 ms、Mercury 4.0 ms）だった。手法ごとの効果は、モードが 4〜10 倍、索引が約 2 倍、決定性と switch が合わせて 1.3 倍、C への翻訳が 55〜114 倍である。
 
 `ludep --native` は、ファイルの問い合わせをまとめて C に翻訳して実行し、答えの出ない問い合わせ（翻訳できない、上限で打ち切った）は今までの実行系で実行し直す。翻訳できないのは、答えに論理変数が残る問い合わせ（型の推論）と、述語を受け取る述語の `call` である。処理系全体では、計算よりも答えの組み立てと表示に時間がかかっていた（共有を展開して表示しない暗黙の引数まで作る、文字列の連結が 2 乗）。それらを直して、fib 18 の `ludep` 全体は 1.88 秒（直す前の既定の実行）から 0.25 秒（`--native`。既定の実行でも 0.32 秒）になった。
 
@@ -616,5 +616,5 @@ Curry–Howard の対応（§3）について:
 12. ○ A. Frisch, G. Castagna, V. Benzaken. Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types. *J. ACM* 55(4), 2008.（序論と結び）
 13. ○ J. Hickey. The MetaPRL Logical Programming Environment, Volume I. PhD thesis, Cornell University, 2001.（§14.10、§14.23、§14.24）
 14. ○ A. Kopylov. Type Theoretical Foundations for Data Structures, Classes, and Objects. PhD thesis, Cornell University, 2004.（要旨、§2.3.5、§2.3.6）
-15. △ Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *Journal of Logic Programming* 29(1–3):17–64, 1996.
-16. △ F. Henderson, Z. Somogyi, T. Conway. Determinism Analysis in the Mercury Compiler. *Australasian Computer Science Conference (ACSC)*, 1996.
+15. ◎ Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *Journal of Logic Programming* 29(1–3):17–64, 1996.
+16. ◎ F. Henderson, Z. Somogyi, T. Conway. Determinism Analysis in the Mercury Compiler. *Proceedings of the 19th Australasian Computer Science Conference*, Melbourne, pp. 337–346, 1996.
