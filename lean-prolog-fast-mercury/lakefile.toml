@@ -1,0 +1,17 @@
+name = "prolog-mercury"
+defaultTargets = ["PrologMercury"]
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[require]]
+name = "prolog-fast"
+path = "../lean-prolog-fast"
+
+[[lean_lib]]
+name = "PrologMercury"

@@ -22,7 +22,7 @@
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
 | 5 | [lean-twelf](lean-twelf/)（試作。lean-union-dependent の土台になった） | 40% | 0% | 0% |
 | 5 | [lean-union-dependent](lean-union-dependent/) | 75% | 75% | 70% |
-| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/) | 5% | — | 10% |
+| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/)、[lean-prolog-fast-mercury](lean-prolog-fast-mercury/) | 10% | — | 10% |
 
 1〜4 の段は、どれも README の「終わりの条件」を満たしている。5 の段（union と依存型）も、核の健全性と Curry–Howard の対応まで証明し、論文の草稿が一通りそろった。
 

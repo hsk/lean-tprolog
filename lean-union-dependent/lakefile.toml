@@ -44,3 +44,11 @@ root = "Bench"
 [[lean_exe]]
 name = "swibench"
 root = "SwiBench"
+
+[[require]]
+name = "prolog-mercury"
+path = "../lean-prolog-fast-mercury"
+
+[[lean_exe]]
+name = "mercbench"
+root = "MercBench"
