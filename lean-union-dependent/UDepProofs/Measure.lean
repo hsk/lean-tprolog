@@ -109,4 +109,32 @@ theorem callsG_of_properSub {G : List (Sig × (List Term → Nat))} {others : Li
     List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
   exact (properSub_sound _ _ h).lt θ
 
+/-- 群の中の測り方: 入力の `j` 番目の大きさと、順位 `r` の辞書式（順位は `R` より小さい）。 -/
+def rankAt (R j r : Nat) (xs : List Term) : Nat := sizeAt j xs * R + r
+
+theorem rankAt_strip (R j r : Nat) (a b : List Term) (h : a.map Term.strip = b.map Term.strip) :
+    rankAt R j r a = rankAt R j r b := by
+  simp only [rankAt, sizeAt_strip j a b h]
+
+/-- 群の中の呼び出し: 呼ぶ述語の位置 `jq` の引数が、頭の位置 `j` の真部分項か、同じ項で順位が小さければ、
+`CallsG` の条件が成り立つ。 -/
+theorem callsG_of_rank {G : List (Sig × (List Term → Nat))} {others : List Sig}
+    {pars : List (Nat × PredTy)} {q : Sig} {ρh ρ : Nat → Term}
+    {R j r jq rq : Nat} {headIns ins : List Term} (hq : (q, rankAt R jq rq) ∈ G)
+    (hj : jq < ins.length) (hj' : j < headIns.length) (hR : rq < R)
+    (h : properSub ins[jq] headIns[j] = true ∨ (ins[jq].same headIns[j] = true ∧ rq < r)) :
+    CallsG G others pars (rankAt R j r) headIns ρh q ins ρ := by
+  refine .inr (.inl ⟨rankAt R jq rq, hq, fun θ => ?_⟩)
+  simp only [rankAt, sizeAt, List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj', Option.map_some, Option.getD_some]
+  rcases h with h | ⟨h, hr⟩
+  · have h1 := (properSub_sound _ _ h).lt θ
+    have h2 := Nat.mul_le_mul_right R (Nat.succ_le_of_lt h1)
+    rw [Nat.succ_mul] at h2
+    omega
+  · have he : tsize (ins[jq].sub θ) = tsize (headIns[j].sub θ) :=
+      tsize_eq_of_strip (strip_eq_sub θ (same_strip _ _ h))
+    rw [he]
+    omega
+
 end UDep.Sem

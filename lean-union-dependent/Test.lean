@@ -57,6 +57,11 @@ def run (files : List (String × String)) (body : String) : Except String Report
 /-- 通るべき証明。 -/
 def good : List (String × String) := [
   ("n + 0 = n", ""),
+  ("同じ項で呼ぶ（順位で減らす）", "p :: N : nat -> plus[N, zero, N]
+p[zero, plusZ]
+p[succ[M], plusS[D]] :- r[M, D]
+r :: N : nat -> plus[N, zero, N]
+r[N, D] :- p[N, D]"),
   ("規則の前提に値の型を書く", "type isEv[nat]
 
 X : evenV
@@ -322,7 +327,7 @@ def main : IO UInt32 := do
       -- 読み込みで断るのも、言葉が合えばよい
       unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf", "examples/copl/ml1.mf", "examples/copl/ml2.mf", "examples/copl/ml3.mf", "examples/copl/ml4.mf", "examples/copl/ml5.mf", "examples/copl/contml1.mf", "examples/copl/lazyml3.mf", "examples/copl/typingml4.mf", "examples/copl/polytypingml4.mf", "examples/copl/ml4safety.mf", "examples/copl/contequiv.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf", "examples/copl/ml1.mf", "examples/copl/ml2.mf", "examples/copl/ml3.mf", "examples/copl/ml4.mf", "examples/copl/ml5.mf", "examples/copl/contml1.mf", "examples/copl/lazyml3.mf", "examples/copl/typingml4.mf", "examples/copl/polytypingml4.mf", "examples/copl/ml4safety.mf", "examples/copl/contequiv.mf", "examples/copl/ml4det.mf"] do
     let text ← IO.FS.readFile path
     match UDep.parseSource text files with
     | .ok src =>

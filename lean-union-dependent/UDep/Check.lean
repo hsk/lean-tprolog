@@ -545,7 +545,8 @@ def sccs (g : List (List Nat)) : List (List Nat) := Id.run do
           done := done ++ c
   return out
 
-/-- 群の述語ごとに入力の位置を選び、群の中の呼び出しで、引数が頭の真部分項になるようにする。 -/
+/-- 群の述語ごとに入力の位置を選び、群の中の呼び出しで、引数が頭の真部分項になるようにする。
+同じ項で呼ぶのは、その呼び出しが輪を作らない時だけよい（述語に順位を付け、大きさと順位の辞書式で減る）。 -/
 def decreasingGroup (env : Env) (grp : List Nat) (cs : List PClause) : Option (List (Nat × Nat)) :=
   let calls := grp.flatMap fun i => match env.sigs[i]? with
     | none => []
@@ -560,12 +561,23 @@ def decreasingGroup (env : Env) (grp : List Nat) (cs : List PClause) : Option (L
   let choices := grp.foldr (fun i acc => match env.sigs[i]? with
     | some p => (List.range p.ins.length).flatMap fun j => acc.map ((i, j) :: ·)
     | none => []) [[]]
-  choices.find? fun js => calls.all fun (i, qi, hs, as) =>
+  -- 呼び出しごとに: 0 は失敗、1 は真部分項、2 は同じ項（順位で減らす）
+  let kind (js : List (Nat × Nat)) (e : Nat × Nat × List Term × List Term) : Nat :=
+    let (i, qi, hs, as) := e
     match js.lookup i, js.lookup qi with
     | some j, some jq => match hs[j]?, as[jq]? with
-      | some h, some a => properSub a h
-      | _, _ => false
-    | _, _ => false
+      | some h, some a => if properSub a h then 1 else if a.same h then 2 else 0
+      | _, _ => 0
+    | _, _ => 0
+  choices.find? fun js =>
+    let ks := calls.map (kind js)
+    ks.all (· != 0) &&
+      -- 同じ項での呼び出しが輪を作らない
+      (let eq := (calls.zip ks).filterMap fun ((i, qi, _, _), k) => if k == 2 then some (i, qi) else none
+       let step (rs : List (Nat × Nat)) : List (Nat × Nat) := rs.map fun (i, r) =>
+         (i, eq.foldl (fun m (x, y) => if x == i then max m ((rs.lookup y).getD 0 + 1) else m) r)
+       let rs := (List.range (grp.length + 1)).foldl (fun rs _ => step rs) (grp.map (·, 0))
+       eq.all fun (x, y) => (rs.lookup y).getD 0 < (rs.lookup x).getD 0)
 
 /-! ## 全体 -/
 

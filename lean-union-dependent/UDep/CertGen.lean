@@ -302,8 +302,9 @@ def whyMark : String := "理由: "
 /-- 網羅の木の探索が手数の上限に達したことを、`genPred` の記録に残す印。 -/
 def capMark : String := "探索の上限"
 
-/-- 述語 `sigs[self]` の証明書を、測る位置 `j` で作る。`done` は前の群、`grp` はこの群。 -/
-def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat × Nat)) (self j : Nat)
+/-- 述語 `sigs[self]` の証明書を、測る位置 `j`、順位 `r` で作る。`done` は前の群、`grp` はこの群。 -/
+def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat × Nat × Nat)) (self j : Nat)
+    (rk : Nat := 0)
     (K : KParam := {}) (dbg := false) : Option PredCert × List String := Id.run do
   let mut dbgLog : List String := []
   let some p := env.sigs[self]? | return (none, [])
@@ -401,12 +402,12 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
             D := outs ++ D
           | _ => break
         let cc : CaseCert := { ci, D0, ρ, Γ0, goals }
-        if caseB env P sigs done grp self j V K cc then
+        if caseB env P sigs done grp self j rk V K cc then
           -- 要らない項目を落とす（網羅の葉で型付けできないことがあるため）
           let mut Γm := Γ0.eraseDups
           for e in Γ0.eraseDups do
             let Γt := Γm.erase e
-            if caseB env P sigs done grp self j V K { cc with Γ0 := Γt } then Γm := Γt
+            if caseB env P sigs done grp self j rk V K { cc with Γ0 := Γt } then Γm := Γt
           unless cases.any (fun cc => cc.ci == ci && sub cc.Γ0 Γm) do
             cases := cases ++ [{ cc with Γ0 := Γm }]
         else if dbg then dbgLog := dbgLog ++ [s!"case {ci} j={j} Γ0={dbgL Γ0} ρ={dbgL ρ} goals={goals.map (dbgL ·.ρ)}"]
@@ -430,10 +431,35 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
         let shown := (V.zip qs).map fun (v, t) => s!"{p.names.getD v "_"} = {showPat t}"
         dbgLog := dbgLog ++ [whyMark ++ s!"網羅の木が作れません。行き詰まった入力の形: {", ".intercalate shown}"]
     if let some cov := cov then
-      let pc : PredCert := { V, j, cases, cov }
+      let pc : PredCert := { V, j, r := rk, cases, cov }
       if predB env P sigs done grp self K pc then return (some pc, dbgLog)
       dbgLog := dbgLog ++ [whyMark ++ "作った証明書を核が通しません（作成器の誤り）"]
   return (none, dbgLog)
+
+/-- 群の述語の順位。測る位置 `js` で、群の中の呼び出しの引数が頭の入力と同じ項なら、呼ぶ述語の順位を小さくする
+（同じ項での呼び出しが輪にならなければ決まる）。 -/
+def groupRanks (env : Env) (P : Prolog.Program) (js : List (Nat × Nat)) : Option (List (Nat × Nat × Nat)) :=
+  let edges := js.flatMap fun (i, j) => match env.sigs[i]? with
+    | none => []
+    | some p => (P.filter fun c => symName c.head == some p.name).flatMap fun c =>
+      c.body.filterMap fun g => match g, symName g with
+        | .node _ _ args, some n => match env.sigs.findIdx? (·.name == n) with
+          | some qi => match env.sigs[qi]?, js.lookup qi with
+            | some q, some jq =>
+              let ins := (args.drop q.impl.length).take q.ins.length
+              match ins[jq]?, (headIns p c)[j]? with
+              | some a, some h => if a.same h then some (i, qi) else none
+              | _, _ => none
+            | _, _ => none
+          | none => none
+        | _, _ => none
+  let step (rs : List (Nat × Nat)) : List (Nat × Nat) := rs.map fun (i, r) =>
+    (i, edges.foldl (fun m (a, b) => if a == i then max m ((rs.lookup b).getD 0 + 1) else m) r)
+  let rs := (List.range (js.length + 1)).foldl (fun rs _ => step rs) (js.map fun (i, _) => (i, 0))
+  if edges.all (fun (a, b) => (rs.lookup b).getD 0 < (rs.lookup a).getD 0) &&
+      rs.all (fun (_, r) => r < js.length) then
+    some (js.map fun (i, j) => (i, j, (rs.lookup i).getD 0))
+  else none
 
 /-- 補った節での、述語の番号ごとの呼ぶ述語の番号。 -/
 def progGraph (env : Env) (P : Prolog.Program) : List (List Nat) :=
@@ -460,7 +486,8 @@ def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
     let mut hitCap := false
     let mut lastWhy : List (String × List String) := []
     for js in choices do
-      let certs := js.map fun (i, j) => (i, genPred env P done js i j K)
+      let some jr := groupRanks env P js | continue
+      let certs := jr.map fun (i, j, r) => (i, genPred env P done jr i j r K)
       if certs.any (·.2.2.contains capMark) then hitCap := true
       lastWhy := certs.filterMap fun (i, c) => match env.sigs[i]?, c.1 with
         | some p, none => some (p.name, (c.2.filter (·.startsWith whyMark)).map (·.drop whyMark.length |>.toString))

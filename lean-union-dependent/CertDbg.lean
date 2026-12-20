@@ -20,13 +20,13 @@ def main (args : List String) : IO Unit := do
     for g in gs do
       for (i, pc) in g do
         let some p := src.env.sigs[i]? | continue
-        let (_, log) := Sem.genPred src.env P done (Sem.GroupCert.grp g) i pc.j (dbg := true)
+        let (_, log) := Sem.genPred src.env P done (Sem.GroupCert.grp g) i pc.j pc.r (dbg := true)
         IO.println s!"{p.name} j={pc.j}"
         for l in log do IO.println l
       done := done ++ g.map (·.1)
   if args.length > 2 then
     let some i := src.env.sigs.findIdx? (·.name == args[2]!) | return
     for j in List.range 3 do
-      let (_, log) := Sem.genPred src.env P (List.range i) [(i, j)] i j (dbg := true)
+      let (_, log) := Sem.genPred src.env P (List.range i) [(i, j, 0)] i j (dbg := true)
       IO.println s!"-- j={j}"
       for l in log do IO.println l

@@ -321,14 +321,15 @@ def headOuts (p : Sig) (c : Prolog.Clause) : List Term := match c.head with
   | .node _ _ args => args.drop (p.impl.length + p.ins.length)
   | _ => []
 
-/-- 呼んでよい: 前の群の述語（`done`）か、同じ群（`grp`、述語の番号と測る位置）の述語で、
-その位置 `jq` の引数が、頭の入力の `j` 番目の真部分項の時。`n` 番から後ろは述語の型の引数（`pars`）で、
+/-- 呼んでよい: 前の群の述語（`done`）か、同じ群（`grp`、述語の番号と測る位置と順位）の述語で、
+その位置 `jq` の引数が、頭の入力の `j` 番目の真部分項の時か、同じ項で呼ぶ述語の順位 `rq` が自分の順位 `r` より
+小さい時（大きさと順位の辞書式。順位は群の述語の数より小さい）。`n` 番から後ろは述語の型の引数（`pars`）で、
 名前と、型の局所でない変数の写しが、頭の写し `ρh` と同じ時。 -/
-def callOkB (done : List Nat) (grp : List (Nat × Nat)) (j : Nat) (hIns : List Term) (ρh : Nat → Term)
+def callOkB (done : List Nat) (grp : List (Nat × Nat × Nat)) (j r : Nat) (hIns : List Term) (ρh : Nat → Term)
     (n : Nat) (pars : List (Nat × PredTy)) (qi : Nat) (ins : List Term) (ρ : Nat → Term) : Bool :=
   (decide (qi < n) && (done.contains qi || match grp.lookup qi with
-    | some jq => (match ins[jq]?, hIns[j]? with
-      | some a, some h => properSub a h
+    | some (jq, rq) => decide (rq < grp.length) && (match ins[jq]?, hIns[j]? with
+      | some a, some h => properSub a h || (a.same h && decide (rq < r))
       | _, _ => false)
     | none => false)) ||
   (decide (n ≤ qi) && match pars[qi - n]? with
@@ -478,8 +479,8 @@ def passB (env : Env) (P : Prolog.Program) (K : KParam) (qs : List Sig) (others 
     | _, _ => true
   | none => false
 
-def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat))
-    (self j : Nat) (V : List Nat)
+def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat × Nat))
+    (self j r : Nat) (V : List Nat)
     (K : KParam) (cc : CaseCert) : Bool :=
   match P[cc.ci]?, sigs[self]? with
   | some c, some p =>
@@ -491,7 +492,7 @@ def caseB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     bindsAll ρ p.ins ins && bindsAll ρ p.outs outs &&
     ins.all (detB cc.D0) && V.all (fun v => detB cc.D0 (ρ v)) && wfcB cc.D0 cc.Γ0 &&
     (match bodyB env (sigs ++ parSigs p)
-        (fun qi ins' ρ' w Γ => callOkB done grp j ins ρ sigs.length (sigPars p) qi ins' ρ' &&
+        (fun qi ins' ρ' w Γ => callOkB done grp j r ins ρ sigs.length (sigPars p) qi ins' ρ' &&
           passB env P K (sigs ++ parSigs p) (done.filterMap (sigs[·]?)) (sigPars p) self ρ qi ins' ρ' w Γ)
         K cc.D0 cc.Γ0 c.body cc.goals with
       | some (_, Γ') => (outs.zip p.outs).all fun q => hasB env K.fuel Γ' q.1 (q.2.ty.sub ρ)
@@ -505,11 +506,13 @@ structure PredCert where
   V : List Nat
   /-- 停止性の測り方（入力の何番目の大きさ）。 -/
   j : Nat
+  /-- 群の中の順位（同じ大きさで呼べるのは、順位の小さい述語だけ）。 -/
+  r : Nat := 0
   cases : List CaseCert
   cov : CovCert
   deriving Inhabited
 
-def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat))
+def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (grp : List (Nat × Nat × Nat))
     (self : Nat) (K : KParam)
     (pc : PredCert) : Bool :=
   match sigs[self]? with
@@ -521,7 +524,7 @@ def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
     p.ins.all (fun a => match a.binder with | some b => V.contains b | none => false) &&
     p.implTypes.all (fun a => a.vars.all V.contains) &&
     (sigPars p).all (fun e => V.contains e.1 && (predOuter e.2).all V.contains) &&
-    pc.cases.all (caseB env P sigs done grp self pc.j V K) &&
+    pc.cases.all (caseB env P sigs done grp self pc.j pc.r V K) &&
     covB env (pc.cases.map fun cc => (V.map (ofListTop cc.ρ), cc.Γ0)) K pc.cov V (V.map .var) (inCtx p)
   | none => false
 
@@ -532,7 +535,7 @@ def predB (env : Env) (P : Prolog.Program) (sigs : List Sig) (done : List Nat) (
 
 abbrev GroupCert := List (Nat × PredCert)
 
-def GroupCert.grp (g : GroupCert) : List (Nat × Nat) := g.map fun (i, pc) => (i, pc.j)
+def GroupCert.grp (g : GroupCert) : List (Nat × Nat × Nat) := g.map fun (i, pc) => (i, pc.j, pc.r)
 
 def progB (env : Env) (P : Prolog.Program) (K : KParam) (gs : List GroupCert) : Bool :=
   wfB env && go [] gs &&

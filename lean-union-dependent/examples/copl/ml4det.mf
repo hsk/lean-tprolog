@@ -1,0 +1,229 @@
+-- CoPL の EvalML4 の評価の一意性: 同じ環境で同じ式を評価した値は等しい
+-- 定義は ml4.mf と同じ（定義を共有する仕組みがないので写した）
+#use udep
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type plus[nat, nat, nat]
+
+---------------- pZero
+plus[z, N, N]
+
+plus[N1, N2, N]
+---------------- pSucc
+plus[s[N1], N2, s[N]]
+
+type times[nat, nat, nat]
+
+---------------- tZero
+times[z, N, z]
+
+times[N1, N2, N3]   plus[N2, N3, N4]
+---------------- tSucc
+times[s[N1], N2, N4]
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type minus[nat, nat, nat]
+
+---------------- mZero
+minus[N, z, N]
+
+minus[N1, N2, N]
+---------------- mSucc
+minus[s[N1], s[N2], N]
+
+type lessThan[nat, nat, bool]
+
+---------------- ltZero
+lessThan[z, s[N], tru]
+
+---------------- ltNot
+lessThan[N, z, fls]
+
+lessThan[N1, N2, B]
+---------------- ltSucc
+lessThan[s[N1], s[N2], B]
+
+v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
+env ::= empty | bind[env, v]
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e] | var[nat] | let[e, e] | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
+
+type eval[env, e, v]
+
+---------------- eInt
+eval[C, int[N], N]
+
+---------------- eBool
+eval[C, bol[B], B]
+
+---------------- eVar1
+eval[bind[C, V], var[z], V]
+
+eval[C, var[N], V]
+---------------- eVar2
+eval[bind[C, W], var[s[N]], V]
+
+eval[C, E1, V1]   eval[bind[C, V1], E2, V]
+---------------- eLet
+eval[C, let[E1, E2], V]
+
+---------------- eFun
+eval[C, fun[E], cls[C, E]]
+
+eval[C, E1, cls[C2, E0]]   eval[C, E2, V2]   eval[bind[C2, V2], E0, V]
+---------------- eApp
+eval[C, app[E1, E2], V]
+
+eval[bind[C, rcls[C, E1]], E2, V]
+---------------- eLetRec
+eval[C, letrec[E1, E2], V]
+
+eval[C, E1, rcls[C2, E0]]   eval[C, E2, V2]   eval[bind[bind[C2, rcls[C2, E0]], V2], E0, V]
+---------------- eAppRec
+eval[C, app[E1, E2], V]
+
+---------------- eNil
+eval[C, enil, vnil]
+
+eval[C, E1, V1]   eval[C, E2, V2]
+---------------- eCons
+eval[C, econs[E1, E2], vcons[V1, V2]]
+
+eval[C, E1, vnil]   eval[C, E2, V]
+---------------- eMatchNil
+eval[C, match[E1, E2, E3], V]
+
+eval[C, E1, vcons[V1, V2]]   eval[bind[bind[C, V1], V2], E3, V]
+---------------- eMatchCons
+eval[C, match[E1, E2, E3], V]
+
+eval[C, E1, tru]   eval[C, E2, V]
+---------------- eIfT
+eval[C, ife[E1, E2, E3], V]
+
+eval[C, E1, fls]   eval[C, E3, V]
+---------------- eIfF
+eval[C, ife[E1, E2, E3], V]
+
+eval[C, E1, I1]   eval[C, E2, I2]   plus[I1, I2, I3]
+---------------- ePlus
+eval[C, add[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   minus[I1, I2, I3]
+---------------- eMinus
+eval[C, sub[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   times[I1, I2, I3]
+---------------- eTimes
+eval[C, mul[E1, E2], I3]
+
+eval[C, E1, I1]   eval[C, E2, I2]   lessThan[I1, I2, I3]
+---------------- eLt
+eval[C, less[E1, E2], I3]
+
+-- 値の等しさ
+type eqv[v, v]
+
+---------------- refl
+eqv[V, V]
+
+-- 自然数の等しさ（値の等しさ eqv[v, v] の中では s[A] の A が v になってしまうので分ける）
+type eqn[nat, nat]
+
+---------------- reflN
+eqn[N, N]
+
+eqnS :: E : eqn[A, B] -> eqn[s[A], s[B]]
+eqnS[reflN, reflN]
+
+eqnV :: E : eqn[A, B] -> eqv[A, B]
+eqnV[reflN, refl]
+
+-- 自然数の演算は決まる
+plusUnique :: D1 : plus[A, B, C], D2 : plus[A, B, D] -> eqn[C, D]
+plusUnique[pZero, pZero, reflN]
+plusUnique[pSucc[D1], pSucc[D2], R2] :- plusUnique[D1, D2, R], eqnS[R, R2]
+
+plusAfter :: P1 : plus[A, B, C], P2 : plus[A, Bb, Cb], Q : eqn[B, Bb] -> eqn[C, Cb]
+plusAfter[P1, P2, reflN, R] :- plusUnique[P1, P2, R]
+
+timesUnique :: D1 : times[A, B, C], D2 : times[A, B, D] -> eqn[C, D]
+timesUnique[tZero, tZero, reflN]
+timesUnique[tSucc[T1, P1], tSucc[T2, P2], R] :- timesUnique[T1, T2, Q], plusAfter[P1, P2, Q, R]
+
+minusUnique :: D1 : minus[A, B, C], D2 : minus[A, B, D] -> eqn[C, D]
+minusUnique[mZero, mZero, reflN]
+minusUnique[mSucc[D1], mSucc[D2], R] :- minusUnique[D1, D2, R]
+
+ltUnique :: D1 : lessThan[A, B, C], D2 : lessThan[A, B, D] -> eqv[C, D]
+ltUnique[ltZero, ltZero, refl]
+ltUnique[ltNot, ltNot, refl]
+ltUnique[ltSucc[D1], ltSucc[D2], R] :- ltUnique[D1, D2, R]
+
+-- 部分式の値が等しければ、演算の結果も等しい
+plusCase :: P : plus[I1, I2, I3], Pb : plus[I1b, I2b, I3b], Q1 : eqv[I1, I1b], Q2 : eqv[I2, I2b] -> eqv[I3, I3b]
+plusCase[P, Pb, refl, refl, R] :- plusUnique[P, Pb, N], eqnV[N, R]
+
+minusCase :: P : minus[I1, I2, I3], Pb : minus[I1b, I2b, I3b], Q1 : eqv[I1, I1b], Q2 : eqv[I2, I2b] -> eqv[I3, I3b]
+minusCase[P, Pb, refl, refl, R] :- minusUnique[P, Pb, N], eqnV[N, R]
+
+timesCase :: P : times[I1, I2, I3], Pb : times[I1b, I2b, I3b], Q1 : eqv[I1, I1b], Q2 : eqv[I2, I2b] -> eqv[I3, I3b]
+timesCase[P, Pb, refl, refl, R] :- timesUnique[P, Pb, N], eqnV[N, R]
+
+ltCase :: P : lessThan[I1, I2, I3], Pb : lessThan[I1b, I2b, I3b], Q1 : eqv[I1, I1b], Q2 : eqv[I2, I2b] -> eqv[I3, I3b]
+ltCase[P, Pb, refl, refl, R] :- ltUnique[P, Pb, R]
+
+consCase :: Q1 : eqv[A, Ab], Q2 : eqv[B, Bb] -> eqv[vcons[A, B], vcons[Ab, Bb]]
+consCase[refl, refl, refl]
+
+-- 違う形の値が等しいことはない（節がなくても網羅している）
+absurdCR :: Q : eqv[cls[C1, E1], rcls[C2, E2]], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+absurdRC :: Q : eqv[rcls[C1, E1], cls[C2, E2]], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+absurdTF :: Q : eqv[tru, fls], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+absurdFT :: Q : eqv[fls, tru], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+absurdNC :: Q : eqv[vnil, vcons[A, B]], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+absurdCN :: Q : eqv[vcons[A, B], vnil], D : eval[C3, E3, V], Db : eval[C4, E4, W] -> eqv[V, W]
+
+-- 評価の一意性。帰納法の仮定の出力（値が等しい）で環境を揃えてから、続きの導出で呼ぶ。
+-- 続きの導出は、補助の述語に同じ項のまま渡る（大きさは減らない）ので、補助の述語の順位を上にする。
+letCase :: D : eval[bind[C, V1], E, V], Db : eval[bind[C, V1b], E, Vb], Q : eqv[V1, V1b] -> eqv[V, Vb]
+letCase[D, Db, refl, R] :- evalUnique[D, Db, R]
+
+appCase :: D : eval[bind[C2, V2], E0, V], Db : eval[bind[C2b, V2b], E0b, Vb], Q1 : eqv[cls[C2, E0], cls[C2b, E0b]], Q2 : eqv[V2, V2b] -> eqv[V, Vb]
+appCase[D, Db, refl, refl, R] :- evalUnique[D, Db, R]
+
+appRecCase :: D : eval[bind[bind[C2, rcls[C2, E0]], V2], E0, V], Db : eval[bind[bind[C2b, rcls[C2b, E0b]], V2b], E0b, Vb], Q1 : eqv[rcls[C2, E0], rcls[C2b, E0b]], Q2 : eqv[V2, V2b] -> eqv[V, Vb]
+appRecCase[D, Db, refl, refl, R] :- evalUnique[D, Db, R]
+
+matchCase :: D : eval[bind[bind[C, V1], V2], E, V], Db : eval[bind[bind[C, V1b], V2b], E, Vb], Q : eqv[vcons[V1, V2], vcons[V1b, V2b]] -> eqv[V, Vb]
+matchCase[D, Db, refl, R] :- evalUnique[D, Db, R]
+
+evalUnique :: D1 : eval[C, E, V], D2 : eval[C, E, W] -> eqv[V, W]
+evalUnique[eInt, eInt, refl]
+evalUnique[eBool, eBool, refl]
+evalUnique[eVar1, eVar1, refl]
+evalUnique[eVar2[D], eVar2[Db], R] :- evalUnique[D, Db, R]
+evalUnique[eLet[D1, D2], eLet[D1b, D2b], R] :- evalUnique[D1, D1b, Q], letCase[D2, D2b, Q, R]
+evalUnique[eFun, eFun, refl]
+evalUnique[eApp[D1, D2, D3], eApp[D1b, D2b, D3b], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], appCase[D3, D3b, Q1, Q2, R]
+evalUnique[eApp[D1, D2, D3], eAppRec[D1b, D2b, D3b], R] :- evalUnique[D1, D1b, Q], absurdCR[Q, D3, D3b, R]
+evalUnique[eAppRec[D1, D2, D3], eApp[D1b, D2b, D3b], R] :- evalUnique[D1, D1b, Q], absurdRC[Q, D3, D3b, R]
+evalUnique[eAppRec[D1, D2, D3], eAppRec[D1b, D2b, D3b], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], appRecCase[D3, D3b, Q1, Q2, R]
+evalUnique[eLetRec[D], eLetRec[Db], R] :- evalUnique[D, Db, R]
+evalUnique[eNil, eNil, refl]
+evalUnique[eCons[D1, D2], eCons[D1b, D2b], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], consCase[Q1, Q2, R]
+evalUnique[eMatchNil[D1, D2], eMatchNil[D1b, D2b], R] :- evalUnique[D2, D2b, R]
+evalUnique[eMatchNil[D1, D2], eMatchCons[D1b, D2b], R] :- evalUnique[D1, D1b, Q], absurdNC[Q, D2, D2b, R]
+evalUnique[eMatchCons[D1, D2], eMatchNil[D1b, D2b], R] :- evalUnique[D1, D1b, Q], absurdCN[Q, D2, D2b, R]
+evalUnique[eMatchCons[D1, D2], eMatchCons[D1b, D2b], R] :- evalUnique[D1, D1b, Q], matchCase[D2, D2b, Q, R]
+evalUnique[eIfT[D1, D2], eIfT[D1b, D2b], R] :- evalUnique[D2, D2b, R]
+evalUnique[eIfT[D1, D2], eIfF[D1b, D2b], R] :- evalUnique[D1, D1b, Q], absurdTF[Q, D2, D2b, R]
+evalUnique[eIfF[D1, D2], eIfT[D1b, D2b], R] :- evalUnique[D1, D1b, Q], absurdFT[Q, D2, D2b, R]
+evalUnique[eIfF[D1, D2], eIfF[D1b, D2b], R] :- evalUnique[D2, D2b, R]
+evalUnique[ePlus[D1, D2, P], ePlus[D1b, D2b, Pb], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], plusCase[P, Pb, Q1, Q2, R]
+evalUnique[eMinus[D1, D2, P], eMinus[D1b, D2b, Pb], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], minusCase[P, Pb, Q1, Q2, R]
+evalUnique[eTimes[D1, D2, P], eTimes[D1b, D2b, Pb], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], timesCase[P, Pb, Q1, Q2, R]
+evalUnique[eLt[D1, D2, P], eLt[D1b, D2b, Pb], R] :- evalUnique[D1, D1b, Q1], evalUnique[D2, D2b, Q2], ltCase[P, Pb, Q1, Q2, R]
