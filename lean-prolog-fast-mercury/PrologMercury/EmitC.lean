@@ -25,6 +25,8 @@ structure Ctx where
   peano : Option (Nat × Nat)
   /-- レジスタをフレーム（`f->r[..]`）に置く（段 3 の区切った関数の中）。 -/
   frame : Bool := false
+  /-- 末尾呼び出し（段 4）を使う。 -/
+  tail : Bool := true
 
 structure ES where
   tmp : Nat := 0
@@ -151,26 +153,92 @@ def sigArgs (p : Proc) : String :=
   let xs := (List.range nin).map (s!"W i{·}") ++ (List.range nout).map (s!"W *o{·}")
   ", ".intercalate xs
 
+partial def expRegs : Exp → List Nat
+  | .reg r => [r]
+  | .const _ => []
+  | .fn _ es => es.toList.flatMap expRegs
+
+/-- 出力の式を、最後の呼び出しの出力（穴 `holes`）を空けたまま作る（段 4）。
+返すのは（C の式、先に実行する文、穴のレジスタと書き込む場所）。穴が自然数の中にあれば作れない。 -/
+partial def holeExp (c : Ctx) (holes : List Nat) (e : Exp) :
+    EM (Option (String × List String × List (Nat × String))) := do
+  if !(expRegs e).any holes.contains then return some (← expC c e, [], [])
+  match e with
+  | .fn f es =>
+    let g := c.g f
+    if c.isZ g || c.isS g || es.isEmpty then return none
+    let t ← fresh
+    let mut stmts := [s!"W *{t} = ALLOC({es.size} + HDR);"]
+    let mut addrs := []
+    for (a, i) in es.toList.zipIdx do
+      match a with
+      | .reg r =>
+        if holes.contains r then addrs := addrs ++ [(r, s!"&{t}[{i} + HDR]")]
+        else stmts := stmts ++ [s!"{t}[{i} + HDR] = {c.reg r};"]
+      | _ =>
+        let some (x, st, ad) ← holeExp c holes a | return none
+        stmts := stmts ++ st ++ [s!"{t}[{i} + HDR] = {x};"]
+        addrs := addrs ++ ad
+    return some (s!"MKP({t}, {g})", stmts, addrs)
+  | _ => return none
+
+/-- 最後の呼び出しを末尾呼び出しにする（段 4。Mercury の last call modulo constructor）。
+最後の呼び出しの出力がどれも新しいレジスタで、節の出力にちょうど 1 度ずつ現れるなら、出力の構成子を先に作り、
+呼ぶ手続きに穴の場所を渡して、結果をそのまま返す。 -/
+def lastCallC (c : Ctx) (cl : Code) (q : Nat) (is : Array Exp) (os : Array Pat) : EM (Option (List String)) := do
+  let some holes := os.toList.mapM (fun | .bind r => some r | _ => none) | return none
+  if holes.eraseDups.length != holes.length then return none
+  let occ := cl.outs.toList.flatMap expRegs
+  if !holes.all (fun r => occ.count r == 1) then return none
+  -- 入力や前の命令にも出てこない（新しいレジスタ）
+  if is.toList.flatMap expRegs |>.any holes.contains then return none
+  let mut stmts := []
+  let mut addrs : List (Nat × String) := []
+  for (e, k) in cl.outs.toList.zipIdx do
+    match e with
+    | .reg r =>
+      if holes.contains r then addrs := addrs ++ [(r, s!"o{k}")]
+      else stmts := stmts ++ [s!"*o{k} = {c.reg r};"]
+    | _ =>
+      let some (x, st, ad) ← holeExp c holes e | return none
+      stmts := stmts ++ st ++ [s!"*o{k} = {x};"]
+      addrs := addrs ++ ad
+  let es ← is.toList.mapM (expC c)
+  let outs := holes.map fun r => (addrs.lookup r).getD "NULL"
+  return some (stmts ++ [s!"return {pName q}({", ".intercalate (es ++ outs)}) ? 1 : 2;"])
+
 def clauseC (c : Ctx) (pid k : Nat) (cl : Code) : EM String := do
   let p := c.P.procs[pid]!
+  -- 最初の呼び出しの結果を使い回す節があるか（なければ `sh` を使わない）
+  let sharing := p.clauses.toList.zipIdx.any fun (d, i) => d.share.any (· != i)
   modify fun s => { s with tmp := 0 }
   let regs := if cl.nregs == 0 then "" else s!"  W {", ".intercalate ((List.range cl.nregs).map (s!"r{·}"))};\n"
   let mut lines : List String := []
   for (j, pt) in cl.head do
     lines := lines ++ (← patC c s!"i{j}" pt "nomatch")
   let mut first := true
-  for ins in cl.body do
-    match ins, first with
+  let mut tail := false
+  for (ins, n) in cl.body.toList.zipIdx do
+    let last := n + 1 == cl.body.size
+    if let .call q is os := ins then
+      if c.tail && last && !(first && sharing) then
+        if let some ls ← lastCallC c cl q is os then
+          lines := lines ++ ls
+          tail := true
+          break
+    match ins, first && sharing with
     | .call q is os, true =>
       lines := lines ++ (← callC c q is os (some (k, cl.share.getD k)) "fail")
     | i, true =>
       lines := lines ++ [s!"sh->d = {k};"] ++ (← instrC c "fail" i)
     | i, false => lines := lines ++ (← instrC c "fail" i)
     first := false
-  for (e, o) in cl.outs.toList.zipIdx do
-    lines := lines ++ [s!"*o{o} = {← expC c e};"]
+  if !tail then
+    for (e, o) in cl.outs.toList.zipIdx do
+      lines := lines ++ [s!"*o{o} = {← expC c e};"]
+    lines := lines ++ ["return 1;"]
   let sig := sigArgs p ++ (if p.mode.size > 0 then ", " else "") ++ "Sh *sh"
-  return s!"static inline int {clauseName pid k}({sig}) \{\n{regs}{String.join (lines.map (s!"  {·}\n"))}  return 1;\nnomatch: return 0;\nfail: return 2;\n}\n"
+  return s!"static inline int {clauseName pid k}({sig}) \{\n{regs}{String.join (lines.map (s!"  {·}\n"))}nomatch: return 0;\nfail: return 2;\n}\n"
 
 def procC (c : Ctx) (pid : Nat) : EM String := do
   let p := c.P.procs[pid]!
@@ -336,10 +404,10 @@ def peanoIds (P : Prog) (peano : Option (String × String)) : Option (Nat × Nat
 - `run 個数 [手数]`: 問い合わせごとに `Q 番号`、答えごとに `A 値…`、終われば `E`、打ち切れば `X 理由` を出す。
   値は前置の語の列で、`n数`（自然数）、`c番号`（引数のない構成子）、`p番号`（続けて引数）。
   打ち切るのは、手数（手続きの呼び出しの数）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
-def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000) :
-    String := Id.run do
+def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
+    (tail : Bool := true) : String := Id.run do
   let pz := peanoIds P peano
-  let c : Ctx := { P, peano := pz }
+  let c : Ctx := { P, peano := pz, tail }
   let ps := (qs.flatMap fun (_, q) => reach P q).eraseDups.mergeSort (· ≤ ·)
   let (body, st) := (do
     let a ← procsC c ps
@@ -349,8 +417,8 @@ def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × Stri
   let maxAr := arity.foldl max 0
   let mks := String.join ((List.range (maxAr + 1)).filter (· > 0) |>.map fun n =>
     let ps := (List.range n).map (s!"W a{·}")
-    let sets := String.join ((List.range n).map fun i => s!" p[{i + 1}] = a{i};")
-    s!"static inline W mk{n}(W f, {", ".intercalate ps}) \{ W *p = ALLOC({n + 1}); p[0] = f;{sets} return (W)p; }\n")
+    let sets := String.join ((List.range n).map fun i => s!" p[{i} + HDR] = a{i};")
+    s!"static inline W mk{n}(W f, {", ".intercalate ps}) \{ W *p = ALLOC({n} + HDR);{sets} return MKP(p, f); }\n")
   let (zg, sg) := pz.getD (1000000000, 1000000000)
   let names := ", ".intercalate (P.names.toList.map fun (l, _) => cStr (labelName l))
   let ars := ", ".intercalate (arity.toList.map toString)
@@ -369,8 +437,20 @@ typedef uintptr_t W;
 #define ISNAT(x) (((x) & 3) == 1)
 #define NAT(k) ((((W)(k)) << 2) | 1)
 #define CON(f) ((((W)(f)) << 2) | 3)
+{if P.names.size ≥ 65536 then "#define USE_HDR\n" else ""}/* 段 4: 構成子の番号はポインタの上位 16 ビット（セルは引数だけ）。
+   -DUSE_HDR か Boehm GC（上位ビットのあるポインタを見つけられない）では、セルの先頭の語に置く（段 3 まで） */
+#if defined(USE_GC) || defined(USE_HDR)
+#define HDR 1
 #define TAG(x) (((W *)(x))[0])
-#define ARG(x, i) (((W *)(x))[(i) + 1])
+#define CELL(x) ((W *)(x))
+#define MKP(p, f) ((p)[0] = (f), (W)(p))
+#else
+#define HDR 0
+#define TAG(x) ((x) >> 48)
+#define CELL(x) ((W *)((x) & ((((W)1) << 48) - 1)))
+#define MKP(p, f) ((W)(p) | (((W)(f)) << 48))
+#endif
+#define ARG(x, i) (CELL(x)[(i) + HDR])
 #define ZG {zg}
 #define SG {sg}
 static const char *NAMES[] = \{{names}};

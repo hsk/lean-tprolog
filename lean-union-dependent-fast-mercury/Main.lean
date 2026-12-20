@@ -5,10 +5,10 @@ open UDep Prolog Mixfix
 /-!
 # udmc: 型を使って C に翻訳する（試作）
 
-`udmc 例.mf 出力.c [回数] [--untyped]`
+`udmc 例.mf 出力.c [回数] [--untyped] [--no-tail]`
 
 例のファイルを検査し（型の検査を通らなければ書き出さない。段 2 の表現は型の検査が前提）、
-翻訳できる問い合わせを C に書き出す。`--untyped` は段 1 の表現（自然数を数にしない）。
+翻訳できる問い合わせを C に書き出す。`--untyped` は段 1 の表現（自然数を数にしない）。`--no-tail` は末尾呼び出し（段 4）を使わない。
 標準出力には、lean-prolog-fast-mercury の版の時間（7 回の最小）と答えを、C の版と同じ形で出す。
 -/
 
@@ -20,10 +20,11 @@ open UDep Prolog Mixfix
 
 def main (args : List String) : IO UInt32 := do
   let untyped := args.contains "--untyped"
-  let (path, out, reps) ← match args.filter (· != "--untyped") with
+  let noTail := args.contains "--no-tail"
+  let (path, out, reps) ← match args.filter (fun a => a != "--untyped" && a != "--no-tail") with
     | [p, o] => pure (p, o, 1000)
     | [p, o, n] => pure (p, o, n.toNat!)
-    | _ => IO.eprintln "使い方: udmc 例.mf 出力.c [回数] [--untyped]"; return 2
+    | _ => IO.eprintln "使い方: udmc 例.mf 出力.c [回数] [--untyped] [--no-tail]"; return 2
   let text ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
   let files ← UDep.collectFiles dir [dir, "../lean-union-dependent/lib", "../lean-mixfix/lib"] text
@@ -58,6 +59,6 @@ def main (args : List String) : IO UInt32 := do
         | none => "no"
       IO.println s!"{i} {(Float.ofNat t / 1000).toString} us {s}"
     | .error e => IO.eprintln s!"問い合わせ {i}: 翻訳しない（{e}）"
-  let c := PrologMercury.C.program prog ok (peano.map fun p => (p.zero, p.succ)) reps
+  let c := PrologMercury.C.program prog ok (peano.map fun p => (p.zero, p.succ)) reps (tail := !noTail)
   IO.FS.writeFile out c
   return 0
