@@ -1,4 +1,4 @@
-# 進捗（2026-12-20）
+# 進捗（2026-12-21）
 
 計画は [README.md](README.md)、細かい経緯は [NOTES.md](NOTES.md)。
 
@@ -22,11 +22,11 @@
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
 | 5 | [lean-twelf](lean-twelf/)（試作。lean-union-dependent の土台になった） | 40% | 0% | 0% |
 | 5 | [lean-union-dependent](lean-union-dependent/) | 75% | 75% | 70% |
-| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/)、[lean-prolog-fast-mercury](lean-prolog-fast-mercury/)、[lean-union-dependent-fast-mercury](lean-union-dependent-fast-mercury/) | 15% | — | 10% |
+| 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/)、[lean-prolog-fast-mercury](lean-prolog-fast-mercury/)、[lean-union-dependent-fast-mercury](lean-union-dependent-fast-mercury/) | 60% | 0% | 60% |
 
 1〜4 の段は、どれも README の「終わりの条件」を満たしている。5 の段（union と依存型）も、核の健全性と Curry–Howard の対応まで証明し、論文の草稿が一通りそろった。
 
-**5 つの段の合計: 約 75%。** その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）を含めた全体では、**約 30%**。その先はまだ手を付けていない。
+**5 つの段の合計: 約 75%。** その先（ブートストラップ、高速化、6502 と Z80 のコンパイラ）を含めた全体では、**約 35%**。高速化は Mercury の手法と C への翻訳まで済んだ（下の「高速化」）。ブートストラップと 6502・Z80（応用で別問題）はまだ手を付けていない。
 
 ## 1. lean-mixfix（構文）
 
@@ -94,6 +94,13 @@
   - 残り: Prolog の探索が答えを見つけること（実行系の完全性）、読み込みの証明、`⊩` の条件（`realReadyB`）を読み込みの性質として示すこと。
 - **論文**（[paper-draft.md](lean-union-dependent/paper-draft.md)）: 全部の節がある。題名と主張 5 つは決めた。関連研究（LFR、LF∆、Bull、Dunfield、Nuprl の Hickey と Kopylov、Cedille、Wang–Nadathur）を読み、時間を測り直した。「草稿の残り」は空。
   - 足りないもの: 人が読んで確かめること、表現の十分性の議論、今後（§12）のうち論文の主張に効くもの。
+
+## 高速化
+
+- **実装**: Mercury の手法（モード、索引、決定性、switch）と C への翻訳。型の検査を通ったプログラムでは自然数を機械の整数で持ち、使わない導出は作らない。`ludep --native` で使える。fib 10 で 13.6 ms → 9.7 μs（Mercury 37 μs、SWI 403 μs）。lean-union-dependent-fast-mercury の段 1〜5 はすべて済んだ。
+  - 残り: 答えに論理変数が残る問い合わせと、述語を受け取る述語の `call` は C にできない（今までの実行系で実行する）。lean-mixfix-schema-fast はメモだけ。インライン展開などの残りの手法。
+- **証明**: なし。モードの解析の健全性、Peano の表現にしてよいこと（型による推論）は、例で答えが一致することだけ確かめた。
+- **論文**: 技術報告（[tech-report.md](lean-union-dependent-fast-mercury/tech-report.md)）と、lean-union-dependent の草稿の §9.2。Mercury の論文 2 本は読んだ。
 
 ## Opus に頼むところ
 
