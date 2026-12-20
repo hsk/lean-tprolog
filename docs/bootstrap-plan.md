@@ -46,7 +46,7 @@
 名前の案のメモ:
 
 - 表記（lean-mixfix の式）: 最初は「C 式」（C 言語っぽい式、compact expression）と呼ぼうとしていた（本人の話、2026-12-21）。S 式と対になる名前。ただ compact は論理の「コンパクト性定理」や位相の「コンパクト」と重なり、このプロジェクトでは合わない気もする（同日）。ほかの候補: M 式（McCarthy の M 式。Lisp の表の書き方として計画されたもの。由来は合うが、既にある意味と重なる）、O 式（operator expression）。本人は M 式がふさわしいと考えている。
-- `::=` の型とスキーマの言語: MBNF（数学的な BNF）も候補（本人）。ただし MBNF（Math-BNF）は既に論文で使われている名前で、理論計算機科学の論文の BNF 風の書き方を指す（arXiv:1806.08771。ESOP 2012 の 30 本中 19 本、POPL 2017 の 45 本中 44 本が使い、読み方を定めた文書がないと指摘）。同じものを指すので、名前を借りて「MBNF に機械の意味を与えた」と言える。lean-mixfix-schema の草稿の関連研究の候補。
+- `::=` の型とスキーマの言語: MBNF（数学的な BNF）も候補（本人）。ただし MBNF（Math-BNF）は既に論文で使われている名前で、理論計算機科学の論文の BNF 風の書き方を指す（D. Feller, J. B. Wells, F. Kamareddine, S. Carlier. What Does This Notation Mean Anyway? arXiv:1806.08771, 2018。D. Quinlan, J. B. Wells, F. Kamareddine. BNF-Style Notation as It Is Actually Used. *CICM 2019*, LNCS 11617, 187–204。Heriot-Watt 大学（スコットランド）の研究。ESOP 2012 の 30 本中 19 本、POPL 2017 の 45 本中 44 本が使い、読み方を定めた文書がないと指摘。数式の記号の並べ方（syntactic math text）として定義を提案）。同じものを指すので、名前を借りて「MBNF に機械の意味を与えた」と言える。lean-mixfix-schema の草稿の関連研究の候補。
 
 ## 段
 
