@@ -155,4 +155,4 @@
 - 節の実行の跡を証明の項にする（節の名前が構成子）。
 - エフェクトのハンドラは追加で渡す継続にする。敵の動きは `repeat`、`forever`、`on hit`、`become`、必要なら `every` で書く。
 - メモリ（2026-12-20 の話）: GC は持たず、問い合わせごとの領域（積んで丸ごと捨てる）と、型で形の決まった DB の 2 本立て。ゲームは 1 フレーム = 1 問い合わせ（`frame :: 状態, 入力 -> 状態` を total で det と検査）、持ち越す状態だけを DB に写す。6502 と Z80 では DB を型から決まる固定の表（ゼロページや配列）にする。止まらないループは、末尾呼び出しの境目で持ち越す引数だけを新しい領域に写す（値は書き換えない木で循環がなく、根と形は型で分かる。共有は転送先を書くか諦める）。手続きの中だけで使う値は、型とモードで出力に入らないと分かれば戻る時に捨てられる。
-- 実行系の共通化（2026-12-20 の話）: lean-prolog、lean-union、lean-union-poly、lean-union-dependent は、どれも Prolog の節（`Prolog.Program`）と問い合わせを `solve` で実行している。実行の入り口を 1 つにし、素直な版、速い版、Mercury 方式（Lean の中と C）を、型やモードの情報があれば速いものを選ぶ形にすれば、実行系を替えるだけで全部が速くなる。
+- 実行系の共通化（2026-12-20 に作った。`PrologMercury.runBest`。lunion、lpoly、ludep と、lean-prolog-fast-mercury の速い `lprolog` がこれで実行する。lean-prolog の `lprolog` は仕様のまま。どれも `--slow` で素直な版。例 59 個で出力の違い 0 件）: lean-prolog、lean-union、lean-union-poly、lean-union-dependent は、どれも Prolog の節（`Prolog.Program`）と問い合わせを `solve` で実行している。実行の入り口を 1 つにし、素直な版、速い版、Mercury 方式（Lean の中と C）を、型やモードの情報があれば速いものを選ぶ形にすれば、実行系を替えるだけで全部が速くなる。

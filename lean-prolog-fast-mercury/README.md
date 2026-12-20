@@ -25,6 +25,20 @@ programming language*, JLP 29 (1996)、同じ著者の *Determinism analysis in 
 Mercury はモードと決定性をプログラマが宣言し、コンパイラが確かめる。ここでは宣言がないので、
 問い合わせからモードを推論し（呼ぶ時点で値の決まった引数が入力）、決定性も推論する。
 
+## 実行の共通の入り口（2026-12-20）
+
+`PrologMercury.runBest`（`PrologMercury/Exec.lean`）が、問い合わせごとに使える中でいちばん速い実行系を選ぶ。
+Mercury 方式（翻訳できる時）→ 速い版（翻訳できない時、深さの上限 30 万段で打ち切った時）→
+素直な版（`assertz`、`catch`、ファイル、実行の跡、`--slow`）。lean-union の `lunion`、lean-union-poly の `lpoly`、
+lean-union-dependent の `ludep` はこれで実行する。lean-prolog の `lprolog` は仕様として素直な版のまま残し、
+同じ使い方の速い `lprolog` をこのパッケージに置いた（`lake exe lprolog [--slow] 例.mf`）。
+
+4 つの言語の例 59 個を、速い入り口と `--slow` で実行して出力を比べ、53 個が一致、違いは 0 件
+（残りの 6 個は CoPL の大きい例で、素直な版が 60 秒で終わらない。`mercbench` で速い版と答えが同じことを確かめた）。
+
+深さの上限は、Lean のスタックを使い切らないため（継続で実行する部分は、答えのたびにスタックを積む）。
+測った時、100 万段は通り、300 万段で溢れた。
+
 ## 作ったもの（2026-12-20）
 
 `PrologMercury/Compile.lean`（モードの解析と翻訳）、`PrologMercury/Run.lean`（実行）。

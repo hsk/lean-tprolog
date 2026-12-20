@@ -15,3 +15,8 @@ path = "../lean-prolog-fast"
 
 [[lean_lib]]
 name = "PrologMercury"
+
+# lean-prolog の lprolog と同じ。実行は共通の入り口（`PrologMercury.runBest`）で速いものを選ぶ
+[[lean_exe]]
+name = "lprolog"
+root = "Main"

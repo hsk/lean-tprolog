@@ -73,3 +73,9 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 ## 論文の草稿
 
 [paper-draft.md](paper-draft.md)
+
+## 実行（2026-12-20）
+
+問い合わせは共通の入り口（lean-prolog-fast-mercury の `PrologMercury.runBest`）で実行する。モードが決まる問い合わせは
+Mercury 方式、決まらなければ速い版（lean-prolog-fast）、それも使えなければ素直な版（lean-prolog）。
+`lunion --slow` で素直な版。答えと順はどれも同じ（例で確かめた）。

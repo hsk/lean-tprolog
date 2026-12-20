@@ -24,3 +24,12 @@ root = "Main"
 [[lean_exe]]
 name = "test"
 root = "Test"
+
+# 問い合わせの実行は共通の入り口（lean-prolog-fast-mercury の `PrologMercury.runBest`）で速いものを選ぶ
+[[require]]
+name = "prolog-fast"
+path = "../lean-prolog-fast"
+
+[[require]]
+name = "prolog-mercury"
+path = "../lean-prolog-fast-mercury"

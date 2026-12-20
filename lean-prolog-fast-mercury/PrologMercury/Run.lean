@@ -21,14 +21,19 @@ structure Opts where
   det : Bool := true
   /-- 最初の呼び出しが同じ節で、その結果を使い回す。 -/
   share : Bool := true
+  /-- 呼び出しの深さの上限（Lean のスタックを使い切らないため）。越えたら打ち切り。
+  2026-12-20 に測った時、100 万段は通り、300 万段で溢れた（`lprolog -q`、macOS、ulimit -s 8 MB）。 -/
+  maxDepth : Nat := 300000
   deriving Inhabited
 
 /-- 集めた答え。上限に達したら、継続は先に進まない。 -/
 structure Ans where
   got : Array (Array V) := #[]
   limit : Nat
+  /-- 深さの上限で打ち切った。 -/
+  stopped : Bool := false
 
-@[inline] def Ans.done (a : Ans) : Bool := a.got.size ≥ a.limit
+@[inline] def Ans.done (a : Ans) : Bool := a.got.size ≥ a.limit || a.stopped
 
 partial def build (regs : Array V) : Exp → V
   | .reg r => regs[r]!
@@ -73,13 +78,30 @@ def matchAll (regs : Array V) (vs : Array V) (ps : Array Pat) : Option (Array V)
     | none => p.all
   else p.all
 
+/-- 答えが高々 1 つの手続きの結果。`stop` は深さの上限で打ち切った。 -/
+inductive DR where
+  | ok (vs : Array V)
+  | no
+  | stop
+  deriving Inhabited
+
+@[inline] def DR.then (r : DR) (f : Array V → DR) : DR :=
+  match r with
+  | .ok vs => f vs
+  | r => r
+
+@[inline] def ofOpt : Option (Array V) → DR
+  | some v => .ok v
+  | none => .no
+
 mutual
 
-/-- 答えが高々 1 つの手続きを呼ぶ。 -/
-partial def runD (o : Opts) (P : Prog) (pid : Nat) (args : Array V) : Option (Array V) := Id.run do
+/-- 答えが高々 1 つの手続きを呼ぶ。`d` は呼び出しの深さ。 -/
+partial def runD (o : Opts) (P : Prog) (pid : Nat) (args : Array V) (d : Nat) : DR := Id.run do
+  if d > o.maxDepth then return .stop
   let p := P.procs[pid]!
   -- 直前に最初の呼び出しまで進んだ節と、その呼び出しの結果
-  let mut last : Option (Nat × Option (Array V)) := none
+  let mut last : Option (Nat × DR) := none
   for ci in cands o p args do
     let c := p.clauses[ci]!
     match headMatch c args with
@@ -88,47 +110,50 @@ partial def runD (o : Opts) (P : Prog) (pid : Nat) (args : Array V) : Option (Ar
       let r := match c.share, last, c.body[0]? with
         | some i, some (i', res), some (Instr.call _ _ outs) =>
           if o.share && i == i' then
-            some (res, (res.bind fun os => (matchAll regs os outs).bind (bodyD o P c.body 1)))
+            some (res, res.then fun os => (ofOpt (matchAll regs os outs)).then (bodyD o P c.body 1 · d))
           else none
         | _, _, _ => none
       let (res, out) ← match r with
         | some x => pure x
         | none => match c.body[0]? with
           | some (Instr.call q ins outs) =>
-            let res := runD o P q (ins.map (build regs))
-            pure (res, res.bind fun os => (matchAll regs os outs).bind (bodyD o P c.body 1))
-          | _ => pure (none, bodyD o P c.body 0 regs)
+            let res := runD o P q (ins.map (build regs)) (d + 1)
+            pure (res, res.then fun os => (ofOpt (matchAll regs os outs)).then (bodyD o P c.body 1 · d))
+          | _ => pure (.no, bodyD o P c.body 0 regs d)
       if c.body.size > 0 then last := some (ci, res)
       match out with
-      | some regs => return some (c.outs.map (build regs))
-      | none => if p.excl then return none
-  return none
+      | .ok regs => return .ok (c.outs.map (build regs))
+      | .stop => return .stop
+      | .no => if p.excl then return .no
+  return .no
 
-partial def bodyD (o : Opts) (P : Prog) (body : Array Instr) (i : Nat) (regs : Array V) :
-    Option (Array V) :=
+partial def bodyD (o : Opts) (P : Prog) (body : Array Instr) (i : Nat) (regs : Array V) (d : Nat) : DR :=
   if h : i < body.size then
     match body[i] with
     | .call q ins outs =>
-      match runD o P q (ins.map (build regs)) with
-      | some os => (matchAll regs os outs).bind (bodyD o P body (i + 1))
-      | none => none
-    | .eq e p => (matchP regs (build regs e) p).bind (bodyD o P body (i + 1))
-    | .neq a b => if (build regs a).beq (build regs b) then none else bodyD o P body (i + 1) regs
-    | .fail => none
-  else some regs
+      (runD o P q (ins.map (build regs)) (d + 1)).then fun os =>
+        (ofOpt (matchAll regs os outs)).then (bodyD o P body (i + 1) · d)
+    | .eq e p => (ofOpt (matchP regs (build regs e) p)).then (bodyD o P body (i + 1) · d)
+    | .neq a b => if (build regs a).beq (build regs b) then .no else bodyD o P body (i + 1) regs d
+    | .fail => .no
+  else .ok regs
 
 end
 
+/-- 継続: 答え、集めた答え、今の深さ。 -/
+abbrev K := Array V → Ans → Nat → Ans
+
 mutual
 
-/-- 手続きを呼び、答えごとに `k` を呼ぶ。 -/
-partial def runN (o : Opts) (P : Prog) (pid : Nat) (args : Array V)
-    (k : Array V → Ans → Ans) (acc : Ans) : Ans :=
+/-- 手続きを呼び、答えごとに `k` を呼ぶ。継続の呼び出しも Lean のスタックを積むので、深さに数える。 -/
+partial def runN (o : Opts) (P : Prog) (pid : Nat) (args : Array V) (k : K) (acc : Ans) (d : Nat) : Ans :=
+  if d > o.maxDepth then { acc with stopped := true } else
   let p := P.procs[pid]!
   if o.det && p.amo then
-    match runD o P pid args with
-    | some os => k os acc
-    | none => acc
+    match runD o P pid args d with
+    | .ok os => k os acc (d + 1)
+    | .no => acc
+    | .stop => { acc with stopped := true }
   else Id.run do
     let mut acc := acc
     for ci in cands o p args do
@@ -136,37 +161,40 @@ partial def runN (o : Opts) (P : Prog) (pid : Nat) (args : Array V)
       match headMatch c args with
       | none => continue
       | some regs =>
-        acc := bodyN o P c.body 0 regs (fun regs => k (c.outs.map (build regs))) acc
+        acc := bodyN o P c.body 0 regs (fun regs acc d => k (c.outs.map (build regs)) acc (d + 1)) acc (d + 1)
         if acc.done then return acc
     return acc
 
 partial def bodyN (o : Opts) (P : Prog) (body : Array Instr) (i : Nat) (regs : Array V)
-    (k : Array V → Ans → Ans) (acc : Ans) : Ans :=
+    (k : K) (acc : Ans) (d : Nat) : Ans :=
   if h : i < body.size then
     match body[i] with
     | .call q ins outs =>
-      runN o P q (ins.map (build regs)) (fun os acc =>
+      runN o P q (ins.map (build regs)) (fun os acc d =>
         match matchAll regs os outs with
-        | some regs => bodyN o P body (i + 1) regs k acc
-        | none => acc) acc
+        | some regs => bodyN o P body (i + 1) regs k acc (d + 1)
+        | none => acc) acc (d + 1)
     | .eq e p =>
       match matchP regs (build regs e) p with
-      | some regs => bodyN o P body (i + 1) regs k acc
+      | some regs => bodyN o P body (i + 1) regs k acc d
       | none => acc
-    | .neq a b => if (build regs a).beq (build regs b) then acc else bodyN o P body (i + 1) regs k acc
+    | .neq a b => if (build regs a).beq (build regs b) then acc else bodyN o P body (i + 1) regs k acc d
     | .fail => acc
-  else k regs acc
+  else k regs acc (d + 1)
 
 end
 
 partial def toTerm (P : Prog) : V → Term
   | .mk f as => .node none (P.names[f]!.1) (as.toList.map (toTerm P))
 
-/-- 翻訳できた問い合わせを実行する。 -/
-def exec (o : Opts) (P : Prog) (q : Code) (limit : Nat) : Array (Array V) :=
+/-- 翻訳できた問い合わせを実行する。深さの上限で打ち切ったら `none`。 -/
+def exec? (o : Opts) (P : Prog) (q : Code) (limit : Nat) : Option (Array (Array V)) :=
   let acc := bodyN o P q.body 0 (Array.replicate q.nregs default)
-    (fun regs acc => { acc with got := acc.got.push (q.outs.map (build regs)) }) { limit }
-  acc.got
+    (fun regs acc _ => { acc with got := acc.got.push (q.outs.map (build regs)) }) { limit } 0
+  if acc.stopped then none else some acc.got
+
+def exec (o : Opts) (P : Prog) (q : Code) (limit : Nat) : Array (Array V) :=
+  (exec? o P q limit).getD #[]
 
 /-- `PrologFast.solve` と同じ形。翻訳できなければ速い版で実行する。 -/
 def solve (o : Opts) (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 10)
@@ -174,7 +202,9 @@ def solve (o : Opts) (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 1
   match compileQuery P nvars goal with
   | .error _ => PrologFast.solve P nvars goal limit fuel
   | .ok (prog, q) =>
-    let answers := exec o prog q limit
+    match exec? o prog q limit with
+    | none => PrologFast.solve P nvars goal limit fuel
+    | some answers =>
     let events := answers.toList.map fun vs =>
       let vals := vs.toList.map (toTerm prog)
       Event.answer (goal.sub fun v => vals.getD v (.var v)) vals false

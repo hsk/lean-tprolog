@@ -1,5 +1,6 @@
 import UDep
 import PrologFast
+import PrologMercury
 
 open UDep Prolog Mixfix
 
@@ -7,7 +8,7 @@ open UDep Prolog Mixfix
 判断の型の規則は、そのまま Prolog の節として実行できる。 -/
 def main (args : List String) : IO UInt32 := do
   let quiet := args.contains "-q"
-  -- `--slow`: 素直な実行系（lean-prolog）で問い合わせを実行する。既定は速い実行系（lean-prolog-fast）
+  -- `--slow`: 素直な実行系（lean-prolog）で問い合わせを実行する。既定は共通の入り口（`PrologMercury.runBest`）
   let slow := args.contains "--slow"
   let [path] := args.filter (fun a => a != "-q" && a != "--slow") | IO.eprintln "使い方: ludep [-q] [--slow] ファイル"; return 2
   try
@@ -46,7 +47,8 @@ def main (args : List String) : IO UInt32 := do
       match elabQuery src.env q with
       | .error e => IO.println s!"  エラー: {e}"
       | .ok q' =>
-        let res := if slow then runQuery program q' else PrologFast.runQuery program q'
+        -- 共通の入り口: Mercury 方式、速い版、素直な版から使えるものを選ぶ（`--slow` で素直な版）
+        let res := PrologMercury.runBest program q' (slow := slow)
         -- 暗黙の引数を隠して表示する
         let res := { res with events := res.events.map fun
           | .answer g vals u => .answer g (vals.map (hide src.env)) u

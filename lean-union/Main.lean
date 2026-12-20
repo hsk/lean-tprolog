@@ -1,12 +1,14 @@
 import Union
+import PrologMercury
 
 open Union Prolog Mixfix
 
-/-- 型を調べてから、`?-` の問い合わせを順に実行する。 -/
+/-- 型を調べてから、`?-` の問い合わせを順に実行する。実行は共通の入り口で速いものを選ぶ（`--slow` で素直な版）。 -/
 def main (args : List String) : IO UInt32 := do
   let tracing := args.contains "-t"
   let quiet := args.contains "-q"
-  let [path] := args.filter (fun a => a != "-t" && a != "-q") | IO.eprintln "使い方: lunion [-t] [-q] ファイル"; return 2
+  let slow := args.contains "--slow"
+  let [path] := args.filter (fun a => a != "-t" && a != "-q" && a != "--slow") | IO.eprintln "使い方: lunion [-t] [-q] [--slow] ファイル"; return 2
   try
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
@@ -21,7 +23,7 @@ def main (args : List String) : IO UInt32 := do
     let mut failed := false
     for q in src.queries do
       if !quiet then IO.println s!"?- {show' src.ops q.goal q.names}"
-      let r := runQuery src.program q (tracing := tracing)
+      let r := PrologMercury.runBest src.program q (tracing := tracing) (slow := slow)
       if r.error.isSome then failed := true
       for line in answerLines src.ops q r quiet do IO.println (if quiet then line else s!"  {line}")
       if r.answers.isEmpty && r.error.isNone && !r.truncated then
