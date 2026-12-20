@@ -215,8 +215,8 @@ def exec (o : Opts) (P : Prog) (q : Code) (limit : Nat) : Array (Array V) :=
 
 /-- `PrologFast.solve` と同じ形。翻訳できなければ速い版で実行する。 -/
 def solve (o : Opts) (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 10)
-    (fuel : Nat := 1000000) : Result :=
-  match compileQuery P nvars goal with
+    (fuel : Nat := 1000000) (drop : Array Bool := #[]) : Result :=
+  match compileQuery P nvars goal drop with
   | .error _ => PrologFast.solve P nvars goal limit fuel
   | .ok (prog, q) =>
     match exec? o prog q limit with
@@ -227,9 +227,12 @@ def solve (o : Opts) (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 1
       Event.answer (goal.sub fun v => vals.getD v (.var v)) vals false
     ⟨events, false, none, P, none, []⟩
 
+/-- 答えに出さない変数（名前が `_`）。その値は作らない。 -/
+def dropOf (q : Prolog.Query) : Array Bool := q.names.toArray.map (· == "_")
+
 def runQuery (o : Opts) (p : Program) (q : Prolog.Query) (limit : Nat := 10) (fuel : Nat := 1000000) :
     Result :=
-  solve o p q.names.length q.goal limit fuel
+  solve o p q.names.length q.goal limit fuel (dropOf q)
 
 /-- 翻訳できるか（できなければ理由）。 -/
 def explain (p : Program) (q : Prolog.Query) : Option String :=

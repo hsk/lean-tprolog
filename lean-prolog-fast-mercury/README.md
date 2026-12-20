@@ -137,3 +137,21 @@ lean-union-dependent-fast-mercury で作った C への書き出しをここに�
 - `PrologMercury.Native.solveAll`（`PrologMercury/Native.lean`）: C を翻訳して（実行ファイルは取っておく）実行し、答えを読む。答えが出なければ `none`
 
 使い方と結果は [lean-union-dependent-fast-mercury の README](../lean-union-dependent-fast-mercury/README.md) の段 5。
+
+## 使わない出力を作らない（2026-12-20）
+
+Mercury の unused output elimination と同じ。呼び出しの出力が、節（問い合わせ）のほかの所に出てこない変数なら、
+その位置を「捨てる」にしたモードの手続きを作る（手続きの鍵は `述語#モード#捨てる位置`。捨てる位置は引数から除く）。
+捨てる手続きの節は、頭のその位置の値を作らない。そこにだけ出てくる変数を出力に持つ呼び出しも、また捨てる。
+
+- 問い合わせでは `_` と書いた変数が捨てる位置（`dropOf`。答えには出さない。値は名前 `_` の定数にしておく）
+- 節の中では、本体の呼び出しの出力にだけ出てくる変数（`p(X) :- q(X, _)` の `_` など）
+
+lean-union-dependent の判断では、導出（最後の引数）を `_` で受ければ、導出の木を作らない:
+
+| `ml3.mf` の fib 18（1 回、μs） | 導出あり | `eval[.., R, _]` |
+| --- | ---: | ---: |
+| Lean の版 | 56516 | 44339 |
+| C の版 | 1076 | 503 |
+
+導出の木を作らない手続き（`eval`、`plus`、`lessThan` などの捨てる版）が呼び合う。C の版では残りは環境と自然数の計算。

@@ -77,7 +77,11 @@ structure Code where
 
 structure Proc where
   key : String
+  /-- 捨てない位置ごとの、入力か。 -/
   mode : Array Bool
+  /-- 引数の位置ごとの、捨てる出力か（使わない出力は作らない。Mercury の unused output elimination）。
+  捨てる位置は `mode` にも入れない（手続きの引数から除く）。空なら捨てる位置はない。 -/
+  dead : Array Bool := #[]
   clauses : Array Code := #[]
   /-- 索引に使う入力の番号。 -/
   idxArg : Option Nat := none
@@ -144,27 +148,34 @@ partial def mkExp (g : Array Bool) : Term → CM Exp
     return if cs.size == es.size then .const (.mk f cs) else .fn f es
 
 /-- 手続き（述語とモードの組）の番号。初めてなら作って、調べる列に入れる。 -/
-def request (key : String) (mode : Array Bool) : CM Nat := do
-  let k := key ++ "#" ++ String.ofList (mode.toList.map fun b => if b then 'i' else 'o')
+def request (key : String) (mode : Array Bool) (dead : Array Bool := #[]) : CM Nat := do
+  let k := key ++ "#" ++ String.ofList (mode.toList.map fun b => if b then 'i' else 'o') ++
+    (if dead.any id then "#" ++ String.ofList (dead.toList.map fun b => if b then 'd' else '.') else "")
   let st ← get
   match st.keys[k]? with
   | some i => return i
   | none =>
     let i := st.procs.size
-    set { st with keys := st.keys.insert k i, procs := st.procs.push { key, mode },
+    set { st with keys := st.keys.insert k i, procs := st.procs.push { key, mode, dead },
                   heads := st.heads.push #[], todo := i :: st.todo }
     return i
 
-/-- 本体のゴールを翻訳する。呼んだ手続きは `calls` に足す。 -/
-partial def mkGoal (db : PrologFast.DB) (g : Array Bool) (t : Term) (acc : Array Instr × Array Nat) :
+/-- 変数の出てくる回数を足す。 -/
+partial def countVars (occ : Array Nat) : Term → Array Nat
+  | .var x => if x < occ.size then occ.modify x (· + 1) else occ
+  | .node _ _ as => as.foldl countVars occ
+
+/-- 本体のゴールを翻訳する。呼んだ手続きは `calls` に足す。`occ` は節の中で変数が出てくる回数
+（捨てる出力の位置は数えない）。呼び出しの出力で、ほかに出てこない変数は捨てる。 -/
+partial def mkGoal (db : PrologFast.DB) (occ : Array Nat) (g : Array Bool) (t : Term) (acc : Array Instr × Array Nat) :
     CM (Array Instr × Array Nat × Array Bool) := do
   let (is, cs) := acc
   match classify t with
   | .truth => return (is, cs, g)
   | .falsity => return (is.push .fail, cs, g)
   | .conj a b =>
-    let (is, cs, g) ← mkGoal db g a (is, cs)
-    mkGoal db g b (is, cs)
+    let (is, cs, g) ← mkGoal db occ g a (is, cs)
+    mkGoal db occ g b (is, cs)
   | .eq a b =>
     if isGround g a then
       let e ← mkExp g a
@@ -183,14 +194,18 @@ partial def mkGoal (db : PrologFast.DB) (g : Array Bool) (t : Term) (acc : Array
     match PrologFast.predKey t, t with
     | some key, .node _ _ as =>
       unless db.contains key do throw s!"{key} は節がない（または組み込み）"
-      let mode := as.toArray.map (isGround g)
-      let ins ← (as.toArray.filter (isGround g)).mapM (mkExp g)
-      let p ← request key mode
+      let dead := as.toArray.map fun a => match a with
+        | .var x => !g[x]! && occ.getD x 2 ≤ 1
+        | _ => false
+      let live := (as.toArray.zip dead).filterMap fun (a, d) => if d then none else some a
+      let mode := live.map (isGround g)
+      let ins ← (live.filter (isGround g)).mapM (mkExp g)
+      let p ← request key mode (if dead.any id then dead else #[])
       let mut g := g
       let mut outs := #[]
       -- 出力の形は、入力をすべて作った後で、左から順に照らし合わせる
       let mut k := 0
-      for a in as do
+      for a in live do
         if !mode[k]! then
           let (pt, g') ← mkPat g a
           outs := outs.push pt
@@ -201,9 +216,12 @@ partial def mkGoal (db : PrologFast.DB) (g : Array Bool) (t : Term) (acc : Array
   | _ => throw "まだ扱わない組み込み"
 
 /-- 節 `c` をモード `mode` で翻訳する。 -/
-def mkClause (db : PrologFast.DB) (mode : Array Bool) (c : PrologFast.CClause) :
+def mkClause (db : PrologFast.DB) (mode : Array Bool) (dead : Array Bool) (c : PrologFast.CClause) :
     CM (Code × Array Nat × List Term) := do
-  let args := match c.head with | .node _ _ as => as | _ => []
+  let args0 := match c.head with | .node _ _ as => as | _ => []
+  -- 捨てる出力の位置は見ない
+  let args := (args0.zipIdx.filter fun (_, k) => !dead.getD k false).map (·.1)
+  let occ := (args ++ c.body).foldl countVars (Array.replicate c.nvars 0)
   let mut g := Array.replicate c.nvars false
   let mut head := #[]
   let mut ins := []
@@ -218,7 +236,7 @@ def mkClause (db : PrologFast.DB) (mode : Array Bool) (c : PrologFast.CClause) :
   let mut is := #[]
   let mut cs := #[]
   for b in c.body do
-    let (is', cs', g') ← mkGoal db g b (is, cs)
+    let (is', cs', g') ← mkGoal db occ g b (is, cs)
     is := is'
     cs := cs'
     g := g'
@@ -332,7 +350,7 @@ def switchCand (ps : Array Proc) (ci cj : Code) : Option (Nat × Array Bool) := 
   let some (Instr.call q b os') := cj.body[0]? | none
   let pp := ps[p]!
   let qp := ps[q]!
-  guard (pp.key == qp.key)
+  guard (pp.key == qp.key && pp.dead == qp.dead)
   let xs := callArgs pp.mode a os
   let ys := callArgs qp.mode b os'
   let mut target := #[]
@@ -424,7 +442,7 @@ partial def drain (db : PrologFast.DB) : CM Unit := do
     let mut hs := #[]
     let mut bad := none
     for c in cls do
-      let r ← (tryCatch (Except.ok <$> mkClause db p.mode c) (fun e => pure (Except.error e)) : CM _)
+      let r ← (tryCatch (Except.ok <$> mkClause db p.mode p.dead c) (fun e => pure (Except.error e)) : CM _)
       match r with
       | Except.ok (code, cs, h) =>
         codes := codes.push code
@@ -463,7 +481,7 @@ def rewriteOne (db : PrologFast.DB) (i : Nat) : CM Bool := do
       let cj := p.clauses[j]!
       if let some (q, target) := switchCand (← get).procs ci cj then
         let qp := (← get).procs[q]!
-        let q' ← request qp.key target
+        let q' ← request qp.key target qp.dead
         drain db
         let ps0 := (← get).procs
         if reachesBad ps0 q' then continue
@@ -518,12 +536,24 @@ def finish (st : CState) : Prog := Id.run do
         changed := true
   return { procs := ps, names := st.names }
 
-/-- 問い合わせを翻訳する。問い合わせの変数は `0 .. nq-1` で、終わりにすべて決まっていないといけない。 -/
-def compileQuery (P : Program) (nq : Nat) (goal : Term) : Except String (Prog × Code) :=
+/-- 問い合わせの変数の出てくる回数。捨てる変数（`drop`）は答えに出さないので、ゴールの中だけを数える。 -/
+def queryOcc (nq : Nat) (goal : Term) (drop : Array Bool) : Array Nat :=
+  let occ := countVars (Array.replicate nq 0) goal
+  occ.mapIdx fun v n => if drop.getD v false then n else n + 1
+
+/-- 問い合わせの答えの式。捨てる変数は名前 `_` の定数にする（表示しない）。 -/
+def queryOuts (nq : Nat) (g : Array Bool) (drop : Array Bool) : CM (Array Exp) :=
+  (List.range nq).toArray.mapM fun v =>
+    if drop.getD v false && !g[v]! then do return .const (.mk (← sym (.sym "_") 0) #[])
+    else mkExp g (.var v)
+
+/-- 問い合わせを翻訳する。問い合わせの変数は `0 .. nq-1` で、終わりにすべて決まっていないといけない
+（`drop` の変数（名前が `_`、答えに出さない）は決まらなくてよい）。 -/
+def compileQuery (P : Program) (nq : Nat) (goal : Term) (drop : Array Bool := #[]) : Except String (Prog × Code) :=
   let db := PrologFast.mkDB P
   let m : CM Code := do
-    let (is, _, g) ← mkGoal db (Array.replicate nq false) goal (#[], #[])
-    let outs ← (List.range nq).toArray.mapM fun v => mkExp g (.var v)
+    let (is, _, g) ← mkGoal db (queryOcc nq goal drop) (Array.replicate nq false) goal (#[], #[])
+    let outs ← queryOuts nq g drop
     drain db
     rewriteAll db
     return { nregs := nq, head := #[], body := is, outs }
@@ -537,16 +567,16 @@ def compileQuery (P : Program) (nq : Nat) (goal : Term) : Except String (Prog ×
 
 /-- 問い合わせをまとめて翻訳する（手続きの表を共有する。C に書き出す時、手続きを 1 回だけ書くため）。
 問い合わせごとに、翻訳できればその中身、できなければ理由。 -/
-def compileQueries (P : Program) (qs : List (Nat × Term)) : Prog × List (Except String Code) :=
+def compileQueries (P : Program) (qs : List (Nat × Term × Array Bool)) : Prog × List (Except String Code) :=
   let db := PrologFast.mkDB P
-  let one (nq : Nat) (goal : Term) : CM (Except String Code) :=
+  let one (nq : Nat) (goal : Term) (drop : Array Bool) : CM (Except String Code) :=
     tryCatch (do
-      let (is, _, g) ← mkGoal db (Array.replicate nq false) goal (#[], #[])
-      let outs ← (List.range nq).toArray.mapM fun v => mkExp g (.var v)
+      let (is, _, g) ← mkGoal db (queryOcc nq goal drop) (Array.replicate nq false) goal (#[], #[])
+      let outs ← queryOuts nq g drop
       return Except.ok { nregs := nq, head := #[], body := is, outs })
       (fun e => pure (Except.error e))
   let m : CM (List (Except String Code)) := do
-    let cs ← qs.mapM fun (nq, goal) => one nq goal
+    let cs ← qs.mapM fun (nq, goal, drop) => one nq goal drop
     drain db
     rewriteAll db
     return cs

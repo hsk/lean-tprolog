@@ -145,6 +145,12 @@ lean-union-dependent の例（`examples/`、`examples/copl/`、`examples/copl/in
 - Boehm GC の版（段 3 までの形）: `ml3.mf` 35.8、`ml5.mf` 74.9、`lazyml3.mf` 3039
 - 例 46 ファイルで `ludep --native` の出力が既定と同じ（違い 0 件、打ち切り 0 件）
 
+## 使わない導出の木を作らない（2026-12-20）
+
+問い合わせで導出を `_` で受けると（`eval[empty, E, R, _]`）、導出の木を作らない手続きを使う
+（lean-prolog-fast-mercury の README の「使わない出力を作らない」）。`ml3.mf` の fib 18 で、C の版 1076 → 503 μs、
+Lean の版 56.5 → 44.3 ms。
+
 ## 次
 
-- 表示を速くする（展開した木を何度も作らない）、使わない導出の木を作らない
+- 表示を速くする（展開した木を何度も作らない）

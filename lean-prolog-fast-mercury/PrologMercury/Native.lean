@@ -132,7 +132,7 @@ def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Optio
   let none' := qs.map fun _ => none
   let prof := (← IO.getEnv "LTP_NATIVE_PROF").isSome
   let t0 ← IO.monoNanosNow
-  let (P, codes) := compileQueries p (qs.toList.map fun q => (q.names.length, q.goal))
+  let (P, codes) := compileQueries p (qs.toList.map fun q => (q.names.length, q.goal, dropOf q))
   if prof then IO.eprintln s!"翻訳 {(← IO.monoNanosNow) - t0} ns（手続き {P.procs.size}）"
   let ok := codes.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
   if ok.isEmpty then return none'

@@ -42,7 +42,7 @@ def main (args : List String) : IO UInt32 := do
   for (q, i) in src.queries.zipIdx do
     if let .ok q' := elabQuery src.env q then qs := qs.push (i, q')
   -- すべての問い合わせを 1 つの手続きの表にする（C では手続きを 1 度だけ書く）
-  let (prog, codes) := PrologMercury.compileQueries program (qs.toList.map fun (_, q) => (q.names.length, q.goal))
+  let (prog, codes) := PrologMercury.compileQueries program (qs.toList.map fun (_, q) => (q.names.length, q.goal, PrologMercury.dropOf q))
   let mut ok := []
   for ((i, _), c) in qs.toList.zip codes do
     match c with
