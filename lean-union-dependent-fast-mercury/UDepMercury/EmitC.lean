@@ -38,6 +38,8 @@ structure Ctx where
   peano : Option (Nat × Nat)
   qi : Nat
   arity : Array Nat
+  /-- レジスタをフレーム（`f->r[..]`）に置く（段 3 の区切った関数の中）。 -/
+  frame : Bool := false
 
 structure ES where
   tmp : Nat := 0
@@ -53,6 +55,8 @@ def fresh : EM String := do
   return s!"t{s.tmp}"
 
 def useMk (n : Nat) : EM Unit := modify fun s => { s with arities := s.arities.insert n () }
+
+def Ctx.reg (c : Ctx) (r : Nat) : String := if c.frame then s!"f->r[{r}]" else s!"r{r}"
 
 def Ctx.g (c : Ctx) (f : Nat) : Nat := c.gmap[f]!
 def Ctx.isZ (c : Ctx) (g : Nat) : Bool := c.peano.any (·.1 == g)
@@ -93,7 +97,7 @@ def constE (c : Ctx) (v : V) : EM String := do
     return k
 
 partial def expC (c : Ctx) : Exp → EM String
-  | .reg r => return s!"r{r}"
+  | .reg r => return c.reg r
   | .const v => constE c v
   | .fn f es => do
     let g := c.g f
@@ -107,8 +111,8 @@ partial def expC (c : Ctx) : Exp → EM String
 /-- 値 `x` を形 `p` と照らし合わせる文。合わなければ `goto L`。 -/
 partial def patC (c : Ctx) (x : String) (p : Pat) (L : String) : EM (List String) := do
   match p with
-  | .bind r => return [s!"r{r} = {x};"]
-  | .test r => return [s!"if (!eqW(r{r}, {x})) goto {L};"]
+  | .bind r => return [s!"{c.reg r} = {x};"]
+  | .test r => return [s!"if (!eqW({c.reg r}, {x})) goto {L};"]
   | .fn f ps =>
     let g := c.g f
     if c.isZ g then return [s!"if ({x} != NAT(0)) goto {L};"]
@@ -120,7 +124,7 @@ partial def patC (c : Ctx) (x : String) (p : Pat) (L : String) : EM (List String
     let mut out := [s!"if (!ISPTR({x}) || TAG({x}) != {g}) goto {L};"]
     for (q, i) in ps.toList.zipIdx do
       match q with
-      | .bind r => out := out ++ [s!"r{r} = ARG({x}, {i});"]
+      | .bind r => out := out ++ [s!"{c.reg r} = ARG({x}, {i});"]
       | _ =>
         let t ← fresh
         out := out ++ [s!"W {t} = ARG({x}, {i});"] ++ (← patC c t q L)
@@ -203,6 +207,91 @@ def procC (c : Ctx) (pid : Nat) : EM String := do
   | none => out := out ++ tries p.all
   return out ++ "}\n"
 
+/-! ## 答えが複数ありうる手続き（段 3）
+
+成功の継続で実行する（Mercury の高水準 C の翻訳と同じ形）。C には閉包がないので、節のレジスタを
+フレーム（構造体）に置き、本体を、答えが複数ありうる呼び出しの所で区切った関数の組にする。
+
+- `基_s{j}(f)`: 区切り `j` を実行する。答えが複数ありうる呼び出しでは、続き `基_r{j}` とフレームを継続として渡す
+- `基_r{j}(f, o)`: 呼んだ手続きの答え `o` を照らし合わせて、区切り `j+1` に進む
+- 本体の終わりでは、出力を作ってフレームの継続 `f->k` を呼ぶ
+- 返り値は「止める」（答えが足りた）。`false` は失敗（次を試す）
+
+値は変数を含まないので、戻る時に束縛を消さなくてよい（後の区切りで使うレジスタは、使う前に必ず書かれる）。
+フレームは C のスタックにあり、継続が呼ばれる間は生きている（継続は呼んだ手続きの中から呼ばれる）。 -/
+
+def nsigArgs (p : Proc) : String :=
+  let nin := (p.mode.toList.filter id).length
+  ", ".intercalate ((List.range nin).map (s!"W i{·}") ++ ["Cont k"])
+
+/-- 本体を区切った関数の組。 -/
+def segmentsC (c0 : Ctx) (base : String) (nregs : Nat) (body : Array Instr) (outs : Array Exp) : EM String := do
+  let c := { c0 with frame := true }
+  let isSplit (ins : Instr) : Bool := match ins with
+    | .call q _ _ => !c.P.procs[q]!.amo
+    | _ => false
+  let nseg := (body.filter isSplit).size + 1
+  let fty := s!"F_{base}"
+  let mut out := s!"typedef struct \{ W r[{max nregs 1}]; Cont k; } {fty};\n"
+  for j in [0:nseg] do
+    out := out ++ s!"static bool {base}_s{j}({fty} *f);\n"
+    if j + 1 < nseg then out := out ++ s!"static bool {base}_r{j}(void *env, W *o);\n"
+  let mut seg := 0
+  let mut lines : List String := []
+  modify fun s => { s with tmp := 0 }
+  let mut resumes := ""
+  for ins in body do
+    if isSplit ins then
+      let .call q is os := ins | pure ()
+      let es ← is.toList.mapM (expC c)
+      let args := ", ".intercalate (es ++ [s!"(Cont)\{{base}_r{seg}, f}"])
+      lines := lines ++ [s!"return {pName c.qi q}({args});"]
+      out := out ++ s!"static bool {base}_s{seg}({fty} *f) \{\n{String.join (lines.map (s!"  {·}\n"))}fail: return false;\n}\n"
+      -- 続き: 答えを照らし合わせて次の区切りへ
+      modify fun s => { s with tmp := 0 }
+      let mut pl : List String := []
+      for (pt, i) in os.toList.zipIdx do
+        pl := pl ++ (← patC c s!"o[{i}]" pt "fail")
+      resumes := resumes ++ s!"static bool {base}_r{seg}(void *env, W *o) \{\n  {fty} *f = env;\n{String.join (pl.map (s!"  {·}\n"))}  return {base}_s{seg + 1}(f);\nfail: return false;\n}\n"
+      seg := seg + 1
+      lines := []
+      modify fun s => { s with tmp := 0 }
+    else
+      lines := lines ++ (← instrC c "fail" ins)
+  let mut fin : List String := [s!"W o[{max outs.size 1}];"]
+  for (e, i) in outs.toList.zipIdx do
+    fin := fin ++ [s!"o[{i}] = {← expC c e};"]
+  lines := lines ++ fin ++ ["return f->k.fn(f->k.env, o);"]
+  out := out ++ s!"static bool {base}_s{seg}({fty} *f) \{\n{String.join (lines.map (s!"  {·}\n"))}fail: return false;\n}\n"
+  return out ++ resumes
+
+/-- 答えが複数ありうる手続き。 -/
+def procN (c : Ctx) (pid : Nat) : EM String := do
+  let p := c.P.procs[pid]!
+  let nin := (p.mode.toList.filter id).length
+  let mut out := ""
+  for (cl, k) in p.clauses.toList.zipIdx do
+    let base := s!"n{c.qi}_{pid}_{k}"
+    out := out ++ (← segmentsC c base cl.nregs cl.body cl.outs)
+    modify fun s => { s with tmp := 0 }
+    let cf := { c with frame := true }
+    let mut hl : List String := []
+    for (j, pt) in cl.head do
+      hl := hl ++ (← patC cf s!"i{j}" pt "nomatch")
+    out := out ++ s!"static bool {base}({nsigArgs p}) \{\n  F_{base} fr; F_{base} *f = &fr; fr.k = k;\n{String.join (hl.map (s!"  {·}\n"))}  return {base}_s0(f);\nnomatch: return false;\n}\n"
+  let args := ", ".intercalate ((List.range nin).map (s!"i{·}") ++ ["k"])
+  let tries (ks : Array Nat) : String := String.join (ks.toList.map fun k =>
+    s!"    if (n{c.qi}_{pid}_{k}({args})) return true;\n") ++ "    return false;\n"
+  out := out ++ s!"static bool {pName c.qi pid}({nsigArgs p}) \{\n"
+  match p.idxArg with
+  | some j =>
+    out := out ++ s!"  switch (FUN(i{j})) \{\n"
+    for (f, ks) in p.index.toList do
+      out := out ++ s!"  case {c.g f}:\n" ++ tries ks
+    out := out ++ "  default:\n" ++ tries p.dflt ++ "  }\n"
+  | none => out := out ++ tries p.all
+  return out ++ "}\n"
+
 /-- 問い合わせ `qi` から呼べる手続き。 -/
 partial def reach (P : Prog) (q : Code) : List Nat := Id.run do
   let mut seen : Std.HashMap Nat Unit := {}
@@ -217,23 +306,19 @@ partial def reach (P : Prog) (q : Code) : List Nat := Id.run do
       todo := P.procs[i]!.callees.toList ++ todo
   return seen.toList.map (·.1) |>.mergeSort (· ≤ ·)
 
-/-- 問い合わせ 1 つ分の C。答えが複数ありうる手続きを呼ぶなら、理由。 -/
+/-- 問い合わせ 1 つ分の C。`q{qi}(res)` が最初の答えを `res` に書いて `true` を返す。 -/
 def queryC (c : Ctx) (q : Code) : EM (Except String String) := do
   let ps := reach c.P q
-  if let some i := ps.find? (!c.P.procs[·]!.amo) then
-    return .error s!"{c.P.procs[i]!.key} は答えが複数ありうる（段 3 で扱う）"
   let mut out := s!"/* 問い合わせ {c.qi} */\n"
   for i in ps do
-    out := out ++ s!"static bool {pName c.qi i}({sigArgs c.P.procs[i]!});\n"
+    let p := c.P.procs[i]!
+    out := out ++ (if p.amo then s!"static bool {pName c.qi i}({sigArgs p});\n" else s!"static bool {pName c.qi i}({nsigArgs p});\n")
   for i in ps do
-    out := out ++ (← procC c i)
-  modify fun s => { s with tmp := 0 }
-  let regs := if q.nregs == 0 then "" else s!"  W {", ".intercalate ((List.range q.nregs).map (s!"r{·}"))};\n"
-  let mut lines : List String := []
-  for ins in q.body do
-    lines := lines ++ (← instrC c "fail" ins)
-  let outs := String.join ((List.range q.nregs).map fun v => s!"  o[{v}] = r{v};\n")
-  out := out ++ s!"static bool q{c.qi}(W *o) \{\n{regs}{String.join (lines.map (s!"  {·}\n"))}{outs}  return true;\nfail: return false;\n}\n"
+    out := out ++ (← if c.P.procs[i]!.amo then procC c i else procN c i)
+  let base := s!"q{c.qi}"
+  out := out ++ (← segmentsC c base q.nregs q.body q.outs)
+  out := out ++ s!"static bool top{c.qi}(void *env, W *o) \{ W *res = env; for (int v = 0; v < {q.nregs}; v++) res[v] = o[v]; return true; }\n"
+  out := out ++ s!"static bool {base}(W *res) \{ F_{base} fr; F_{base} *f = &fr; fr.k = (Cont)\{top{c.qi}, res}; return {base}_s0(f); }\n"
   return .ok out
 
 def cStr (s : String) : String :=
@@ -289,6 +374,7 @@ def program (qs : List (Nat × Prog × Code)) (peano : Option Peano) (reps : Nat
 #include <stdlib.h>
 #include <stdbool.h>
 #include <time.h>
+#include <pthread.h>
 typedef uintptr_t W;
 #define ISPTR(x) (((x) & 3) == 0)
 #define ISNAT(x) (((x) & 3) == 1)
@@ -309,6 +395,8 @@ static W *hp;
 #define ALLOC(n) (hp += (n), hp - (n))
 #endif
 typedef struct \{ int d; bool ok; W o[16]; } Sh;
+/* 成功の継続（段 3）。返り値は「止める」 */
+typedef struct \{ bool (*fn)(void *env, W *o); void *env; } Cont;
 static inline W FUN(W x) \{ return ISPTR(x) ? TAG(x) : ISNAT(x) ? (x == NAT(0) ? ZG : SG) : (x >> 2); }
 static bool eqW(W a, W b) \{
   if (a == b) return true;
@@ -333,7 +421,7 @@ static void show(W x) \{
 }
 {mks}{ks}"
   let init := s!"static void init(void) \{\n{String.join (st.kinit.toList.map (s!"  {·}\n"))}}\n"
-  let mut main := "int main(void) {\n#ifdef USE_GC\n  GC_INIT();\n#endif\n  W *base = malloc((size_t)1 << 32);\n  hp = base;\n  init();\n  W *mark = hp;\n  W o[64];\n  struct timespec t0, t1;\n"
+  let mut main := "static void *run(void *arg) {\n  W *base = malloc((size_t)1 << 32);\n  hp = base;\n  init();\n  W *mark = hp;\n  W o[64];\n  struct timespec t0, t1;\n"
   for (qi, n) in done do
     main := main ++ s!"  clock_gettime(CLOCK_MONOTONIC, &t0);
   for (int k = 0; k < {reps}; k++) \{ hp = mark; q{qi}(o); }
@@ -346,7 +434,8 @@ static void show(W x) \{
     else for (int v = 0; v < {n}; v++) \{ if (v) printf(\" \"); show(o[v]); }
     printf(\"\\n\"); }
 "
-  main := main ++ "  return 0;\n}\n"
+  -- 継続は C のスタックを積むので、大きいスタックのスレッドで動かす
+  main := main ++ "  return NULL;\n}\nint main(void) {\n#ifdef USE_GC\n  /* Mercury に付いてくる libgc はスレッドに対応していないので、メインのスレッドで動かす */\n  GC_INIT();\n  run(NULL);\n  return 0;\n#endif\n  pthread_attr_t a; pthread_t t;\n  pthread_attr_init(&a);\n  pthread_attr_setstacksize(&a, (size_t)1 << 30);\n  pthread_create(&t, &a, run, NULL);\n  pthread_join(t, NULL);\n  return 0;\n}\n"
   return (pre ++ body ++ init ++ main, skipped)
 
 end UDepMercury
