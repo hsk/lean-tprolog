@@ -20,11 +20,15 @@
 
 ### 1.1 動機
 
-TypeScript や Scala 3 には union 型があり、型の計算で `2 + 2 = 4` のような具体的な等式は確かめられる。しかし、`∀n. n + 0 = n` のような全称の命題は、型変数の上で条件型が畳めず、書けない（手元で確かめた。references.md §3、§4）。帰納法で全称の命題を証明できるのは依存型の系（Coq、Agda、Lean、Twelf）だが、そこでは「または」は和型、つまりタグ付きで、union 型の部分型はない。
+出発点は、数式（プログラムの構文、型、規則）を XML のような木として書き、XML Schema のようにその形を検査したい、という願いだった。BNF の定義 `e ::= int | e + e` は、そのまま木の集合として読める。
 
-論理型言語の側にも union 型はなかった。型の付いた論理型言語（Mercury、Gödel）の和は、構成子で区別するタグ付きの型である。型を正則木言語とみる研究（正則型）はあるが、述語の表明や型の推論として使われ、依存型と組み合わせたものは見当たらない（前稿 §8）。
+次に、教科書の型システムや評価の図（TAPL [Pierce 2002]、CoPL [五十嵐 2011]）の横線の規則は、Prolog の節として読める。判断が述語で、前提が本体である。Prolog で書けば、規則がそのまま型の検査や評価として動き、導出の木も得られる。Ahn と Vezzosi [2016] は、let 多相を含む多相の型システムが、Prolog で短く、検査と推論を兼ねる関係として書けることを示した。筆者らも TAPL の多くの規則と CoPL の体系を Prolog で書き、この読み方が広く成り立つことを確かめた。
 
-一方で、論理型言語の項は木であり、BNF で書いた文法はそのまま木の集合を定める。前稿では、`e ::= int | e + e` の 1 つの宣言を、文法（どの木が正しい構文か。読み方は演算子の宣言で決まる）、木のスキーマ（検査）、タグのない union 型（述語の型検査）のすべてに使った。union 型は、論理型言語ではわざわざ足すものではなく、BNF から自然に出てくる。
+しかし、紙の上の規則と証明は、機械で確かめられない。Software Foundations [Pierce ほか] はこの点から出発し、定義と証明を証明支援系で書く。そのためには、規則の図を証明支援系の帰納的な定義に書き直す必要がある。図をそのまま論理プログラムとして書き、その上で型を検査し、証明も同じ言語で書いて機械で確かめられれば、図そのものが形式的な定義になる。
+
+それには Prolog に型が要り、その型はタグのない union 型でなければならない。教科書の構文の定義は、タグのない木の集合（BNF）だからである。ところが、型の付いた論理型言語（Mercury、Gödel）の和は、構成子で区別するタグ付きの型である。型を正則木言語とみる研究（正則型）はあるが、述語の表明や型の推論として使われ、依存型と組み合わせたものは見当たらない（前稿 §8）。TypeScript や Scala 3 には union 型があり、型の計算で `2 + 2 = 4` のような具体的な等式は確かめられる。しかし、`∀n. n + 0 = n` のような全称の命題は、型変数の上で条件型が畳めず、書けない（手元で確かめた。references.md §3、§4）。帰納法で全称の命題を証明できるのは依存型の系（Coq、Agda、Lean、Twelf）だが、そこでは「または」は和型、つまりタグ付きで、union 型の部分型はない。
+
+前稿では、BNF の 1 つの宣言を、文法（どの木が正しい構文か。読み方は演算子の宣言で決まる）、木のスキーマ（検査）、タグのない union 型（述語の型検査）のすべてに使った。union 型は、論理型言語ではわざわざ足すものではなく、BNF から自然に出てくる。
 
 本稿は、この 2 つ（union 型と全称の命題の証明）を 1 つの論理型言語にまとめる。土台は前稿の型の付いた Prolog で、値の型はタグのない union である。そこに、Twelf と同じ形の依存型（判断の族と、それを定義する規則）を足した。
 
@@ -570,7 +574,11 @@ CDuce の意味論 [Frisch ほか 2008] は、型を値の集合、部分型を�
 
 TypeScript と Scala 3 は union 型を持ち、型の計算で具体的な等式は確かめられるが、全称の命題（`∀n. n + 0 = n`）は証明できなかった（手元の実験。references.md §3、§4）。
 
-### 11.8 まとめ
+### 11.8 型システムを論理プログラムで書く
+
+Ahn と Vezzosi [2016] は、Hindley–Milner の let 多相、型構成子の多相、種の多相を持つ型システムを、Prolog の関係として書いた。関係として書くので、型の検査と推論を 1 つの定義で兼ねる。彼らの目的は型推論の試作（TIPER）である（本稿では抄録と書誌だけを確かめた。規則に型を付けることや、規則についての定理を同じ言語で証明することは、抄録には見当たらない）。本稿はその読み方を出発点にし、規則に型を付け（値の型はタグのない union）、規則についての定理を同じ言語の述語として書いて核で確かめる。
+
+### 11.9 まとめ
 
 読んだ範囲では、帰納的な判断の族があり、論理プログラムとして実行でき、タグのない union を持つ依存型の言語は見つからなかった。LFR の今後の課題（細分の論理プログラムとしての解釈と、網羅性、停止性の検査）と、Bull の今後の課題（帰納的な型、union を含む部分型と単一化）が、この場所を指している。
 
@@ -627,3 +635,7 @@ Curry–Howard の対応（§3）について:
 14. ○ A. Kopylov. Type Theoretical Foundations for Data Structures, Classes, and Objects. PhD thesis, Cornell University, 2004.（要旨、§2.3.5、§2.3.6）
 15. ◎ Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *Journal of Logic Programming* 29(1–3):17–64, 1996.
 16. ◎ F. Henderson, Z. Somogyi, T. Conway. Determinism Analysis in the Mercury Compiler. *Proceedings of the 19th Australasian Computer Science Conference*, Melbourne, pp. 337–346, 1996.
+17. △ K. Y. Ahn, A. Vezzosi. Executable Relational Specifications of Polymorphic Type Systems Using Prolog. *FLOPS 2016*, LNCS 9613, 109–125, 2016.（TIPER）
+18. ○ B. C. Pierce. *Types and Programming Languages*. MIT Press, 2002.（8 章を `examples/safety.mf` に移した）
+19. ○ 五十嵐淳. 『プログラミング言語の基礎概念』. サイエンス社, 2011.（規則の体系を `examples/copl/` に移した）
+20. △ B. C. Pierce ほか. *Software Foundations*（邦訳『ソフトウェアの基礎』）.
