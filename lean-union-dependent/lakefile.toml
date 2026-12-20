@@ -52,3 +52,7 @@ path = "../lean-prolog-fast-mercury"
 [[lean_exe]]
 name = "mercbench"
 root = "MercBench"
+
+[[lean_exe]]
+name = "mercgen"
+root = "MercGen"
