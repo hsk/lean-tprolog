@@ -364,8 +364,19 @@ partial def expandAnn (env : Env) (c : PClause) : Except String (List PClause) :
              names := c.names ++ k.args.map fun _ => "_" }
   return (← cs.mapM (expandAnn env)).flatten
 
+/-- 言語の演算子（`lib/udep.mf` など）。ほかの演算子は、判断や構成子の名前として読む。 -/
+def langOps : List String :=
+  ["_,_", "_|_", "_&_", "_:_", "_::_", "_::=_", "type_", "_->_", "?-_", "__", "_=_", "\\+_", "_:-_", "_;_"]
+
+/-- 宣言した演算子の木 `.mix "_plus_is_"` を、名前の木 `.sym "_plus_is_"` に直す。 -/
+partial def symOps : Tree → Tree
+  | .node sp (.mix p) cs =>
+    .node sp (if langOps.contains p then .mix p else .sym p) (cs.map symOps)
+  | .node sp l cs => .node sp l (cs.map symOps)
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let trees := trees.map symOps
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env
   -- 値の型の選択肢（構成子の形か、型の名前）
@@ -385,7 +396,15 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
     let k ← ruleKtor env r
     env := { env with ktors := env.ktors ++ [k] }
   let clauses ← (raw.src.clauses.mapM (expandAnn env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
-  let (sigs, clauses, queries) := overload env.sigs clauses.flatten raw.src.queries
+  -- 問い合わせの `D : 判断` は、判断の最後に導出 `D` を足した形
+  let rec named : Term → Term
+    | .node sp (.mix "_,_") [a, b] => .node sp (.mix "_,_") [named a, named b]
+    | .node _ (.mix "_:_") [.var d, .node sp (.sym j) as] =>
+      if env.fams.any (·.name == j) then .node sp (.sym j) (as ++ [.var d])
+      else .node none (.mix "_:_") [.var d, .node sp (.sym j) as]
+    | t => t
+  let queries0 := raw.src.queries.map fun q => { q with goal := named q.goal }
+  let (sigs, clauses, queries) := overload env.sigs clauses.flatten queries0
   let sigs ← (sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
   env := { env with sigs }
   let rules := env.ktors.map ruleClause

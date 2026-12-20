@@ -1,0 +1,170 @@
+-- CoPL の EvalContML1（tprolog の examples_io/copl/EvalContML1.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../contml1.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _minus_is_
+#op 20 none _less_is_
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 20 none _>>_gives_
+#op 20 none _=>_gives_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type nat minus nat is nat
+
+---------------- mZero
+N minus z is N
+
+N1 minus N2 is N
+---------------- mSucc
+s[N1] minus s[N2] is N
+
+type nat less nat is bool
+
+---------------- ltZero
+z less s[N] is tru
+
+---------------- ltNot
+N less z is fls
+
+N1 less N2 is B
+---------------- ltSucc
+s[N1] less s[N2] is B
+
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e
+-- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
+frame ::= fAddL[e] | fAddR[v] | fSubL[e] | fSubR[v] | fMulL[e] | fMulR[v] | fLtL[e] | fLtR[v] | fIf[e, e]
+cont ::= ret | push[frame, cont]
+
+-- e >> k evalto v
+type e >> cont gives v
+-- v => k evalto v
+type v => cont gives v
+
+N => K gives V
+---------------- kInt
+int[N] >> K gives V
+
+B => K gives V
+---------------- kBool
+bol[B] >> K gives V
+
+---------------- kRet
+V => ret gives V
+
+E1 >> push[fIf[E2, E3], K] gives V
+---------------- kIf
+if E1 then E2 else E3 >> K gives V
+
+E2 >> K gives V
+---------------- kIfT
+tru => push[fIf[E2, E3], K] gives V
+
+E3 >> K gives V
+---------------- kIfF
+fls => push[fIf[E2, E3], K] gives V
+
+E1 >> push[fAddL[E2], K] gives V
+---------------- kPlus
+E1 + E2 >> K gives V
+
+E >> push[fAddR[V1], K] gives V2
+---------------- kPlusL
+V1 => push[fAddL[E], K] gives V2
+
+I1 plus I2 is I3   I3 => K gives V
+---------------- kPlusR
+I2 => push[fAddR[I1], K] gives V
+
+E1 >> push[fSubL[E2], K] gives V
+---------------- kMinus
+E1 - E2 >> K gives V
+
+E >> push[fSubR[V1], K] gives V2
+---------------- kMinusL
+V1 => push[fSubL[E], K] gives V2
+
+I1 minus I2 is I3   I3 => K gives V
+---------------- kMinusR
+I2 => push[fSubR[I1], K] gives V
+
+E1 >> push[fMulL[E2], K] gives V
+---------------- kTimes
+E1 * E2 >> K gives V
+
+E >> push[fMulR[V1], K] gives V2
+---------------- kTimesL
+V1 => push[fMulL[E], K] gives V2
+
+I1 times I2 is I3   I3 => K gives V
+---------------- kTimesR
+I2 => push[fMulR[I1], K] gives V
+
+E1 >> push[fLtL[E2], K] gives V
+---------------- kLt
+E1 < E2 >> K gives V
+
+E >> push[fLtR[V1], K] gives V2
+---------------- kLtL
+V1 => push[fLtL[E], K] gives V2
+
+I1 less I2 is I3   I3 => K gives V
+---------------- kLtR
+I2 => push[fLtR[I1], K] gives V
+
+-- 元のテスト（tprolog の同じ名前のファイル）。期待する値を入れた問い合わせ
+-- 42  ⇒ 42
+?- int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] >> ret gives s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- 1 + 2  ⇒ 3
+?- int[s[z]] + int[s[s[z]]] >> ret gives s[s[s[z]]]
+-- 3 + 4 - 2  ⇒ 5
+?- int[s[s[s[z]]]] + int[s[s[s[s[z]]]]] - int[s[s[z]]] >> ret gives s[s[s[s[s[z]]]]]
+-- 10 - 1 - 2  ⇒ 7
+?- int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]] - int[s[z]] - int[s[s[z]]] >> ret gives s[s[s[s[s[s[s[z]]]]]]]
+-- 1 + 2 * 3  ⇒ 7
+?- int[s[z]] + int[s[s[z]]] * int[s[s[s[z]]]] >> ret gives s[s[s[s[s[s[s[z]]]]]]]
+-- (1 + 2) * 3  ⇒ 9
+?- (int[s[z]] + int[s[s[z]]]) * int[s[s[s[z]]]] >> ret gives s[s[s[s[s[s[s[s[s[z]]]]]]]]]
+-- 1 < 2  ⇒ true
+?- int[s[z]] < int[s[s[z]]] >> ret gives tru
+-- 2 < 1  ⇒ false
+?- int[s[s[z]]] < int[s[z]] >> ret gives fls
+-- if 1 < 2 then 3 else 4  ⇒ 3
+?- if int[s[z]] < int[s[s[z]]] then int[s[s[s[z]]]] else int[s[s[s[s[z]]]]] >> ret gives s[s[s[z]]]
+-- if 2 < 1 then 3 else 4  ⇒ 4
+?- if int[s[s[z]]] < int[s[z]] then int[s[s[s[z]]]] else int[s[s[s[s[z]]]]] >> ret gives s[s[s[s[z]]]]
+-- if true then 1 else 2  ⇒ 1
+?- if bol[tru] then int[s[z]] else int[s[s[z]]] >> ret gives s[z]
+-- if false then 1 else 2  ⇒ 2
+?- if bol[fls] then int[s[z]] else int[s[s[z]]] >> ret gives s[s[z]]
+-- 1  ⇒ 1
+?- int[s[z]] >> ret gives s[z]

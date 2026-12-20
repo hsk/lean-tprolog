@@ -1,0 +1,96 @@
+-- CoPL 2 章の定理（Nat）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../nat.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _==_
+
+nat ::= z | s[nat]
+
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+type nat == nat
+
+---------------- refl
+N == N
+
+
+-- 定理 2.1(1)(2): 右の単位元
+plusZeroR :: N : nat -> N plus z is N
+plusZeroR[z, pZero]
+plusZeroR[s[N], pSucc[D]] :- plusZeroR[N, D]
+
+plusSuccR :: D : N1 plus N2 is N3 -> N1 plus s[N2] is s[N3]
+plusSuccR[pZero, pZero]
+plusSuccR[pSucc[D], pSucc[E]] :- plusSuccR[D, E]
+
+-- 等しさの合同
+eqS :: E : A == B -> s[A] == s[B]
+eqS[refl, refl]
+
+-- 定理 2.2: 一意性
+plusUnique :: D1 : N1 plus N2 is N3, D2 : N1 plus N2 is N4 -> N3 == N4
+plusUnique[pZero, pZero, refl]
+plusUnique[pSucc[D1], pSucc[D2], R2] :- plusUnique[D1, D2, R], eqS[R, R2]
+
+-- 等しい数を足した結果は等しい
+plusUniqueEq :: E : A == B, P1 : N plus A is C, P2 : N plus B is D -> C == D
+plusUniqueEq[refl, P1, P2, R] :- plusUnique[P1, P2, R]
+
+-- 定理 2.3: 閉包性（全域性）
+plusTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 plus N2 is N3
+plusTotal[z, N2, N2, pZero]
+plusTotal[s[N1], N2, s[N3], pSucc[D]] :- plusTotal[N1, N2, N3, D]
+
+-- 定理 2.4: 交換法則
+plusComm :: D : N1 plus N2 is N3 -> N2 plus N1 is N3
+plusComm[pZero, D] :- plusZeroR[N2, D]
+plusComm[pSucc[D], E2] :- plusComm[D, E], plusSuccR[E, E2]
+
+-- 定理 2.5: 結合法則
+plusAssoc :: D1 : N1 plus N2 is N4, D2 : N4 plus N3 is N5 -> N6 : nat, N2 plus N3 is N6, N1 plus N6 is N5
+plusAssoc[pZero, D2, N5, D2, pZero]
+plusAssoc[pSucc[D1], pSucc[D2], N6, E1, pSucc[E2]] :- plusAssoc[D1, D2, N6, E1, E2]
+
+-- 定理 2.6〜2.9: times の一意性と全域性
+timesUnique :: D1 : N1 times N2 is N3, D2 : N1 times N2 is N4 -> N3 == N4
+timesUnique[tZero, tZero, refl]
+timesUnique[tSucc[D1, P1], tSucc[D2, P2], R] :- timesUnique[D1, D2, E], plusUniqueEq[E, P1, P2, R]
+
+timesTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 times N2 is N3
+timesTotal[z, N2, z, tZero]
+timesTotal[s[N1], N2, N4, tSucc[D, P]] :- timesTotal[N1, N2, N3, D], plusTotal[N2, N3, N4, P]
+
+-- 右の零元
+timesZeroR :: N : nat -> N times z is z
+timesZeroR[z, tZero]
+timesZeroR[s[N], tSucc[D, pZero]] :- timesZeroR[N, D]
+
+-- times の交換法則（右の後者の補題を使う）
+timesSuccR :: D : N1 times N2 is N3, P : N1 plus N3 is N4 -> N1 times s[N2] is N4
+timesSuccR[tZero, pZero, tZero]
+timesSuccR[tSucc[D, Q], pSucc[P], tSucc[X, pSucc[Y]]] :- plusComm[P, Pc], plusAssoc[Q, Pc, J, KM, Y], plusComm[KM, MK], timesSuccR[D, MK, X]
+
+timesComm :: D : N1 times N2 is N3 -> N2 times N1 is N3
+timesComm[tZero, R] :- timesZeroR[N2, R]
+timesComm[tSucc[D, Q], R] :- timesComm[D, E], timesSuccR[E, Q, R]
+
+?- plusTotal[s[s[z]], s[z], N, D]
+?- timesTotal[s[s[z]], s[s[s[z]]], N, D]
+?- plusAssoc[pSucc[pZero], pSucc[pSucc[pZero]], N6, E1, E2]

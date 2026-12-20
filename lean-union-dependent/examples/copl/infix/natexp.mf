@@ -1,0 +1,233 @@
+-- CoPL 2 章の EvalNatExp と ReduceNatExp（tprolog の examples_io/copl/EvalNatExp.pl、ReduceNatExp.pl に型を付けたもの）
+-- 元は `E1 + E2 ⇓ N`、`E --> E'` の中置の記法。ここでは evalTo[E, N]、red[E, E2]
+-- 式は数をそのまま含む（タグのない union: exp ::= nat | ...）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../natexp.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _==_
+#op 65 left _+_
+#op 70 left _*_
+#op 20 none _evalto_
+#op 20 none _~>_
+#op 20 none _~*>_
+#op 20 none _~>>_
+#op 20 none _===_
+
+nat ::= z | s[nat]
+
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+type nat == nat
+
+---------------- refl
+N == N
+
+
+-- 定理 2.1(1)(2): 右の単位元
+plusZeroR :: N : nat -> N plus z is N
+plusZeroR[z, pZero]
+plusZeroR[s[N], pSucc[D]] :- plusZeroR[N, D]
+
+plusSuccR :: D : N1 plus N2 is N3 -> N1 plus s[N2] is s[N3]
+plusSuccR[pZero, pZero]
+plusSuccR[pSucc[D], pSucc[E]] :- plusSuccR[D, E]
+
+exp ::= nat | exp + exp | exp * exp
+
+-- EvalNatExp
+type exp evalto nat
+
+N : nat
+---------------- eConst
+N evalto N
+
+E1 evalto N1   E2 evalto N2   N1 plus N2 is N
+---------------- ePlus
+E1 + E2 evalto N
+
+E1 evalto N1   E2 evalto N2   N1 times N2 is N
+---------------- eTimes
+E1 * E2 evalto N
+
+-- ReduceNatExp: 1 歩（-->）、何歩か（-->*）、決定的な 1 歩（-->d）
+type exp ~> exp
+
+N1 : nat   N2 : nat   N1 plus N2 is N3
+---------------- rPlus
+N1 + N2 ~> N3
+
+N1 : nat   N2 : nat   N1 times N2 is N3
+---------------- rTimes
+N1 * N2 ~> N3
+
+E1 ~> E1x
+---------------- rPlusL
+E1 + E2 ~> E1x + E2
+
+E2 ~> E2x
+---------------- rPlusR
+E1 + E2 ~> E1 + E2x
+
+E1 ~> E1x
+---------------- rTimesL
+E1 * E2 ~> E1x * E2
+
+E2 ~> E2x
+---------------- rTimesR
+E1 * E2 ~> E1 * E2x
+
+type exp ~*> exp
+
+---------------- mrZero
+E ~*> E
+
+E ~> E2
+---------------- mrOne
+E ~*> E2
+
+E ~*> E2   E2 ~*> E3
+---------------- mrMulti
+E ~*> E3
+
+type exp ~>> exp
+
+N1 : nat   N2 : nat   N1 plus N2 is N3
+---------------- drPlus
+N1 + N2 ~>> N3
+
+N1 : nat   N2 : nat   N1 times N2 is N3
+---------------- drTimes
+N1 * N2 ~>> N3
+
+E1 ~>> E1x
+---------------- drPlusL
+E1 + E2 ~>> E1x + E2
+
+N1 : nat   E2 ~>> E2x
+---------------- drPlusR
+N1 + E2 ~>> N1 + E2x
+
+E1 ~>> E1x
+---------------- drTimesL
+E1 * E2 ~>> E1x * E2
+
+N1 : nat   E2 ~>> E2x
+---------------- drTimesR
+N1 * E2 ~>> N1 * E2x
+
+type exp === exp
+
+---------------- reflE
+E === E
+
+plusTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 plus N2 is N3
+plusTotal[z, N2, N2, pZero]
+plusTotal[s[N1], N2, s[N3], pSucc[D]] :- plusTotal[N1, N2, N3, D]
+
+timesTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 times N2 is N3
+timesTotal[z, N2, z, tZero]
+timesTotal[s[N1], N2, N4, tSucc[D, P]] :- timesTotal[N1, N2, N3, D], plusTotal[N2, N3, N4, P]
+
+-- 評価の全域性（CoPL 定理 2.15）
+evalTotal :: E : exp -> N : nat, E evalto N
+evalTotal[z, z, eConst]
+evalTotal[s[M], s[M], eConst]
+evalTotal[E1 + E2, N, ePlus[D1, D2, P]] :- evalTotal[E1, N1, D1], evalTotal[E2, N2, D2], plusTotal[N1, N2, N, P]
+evalTotal[E1 * E2, N, eTimes[D1, D2, P]] :- evalTotal[E1, N1, D1], evalTotal[E2, N2, D2], timesTotal[N1, N2, N, P]
+
+-- 何歩かの簡約の合同（左右の部分式）
+mredPlusL :: D : E1 ~*> E1x, E2 : exp -> E1 + E2 ~*> E1x + E2
+mredPlusL[mrZero, E2, mrZero]
+mredPlusL[mrOne[R], E2, mrOne[rPlusL[R]]]
+mredPlusL[mrMulti[D1, D2], E2, mrMulti[F1, F2]] :- mredPlusL[D1, E2, F1], mredPlusL[D2, E2, F2]
+
+mredPlusR :: E1 : exp, D : E2 ~*> E2x -> E1 + E2 ~*> E1 + E2x
+mredPlusR[E1, mrZero, mrZero]
+mredPlusR[E1, mrOne[R], mrOne[rPlusR[R]]]
+mredPlusR[E1, mrMulti[D1, D2], mrMulti[F1, F2]] :- mredPlusR[E1, D1, F1], mredPlusR[E1, D2, F2]
+
+mredTimesL :: D : E1 ~*> E1x, E2 : exp -> E1 * E2 ~*> E1x * E2
+mredTimesL[mrZero, E2, mrZero]
+mredTimesL[mrOne[R], E2, mrOne[rTimesL[R]]]
+mredTimesL[mrMulti[D1, D2], E2, mrMulti[F1, F2]] :- mredTimesL[D1, E2, F1], mredTimesL[D2, E2, F2]
+
+mredTimesR :: E1 : exp, D : E2 ~*> E2x -> E1 * E2 ~*> E1 * E2x
+mredTimesR[E1, mrZero, mrZero]
+mredTimesR[E1, mrOne[R], mrOne[rTimesR[R]]]
+mredTimesR[E1, mrMulti[D1, D2], mrMulti[F1, F2]] :- mredTimesR[E1, D1, F1], mredTimesR[E1, D2, F2]
+
+-- 評価できるなら、何歩かの簡約で同じ数になる（CoPL 定理 2.26）
+evalRed :: D : E evalto N -> E ~*> N
+evalRed[eConst, mrZero]
+evalRed[(ePlus[(D1 : E1 evalto N1), D2, P] : E1 + E2 evalto N), mrMulti[mrMulti[F1, F2], mrOne[rPlus[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredPlusL[R1, E2, F1], mredPlusR[N1, R2, F2]
+evalRed[(eTimes[(D1 : E1 evalto N1), D2, P] : E1 * E2 evalto N), mrMulti[mrMulti[F1, F2], mrOne[rTimes[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredTimesL[R1, E2, F1], mredTimesR[N1, R2, F2]
+
+eqS :: E : A == B -> s[A] == s[B]
+eqS[refl, refl]
+
+plusUnique :: D1 : N1 plus N2 is N3, D2 : N1 plus N2 is N4 -> N3 == N4
+plusUnique[pZero, pZero, refl]
+plusUnique[pSucc[D1], pSucc[D2], R2] :- plusUnique[D1, D2, R], eqS[R, R2]
+
+plusUniqueEq :: E : A == B, P1 : N plus A is C, P2 : N plus B is D -> C == D
+plusUniqueEq[refl, P1, P2, R] :- plusUnique[P1, P2, R]
+
+timesUnique :: D1 : N1 times N2 is N3, D2 : N1 times N2 is N4 -> N3 == N4
+timesUnique[tZero, tZero, refl]
+timesUnique[tSucc[D1, P1], tSucc[D2, P2], R] :- timesUnique[D1, D2, E], plusUniqueEq[E, P1, P2, R]
+
+-- 評価の一意性（CoPL 定理 2.16）
+eqUniqueEq :: E1 : A == B, E2 : C == D, P1 : A plus C is X, P2 : B plus D is Y -> X == Y
+eqUniqueEq[refl, refl, P1, P2, R] :- plusUnique[P1, P2, R]
+
+eqUniqueEqT :: E1 : A == B, E2 : C == D, P1 : A times C is X, P2 : B times D is Y -> X == Y
+eqUniqueEqT[refl, refl, P1, P2, R] :- timesUnique[P1, P2, R]
+
+evalUnique :: D1 : E evalto N1, D2 : E evalto N2 -> N1 == N2
+evalUnique[eConst, eConst, refl]
+evalUnique[ePlus[A1, B1, P1], ePlus[A2, B2, P2], R] :- evalUnique[A1, A2, EA], evalUnique[B1, B2, EB], eqUniqueEq[EA, EB, P1, P2, R]
+evalUnique[eTimes[A1, B1, P1], eTimes[A2, B2, P2], R] :- evalUnique[A1, A2, EA], evalUnique[B1, B2, EB], eqUniqueEqT[EA, EB, P1, P2, R]
+
+-- 決定的な 1 歩は決定的（CoPL 定理 2.22）。交わる場合（数が簡約される）は、網羅の検査が矛盾として消す
+eqToE :: E : A == B -> A === B
+eqToE[refl, reflE]
+
+eqeAddL :: E : A === B, C : exp -> A + C === B + C
+eqeAddL[reflE, C, reflE]
+
+eqeAddR :: C : exp, E : A === B -> C + A === C + B
+eqeAddR[C, reflE, reflE]
+
+eqeMulL :: E : A === B, C : exp -> A * C === B * C
+eqeMulL[reflE, C, reflE]
+
+eqeMulR :: C : exp, E : A === B -> C * A === C * B
+eqeMulR[C, reflE, reflE]
+
+dredDet :: D1 : E ~>> E1, D2 : E ~>> E2 -> E1 === E2
+dredDet[drPlus[P1], drPlus[P2], R] :- plusUnique[P1, P2, Q], eqToE[Q, R]
+dredDet[drTimes[P1], drTimes[P2], R] :- timesUnique[P1, P2, Q], eqToE[Q, R]
+dredDet[(drPlusL[D1] : A + B ~>> X), drPlusL[D2], R] :- dredDet[D1, D2, Q], eqeAddL[Q, B, R]
+dredDet[(drPlusR[D1] : A + B ~>> X), drPlusR[D2], R] :- dredDet[D1, D2, Q], eqeAddR[A, Q, R]
+dredDet[(drTimesL[D1] : A * B ~>> X), drTimesL[D2], R] :- dredDet[D1, D2, Q], eqeMulL[Q, B, R]
+dredDet[(drTimesR[D1] : A * B ~>> X), drTimesR[D2], R] :- dredDet[D1, D2, Q], eqeMulR[A, Q, R]
+
+?- evalTotal[s[z] + s[s[z]] * s[s[z]], N, D]
+?- evalTotal[s[z] + s[s[z]] * s[s[z]], N, D], evalRed[D, R]

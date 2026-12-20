@@ -160,6 +160,21 @@ tprolog の `examples_io/copl/` に型を付け、証明を書いたもの。整
 - `natexp.mf`: EvalNatExp と ReduceNatExp（評価の全域性と一意性、評価から何歩かの簡約、決定的な簡約の決定性）。式は数をそのまま含む `exp ::= nat | add[exp, exp] | mul[exp, exp]`
 - 核の網羅の木は、閉じた値の型の項目（E-Const の前提 `N : nat`）の変数が型に入らない構成子に決まる枝を空とみる（`refutedB`、健全性は `mem_conIn`）。これで決定性の交わる場合が消える
 - 定義を共有する仕組みがない（`#use` で読めるのは指示だけ）ので、ファイルごとに定義を写している
+- `infix/`: 同じものを、判断と式を中置・mixfix の演算子で書いた版（`gen/infix.py` が表に従って書き換える）。核が確かめる述語と問い合わせの答えは元と同じ（テストで確かめる）
+
+```
+type env |- e evalto v
+
+C |- E1 evalto I1   C |- E2 evalto I2   I1 plus I2 is I3
+---------------- ePlus
+C |- E1 + E2 evalto I3
+
+sound :: Ev : C |- E evalto V, Ty : G ||- E has T, Et : C envof G -> V isof T
+```
+
+  - 読み込みは、宣言した演算子の木（`_plus_is_`）を、その形を名前にした判断や構成子として読む（`symOps`。言語の演算子 `_:_`、`_|_` などは除く）。表示は、名前が演算子の形で穴の数が合えば演算子に戻す（lean-prolog の `remix`）
+  - 問い合わせでは、導出に名前を `D : C |- E evalto V` の形で付ける
+  - 1 つの語を 2 つの演算子に使えない（`_evalto_` と `_|-_evalto_` は同じファイルに置けない）、語は記号か名前の 1 語（`is less than` は書けない）ので、記法は本と少し違う
 
 ## まだないもの
 

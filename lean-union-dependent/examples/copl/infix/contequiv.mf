@@ -1,0 +1,194 @@
+-- CoPL の EvalML1 と EvalContML1 の関係: 直接の評価から、継続を使う評価が出る
+-- 定義は ml1.mf と contml1.mf と同じ（写した）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../contequiv.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _minus_is_
+#op 20 none _less_is_
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 20 none _evalto_
+#op 20 none _>>_gives_
+#op 20 none _=>_gives_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type nat minus nat is nat
+
+---------------- mZero
+N minus z is N
+
+N1 minus N2 is N
+---------------- mSucc
+s[N1] minus s[N2] is N
+
+type nat less nat is bool
+
+---------------- ltZero
+z less s[N] is tru
+
+---------------- ltNot
+N less z is fls
+
+N1 less N2 is B
+---------------- ltSucc
+s[N1] less s[N2] is B
+
+-- 値はタグのない union
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e
+
+type e evalto v
+
+---------------- eInt
+int[N] evalto N
+
+---------------- eBool
+bol[B] evalto B
+
+E1 evalto tru   E2 evalto V
+---------------- eIfT
+if E1 then E2 else E3 evalto V
+
+E1 evalto fls   E3 evalto V
+---------------- eIfF
+if E1 then E2 else E3 evalto V
+
+E1 evalto I1   E2 evalto I2   I1 plus I2 is I3
+---------------- ePlus
+E1 + E2 evalto I3
+
+E1 evalto I1   E2 evalto I2   I1 minus I2 is I3
+---------------- eMinus
+E1 - E2 evalto I3
+
+E1 evalto I1   E2 evalto I2   I1 times I2 is I3
+---------------- eTimes
+E1 * E2 evalto I3
+
+E1 evalto I1   E2 evalto I2   I1 less I2 is I3
+---------------- eLt
+E1 < E2 evalto I3
+
+-- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
+frame ::= fAddL[e] | fAddR[v] | fSubL[e] | fSubR[v] | fMulL[e] | fMulR[v] | fLtL[e] | fLtR[v] | fIf[e, e]
+cont ::= ret | push[frame, cont]
+
+-- e >> k evalto v
+type e >> cont gives v
+-- v => k evalto v
+type v => cont gives v
+
+N => K gives V
+---------------- kInt
+int[N] >> K gives V
+
+B => K gives V
+---------------- kBool
+bol[B] >> K gives V
+
+---------------- kRet
+V => ret gives V
+
+E1 >> push[fIf[E2, E3], K] gives V
+---------------- kIf
+if E1 then E2 else E3 >> K gives V
+
+E2 >> K gives V
+---------------- kIfT
+tru => push[fIf[E2, E3], K] gives V
+
+E3 >> K gives V
+---------------- kIfF
+fls => push[fIf[E2, E3], K] gives V
+
+E1 >> push[fAddL[E2], K] gives V
+---------------- kPlus
+E1 + E2 >> K gives V
+
+E >> push[fAddR[V1], K] gives V2
+---------------- kPlusL
+V1 => push[fAddL[E], K] gives V2
+
+I1 plus I2 is I3   I3 => K gives V
+---------------- kPlusR
+I2 => push[fAddR[I1], K] gives V
+
+E1 >> push[fSubL[E2], K] gives V
+---------------- kMinus
+E1 - E2 >> K gives V
+
+E >> push[fSubR[V1], K] gives V2
+---------------- kMinusL
+V1 => push[fSubL[E], K] gives V2
+
+I1 minus I2 is I3   I3 => K gives V
+---------------- kMinusR
+I2 => push[fSubR[I1], K] gives V
+
+E1 >> push[fMulL[E2], K] gives V
+---------------- kTimes
+E1 * E2 >> K gives V
+
+E >> push[fMulR[V1], K] gives V2
+---------------- kTimesL
+V1 => push[fMulL[E], K] gives V2
+
+I1 times I2 is I3   I3 => K gives V
+---------------- kTimesR
+I2 => push[fMulR[I1], K] gives V
+
+E1 >> push[fLtL[E2], K] gives V
+---------------- kLt
+E1 < E2 >> K gives V
+
+E >> push[fLtR[V1], K] gives V2
+---------------- kLtL
+V1 => push[fLtL[E], K] gives V2
+
+I1 less I2 is I3   I3 => K gives V
+---------------- kLtR
+I2 => push[fLtR[I1], K] gives V
+
+-- eval[E, V] で、V を継続 K に渡すと W になるなら、E を継続 K で評価すると W になる
+toK :: D : E evalto V, A : V => K gives W -> E >> K gives W
+toK[eInt, A, kInt[A]]
+toK[eBool, A, kBool[A]]
+toK[ePlus[D1, D2, P], A, kPlus[X]] :- toK[D2, kPlusR[P, A], Y], toK[D1, kPlusL[Y], X]
+toK[eMinus[D1, D2, P], A, kMinus[X]] :- toK[D2, kMinusR[P, A], Y], toK[D1, kMinusL[Y], X]
+toK[eTimes[D1, D2, P], A, kTimes[X]] :- toK[D2, kTimesR[P, A], Y], toK[D1, kTimesL[Y], X]
+toK[eLt[D1, D2, P], A, kLt[X]] :- toK[D2, kLtR[P, A], Y], toK[D1, kLtL[Y], X]
+toK[(eIfT[D1, D2] : if E1 then E2 else E3 evalto V), A, kIf[X]] :- toK[D2, A, Y], toK[D1, (kIfT[Y] : tru => push[fIf[E2, E3], K] gives W), X]
+toK[(eIfF[D1, D3] : if E1 then E2 else E3 evalto V), A, kIf[X]] :- toK[D3, A, Y], toK[D1, (kIfF[Y] : fls => push[fIf[E2, E3], K] gives W), X]
+
+-- 継続が空なら、直接の評価と同じ値
+toRet :: D : E evalto V -> E >> ret gives V
+toRet[D, X] :- toK[D, kRet, X]
+
+-- 例: if 1 < 2 then 3 else 4
+?- D : if int[s[z]] < int[s[s[z]]] then int[s[s[s[z]]]] else int[s[s[s[s[z]]]]] evalto V, toRet[D, X]

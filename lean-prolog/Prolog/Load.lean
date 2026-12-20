@@ -221,7 +221,24 @@ partial def toHedge (names : List String) : Term → Hedge Unit
   | .var n => .node () (.sym (names[n]?.getD s!"G{n}")) []
   | .node _ l as => .node () l (as.map (toHedge names))
 
+/-- 名前が演算子の形（`_plus_is_`）で、穴の数と引数の数が同じなら、演算子として表示する。
+（読み込みで演算子を名前に直す言語のため。） -/
+partial def remix (ops : Ops) : Term → Term
+  | .var v => .var v
+  | .node sp (.sym n) as =>
+    let as := as.map (remix ops)
+    let holes (o : Op) := o.names.length - 1 + (if o.leftOpen then 1 else 0) + (if o.rightOpen then 1 else 0)
+    let isOp (k : Nat) := (n.startsWith "_" || n.endsWith "_") &&
+      ops.any fun o => o.kind == .op && o.pattern == n && holes o == k
+    if isOp as.length then .node sp (.mix n) as
+    -- 引数が 1 つ多い判断は、最後の引数（導出）に名前を付けた形 `D : 判断`
+    else if isOp (as.length - 1) && as.length > 0 && ops.any (fun o => o.kind == .op && o.pattern == "_:_") then
+      .node sp (.mix "_:_") [as.getLast!, .node sp (.mix n) as.dropLast]
+    else .node sp (.sym n) as
+  | .node sp l as => .node sp l (as.map (remix ops))
+
 def show' (ops : Ops) (t : Term) (names : List String := []) : String :=
+  let t := remix ops t
   match print ops (toHedge names t) with
   | .ok s => pretty s
   | .error _ => (toHedge names t).dump

@@ -1,0 +1,113 @@
+-- CoPL の TypingML4（tprolog の examples_io/copl/TypingML4.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../typingml4.mf から作る）
+#use udep
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 30 none let_in_
+#op 30 none fun_
+#op 80 left _@_
+#op 30 none letrec_in_
+#op 60 right _:::_
+#op 30 none match_with_or_
+#op 20 none _||-_has_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e | enil | e ::: e | match e with e or e
+ty ::= tint | tbool | tarr[ty, ty] | tlist[ty]
+tenv ::= tempty | tbind[tenv, ty]
+
+type tenv ||- e has ty
+
+---------------- tVar1
+tbind[G, T] ||- var[z] has T
+
+G ||- var[N] has T
+---------------- tVar2
+tbind[G, U] ||- var[s[N]] has T
+
+G ||- E1 has T1   tbind[G, T1] ||- E2 has T2
+---------------- tLet
+G ||- let E1 in E2 has T2
+
+tbind[tbind[G, tarr[T1, T2]], T1] ||- E1 has T2   tbind[G, tarr[T1, T2]] ||- E2 has T
+---------------- tLetRec
+G ||- letrec E1 in E2 has T
+
+---------------- tInt
+G ||- int[N] has tint
+
+---------------- tBool
+G ||- bol[B] has tbool
+
+G ||- E1 has tbool   G ||- E2 has T   G ||- E3 has T
+---------------- tIf
+G ||- if E1 then E2 else E3 has T
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tPlus
+G ||- E1 + E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tMinus
+G ||- E1 - E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tTimes
+G ||- E1 * E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tLt
+G ||- E1 < E2 has tbool
+
+tbind[G, T1] ||- E has T2
+---------------- tFun
+G ||- fun E has tarr[T1, T2]
+
+G ||- E1 has tarr[T1, T2]   G ||- E2 has T1
+---------------- tApp
+G ||- E1 @ E2 has T2
+
+---------------- tNil
+G ||- enil has tlist[T]
+
+G ||- E1 has T   G ||- E2 has tlist[T]
+---------------- tCons
+G ||- E1 ::: E2 has tlist[T]
+
+G ||- E1 has tlist[T1]   G ||- E2 has T   tbind[tbind[G, T1], tlist[T1]] ||- E3 has T
+---------------- tMatch
+G ||- match E1 with E2 or E3 has T
+
+-- 元のテスト。期待する型を入れた問い合わせ
+-- 42  : int
+?- tempty ||- int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] has tint
+-- 3 + 5  : int
+?- tempty ||- int[s[s[s[z]]]] + int[s[s[s[s[s[z]]]]]] has tint
+-- let x = 3 < 2 in let y = 5 in if x then y else 2  : int
+?- tempty ||- let int[s[s[s[z]]]] < int[s[s[z]]] in (let int[s[s[s[s[s[z]]]]]] in (if var[s[z]] then var[z] else int[s[s[z]]])) has tint
+-- fun f -> f 0 + f 1  : (int => int) => int
+?- tempty ||- fun var[z] @ int[z] + var[z] @ int[s[z]] has tarr[tarr[tint, tint], tint]
+-- let k = fun x -> fun y -> x in k 3 true  : int
+?- tempty ||- let fun (fun var[s[z]]) in var[z] @ int[s[s[s[z]]]] @ bol[tru] has tint
+-- let k = fun x -> fun y -> x in k (1 :: []) 3  : list(int)
+?- tempty ||- let fun (fun var[s[z]]) in var[z] @ (int[s[z]] ::: enil) @ int[s[s[s[z]]]] has tlist[tint]
+-- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 3  : int
+?- tempty ||- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[z]]]] has tint
+-- let l = (fun x -> x) :: (fun y -> 2) :: (fun z -> z + 3) :: [] in 2  : int
+?- tempty ||- let (fun var[z]) ::: (fun int[s[s[z]]]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil in int[s[s[z]]] has tint
+-- let rec length = fun l -> match l with [] -> 0 | x :: y -> 1 + length y in length  : list(int) => int
+?- tempty ||- letrec match var[z] with int[z] or int[s[z]] + var[s[s[s[z]]]] @ var[z] in var[z] has tarr[tlist[tint], tint]
+-- let compose = fun f -> fun g -> fun x -> f (g x) in let p = fun x -> x * x in let q = fun x -> x + 4 in compose p q  : int => int
+?- tempty ||- let fun (fun (fun var[s[s[z]]] @ (var[s[z]] @ var[z]))) in (let fun var[z] * var[z] in (let fun var[z] + int[s[s[s[s[z]]]]] in var[s[s[z]]] @ var[s[z]] @ var[z])) has tarr[tint, tint]
+-- let l = (fun x -> x) :: (fun y -> 2) :: (fun z -> z + 3) :: [] in 2  : int
+?- tempty ||- let (fun var[z]) ::: (fun int[s[s[z]]]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil in int[s[s[z]]] has tint
+-- let rec length = fun l -> match l with [] -> 0 | x :: y -> 1 + length y in length ((fun x -> x) :: (fun y -> y + 3) :: [])  : int
+?- tempty ||- letrec match var[z] with int[z] or int[s[z]] + var[s[s[s[z]]]] @ var[z] in var[z] @ ((fun var[z]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil) has tint
+-- 1  : int
+?- tempty ||- int[s[z]] has tint

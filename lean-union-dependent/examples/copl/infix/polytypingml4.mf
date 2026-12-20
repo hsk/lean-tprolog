@@ -1,0 +1,289 @@
+-- CoPL の PolyTypingML4（tprolog の examples_io/copl/PolyTypingML4.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../polytypingml4.mf から作る）
+#use udep
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 30 none let_in_
+#op 30 none fun_
+#op 80 left _@_
+#op 30 none letrec_in_
+#op 60 right _:::_
+#op 30 none match_with_or_
+#op 20 none _||-_has_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e | enil | e ::: e | match e with e or e | fix[e]
+ty ::= tint | tbool | tarr[ty, ty] | tlist[ty]
+tenv ::= tempty | tbind[tenv, ty]
+
+-- let 多相は、元は copy_term（論理的でない）で一般化していた。ここでは、
+-- let x = e1 in e2 を、e1 に型が付くことを確かめてから e2[e1/x] で型付けする（置換による let 多相）。
+-- let rec f = fun x -> e1 in e2 は、e2[fix[e1]/f]。fix[e1] は内部の式で、再帰の関数そのもの（番号 0 が引数、1 が自分）
+
+-- de Bruijn の番号の比較
+type below[nat, nat]
+
+---------------- bZero
+below[z, s[N]]
+
+below[N, M]
+---------------- bSucc
+below[s[N], s[M]]
+
+type atLeast[nat, nat]
+
+---------------- aZero
+atLeast[N, z]
+
+atLeast[N, M]
+---------------- aSucc
+atLeast[s[N], s[M]]
+
+-- shift[c, e, e2]: 番号 c 以上の変数を 1 つずらす
+type shift[nat, e, e]
+
+below[N, K]
+---------------- shVarLo
+shift[K, var[N], var[N]]
+
+atLeast[N, K]
+---------------- shVarHi
+shift[K, var[N], var[s[N]]]
+
+---------------- shInt
+shift[K, int[N], int[N]]
+
+---------------- shBool
+shift[K, bol[B], bol[B]]
+
+---------------- shNil
+shift[K, enil, enil]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shAdd
+shift[K, A + B, A2 + B2]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shSub
+shift[K, A - B, A2 - B2]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shMul
+shift[K, A * B, A2 * B2]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shLess
+shift[K, A < B, A2 < B2]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shApp
+shift[K, A @ B, A2 @ B2]
+
+shift[K, A, A2]   shift[K, B, B2]
+---------------- shCons
+shift[K, A ::: B, A2 ::: B2]
+
+shift[K, A, A2]   shift[K, B, B2]   shift[K, C, C2]
+---------------- shIf
+shift[K, if A then B else C, if A2 then B2 else C2]
+
+shift[K, A, A2]   shift[s[K], B, B2]
+---------------- shLet
+shift[K, let A in B, let A2 in B2]
+
+shift[s[K], A, A2]
+---------------- shFun
+shift[K, fun A, fun A2]
+
+shift[s[s[K]], A, A2]
+---------------- shFix
+shift[K, fix[A], fix[A2]]
+
+shift[s[s[K]], A, A2]   shift[s[K], B, B2]
+---------------- shLetRec
+shift[K, letrec A in B, letrec A2 in B2]
+
+shift[K, A, A2]   shift[K, B, B2]   shift[s[s[K]], C, C2]
+---------------- shMatch
+shift[K, match A with B or C, match A2 with B2 or C2]
+
+-- subst[k, d, e, e2]: e の番号 k の変数を d にし、k より大きい番号を 1 つ減らす
+type subst[nat, e, e, e]
+
+below[N, K]
+---------------- suVarLo
+subst[K, D, var[N], var[N]]
+
+---------------- suVarEq
+subst[K, D, var[K], D]
+
+atLeast[N, K]
+---------------- suVarHi
+subst[K, D, var[s[N]], var[N]]
+
+---------------- suInt
+subst[K, D, int[N], int[N]]
+
+---------------- suBool
+subst[K, D, bol[B], bol[B]]
+
+---------------- suNil
+subst[K, D, enil, enil]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suAdd
+subst[K, D, A + B, A2 + B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suSub
+subst[K, D, A - B, A2 - B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suMul
+subst[K, D, A * B, A2 * B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suLess
+subst[K, D, A < B, A2 < B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suApp
+subst[K, D, A @ B, A2 @ B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]
+---------------- suCons
+subst[K, D, A ::: B, A2 ::: B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]   subst[K, D, C, C2]
+---------------- suIf
+subst[K, D, if A then B else C, if A2 then B2 else C2]
+
+subst[K, D, A, A2]   shift[z, D, D1]   subst[s[K], D1, B, B2]
+---------------- suLet
+subst[K, D, let A in B, let A2 in B2]
+
+shift[z, D, D1]   subst[s[K], D1, A, A2]
+---------------- suFun
+subst[K, D, fun A, fun A2]
+
+shift[z, D, D1]   shift[z, D1, D2]   subst[s[s[K]], D2, A, A2]
+---------------- suFix
+subst[K, D, fix[A], fix[A2]]
+
+shift[z, D, D1]   shift[z, D1, D2]   subst[s[s[K]], D2, A, A2]   subst[s[K], D1, B, B2]
+---------------- suLetRec
+subst[K, D, letrec A in B, letrec A2 in B2]
+
+subst[K, D, A, A2]   subst[K, D, B, B2]   shift[z, D, D1]   shift[z, D1, D2]   subst[s[s[K]], D2, C, C2]
+---------------- suMatch
+subst[K, D, match A with B or C, match A2 with B2 or C2]
+
+type tenv ||- e has ty
+
+---------------- tVar1
+tbind[G, T] ||- var[z] has T
+
+G ||- var[N] has T
+---------------- tVar2
+tbind[G, U] ||- var[s[N]] has T
+
+G ||- E1 has T1   subst[z, E1, E2, E3]   G ||- E3 has T
+---------------- tLet
+G ||- let E1 in E2 has T
+
+tbind[tbind[G, tarr[T1, T2]], T1] ||- E1 has T2   subst[z, fix[E1], E2, E3]   G ||- E3 has T
+---------------- tLetRec
+G ||- letrec E1 in E2 has T
+
+tbind[tbind[G, tarr[T1, T2]], T1] ||- E1 has T2
+---------------- tFix
+G ||- fix[E1] has tarr[T1, T2]
+
+---------------- tInt
+G ||- int[N] has tint
+
+---------------- tBool
+G ||- bol[B] has tbool
+
+G ||- E1 has tbool   G ||- E2 has T   G ||- E3 has T
+---------------- tIf
+G ||- if E1 then E2 else E3 has T
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tPlus
+G ||- E1 + E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tMinus
+G ||- E1 - E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tTimes
+G ||- E1 * E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tLt
+G ||- E1 < E2 has tbool
+
+tbind[G, T1] ||- E has T2
+---------------- tFun
+G ||- fun E has tarr[T1, T2]
+
+G ||- E1 has tarr[T1, T2]   G ||- E2 has T1
+---------------- tApp
+G ||- E1 @ E2 has T2
+
+---------------- tNil
+G ||- enil has tlist[T]
+
+G ||- E1 has T   G ||- E2 has tlist[T]
+---------------- tCons
+G ||- E1 ::: E2 has tlist[T]
+
+G ||- E1 has tlist[T1]   G ||- E2 has T   tbind[tbind[G, T1], tlist[T1]] ||- E3 has T
+---------------- tMatch
+G ||- match E1 with E2 or E3 has T
+
+-- 元のテスト。期待する型を入れた問い合わせ
+-- 42  : int
+?- tempty ||- int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] has tint
+-- 3 + 5  : int
+?- tempty ||- int[s[s[s[z]]]] + int[s[s[s[s[s[z]]]]]] has tint
+-- let x = 3 < 2 in let y = 5 in if x then y else 2  : int
+?- tempty ||- let int[s[s[s[z]]]] < int[s[s[z]]] in (let int[s[s[s[s[s[z]]]]]] in (if var[s[z]] then var[z] else int[s[s[z]]])) has tint
+-- fun f -> f 0 + f 1  : (int => int) => int
+?- tempty ||- fun var[z] @ int[z] + var[z] @ int[s[z]] has tarr[tarr[tint, tint], tint]
+-- let k = fun x -> fun y -> x in (k 3 true) :: k (1 :: []) 3  : list(int)
+?- tempty ||- let fun (fun var[s[z]]) in var[z] @ int[s[s[s[z]]]] @ bol[tru] ::: var[z] @ (int[s[z]] ::: enil) @ int[s[s[s[z]]]] has tlist[tint]
+-- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 3  : int
+?- tempty ||- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[z]]]] has tint
+-- let l = (fun x -> x) :: (fun y -> 2) :: (fun z -> z + 3) :: [] in 2  : int
+?- tempty ||- let (fun var[z]) ::: (fun int[s[s[z]]]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil in int[s[s[z]]] has tint
+-- let rec length = fun l -> match l with [] -> 0 | x :: y -> 1 + length y in length  : list(int) => int
+?- tempty ||- letrec match var[z] with int[z] or int[s[z]] + var[s[s[s[z]]]] @ var[z] in var[z] has tarr[tlist[tint], tint]
+-- let compose = fun f -> fun g -> fun x -> f (g x) in let p = fun x -> x * x in let q = fun x -> x + 4 in compose p q  : int => int
+?- tempty ||- let fun (fun (fun var[s[s[z]]] @ (var[s[z]] @ var[z]))) in (let fun var[z] * var[z] in (let fun var[z] + int[s[s[s[s[z]]]]] in var[s[s[z]]] @ var[s[z]] @ var[z])) has tarr[tint, tint]
+-- let l = (fun x -> x) :: (fun y -> 2) :: (fun z -> z + 3) :: [] in 2  : int
+?- tempty ||- let (fun var[z]) ::: (fun int[s[s[z]]]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil in int[s[s[z]]] has tint
+-- let rec length = fun l -> match l with [] -> 0 | x :: y -> 1 + length y in length ((fun x -> x) :: (fun y -> y + 3) :: [])  : int
+?- tempty ||- letrec match var[z] with int[z] or int[s[z]] + var[s[s[s[z]]]] @ var[z] in var[z] @ ((fun var[z]) ::: (fun var[z] + int[s[s[s[z]]]]) ::: enil) has tint
+-- let id = fun x -> x in id id  : bool => bool
+?- tempty ||- let fun var[z] in var[z] @ var[z] has tarr[tbool, tbool]
+-- let twice = fun f -> fun x -> f (f x) in twice (fun x -> x + 4) 5  : int
+?- tempty ||- let fun (fun var[s[z]] @ (var[s[z]] @ var[z])) in var[z] @ (fun var[z] + int[s[s[s[s[z]]]]]) @ int[s[s[s[s[s[z]]]]]] has tint
+-- let twice = fun f -> fun x -> f (f x) in twice twice (fun x -> x + 4) 5  : int
+?- tempty ||- let fun (fun var[s[z]] @ (var[s[z]] @ var[z])) in var[z] @ var[z] @ (fun var[z] + int[s[s[s[s[z]]]]]) @ int[s[s[s[s[s[z]]]]]] has tint
+-- let x = [] in let y = 3 :: x in true :: x  : list(bool)
+?- tempty ||- let enil in (let int[s[s[s[z]]]] ::: var[z] in bol[tru] ::: var[s[z]]) has tlist[tbool]
+-- let l = (fun x -> x) :: [] in let l1 = (fun y -> y + 1) :: l in (fun z -> if z then false else true) :: l  : list(bool => bool)
+?- tempty ||- let (fun var[z]) ::: enil in (let (fun var[z] + int[s[z]]) ::: var[z] in (fun (if var[z] then bol[fls] else bol[tru])) ::: var[s[z]]) has tlist[tarr[tbool, tbool]]
+-- let rec length = fun l -> match l with [] -> 0 | x :: y -> 1 + length y in length (1 :: []) + length ((1 :: []) :: [])  : int
+?- tempty ||- letrec match var[z] with int[z] or int[s[z]] + var[s[s[s[z]]]] @ var[z] in var[z] @ (int[s[z]] ::: enil) + var[z] @ ((int[s[z]] ::: enil) ::: enil) has tint
+-- 1  : int
+?- tempty ||- int[s[z]] has tint

@@ -1,0 +1,280 @@
+-- CoPL の EvalML4 と TypingML4 の型の安全性: 型が付いて評価できれば、値はその型を持つ
+-- 定義は ml4.mf と typingml4.mf と同じ（定義を共有する仕組みがないので写した）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../ml4safety.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _minus_is_
+#op 20 none _less_is_
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 30 none let_in_
+#op 30 none fun_
+#op 80 left _@_
+#op 30 none letrec_in_
+#op 60 right _:::_
+#op 30 none match_with_or_
+#op 20 none _|-_evalto_
+#op 20 none _||-_has_
+#op 20 none _isof_
+#op 20 none _envof_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type nat minus nat is nat
+
+---------------- mZero
+N minus z is N
+
+N1 minus N2 is N
+---------------- mSucc
+s[N1] minus s[N2] is N
+
+type nat less nat is bool
+
+---------------- ltZero
+z less s[N] is tru
+
+---------------- ltNot
+N less z is fls
+
+N1 less N2 is B
+---------------- ltSucc
+s[N1] less s[N2] is B
+
+v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
+env ::= empty | bind[env, v]
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e | enil | e ::: e | match e with e or e
+
+type env |- e evalto v
+
+---------------- eInt
+C |- int[N] evalto N
+
+---------------- eBool
+C |- bol[B] evalto B
+
+---------------- eVar1
+bind[C, V] |- var[z] evalto V
+
+C |- var[N] evalto V
+---------------- eVar2
+bind[C, W] |- var[s[N]] evalto V
+
+C |- E1 evalto V1   bind[C, V1] |- E2 evalto V
+---------------- eLet
+C |- let E1 in E2 evalto V
+
+---------------- eFun
+C |- fun E evalto cls[C, E]
+
+C |- E1 evalto cls[C2, E0]   C |- E2 evalto V2   bind[C2, V2] |- E0 evalto V
+---------------- eApp
+C |- E1 @ E2 evalto V
+
+bind[C, rcls[C, E1]] |- E2 evalto V
+---------------- eLetRec
+C |- letrec E1 in E2 evalto V
+
+C |- E1 evalto rcls[C2, E0]   C |- E2 evalto V2   bind[bind[C2, rcls[C2, E0]], V2] |- E0 evalto V
+---------------- eAppRec
+C |- E1 @ E2 evalto V
+
+---------------- eNil
+C |- enil evalto vnil
+
+C |- E1 evalto V1   C |- E2 evalto V2
+---------------- eCons
+C |- E1 ::: E2 evalto vcons[V1, V2]
+
+C |- E1 evalto vnil   C |- E2 evalto V
+---------------- eMatchNil
+C |- match E1 with E2 or E3 evalto V
+
+C |- E1 evalto vcons[V1, V2]   bind[bind[C, V1], V2] |- E3 evalto V
+---------------- eMatchCons
+C |- match E1 with E2 or E3 evalto V
+
+C |- E1 evalto tru   C |- E2 evalto V
+---------------- eIfT
+C |- if E1 then E2 else E3 evalto V
+
+C |- E1 evalto fls   C |- E3 evalto V
+---------------- eIfF
+C |- if E1 then E2 else E3 evalto V
+
+C |- E1 evalto I1   C |- E2 evalto I2   I1 plus I2 is I3
+---------------- ePlus
+C |- E1 + E2 evalto I3
+
+C |- E1 evalto I1   C |- E2 evalto I2   I1 minus I2 is I3
+---------------- eMinus
+C |- E1 - E2 evalto I3
+
+C |- E1 evalto I1   C |- E2 evalto I2   I1 times I2 is I3
+---------------- eTimes
+C |- E1 * E2 evalto I3
+
+C |- E1 evalto I1   C |- E2 evalto I2   I1 less I2 is I3
+---------------- eLt
+C |- E1 < E2 evalto I3
+
+ty ::= tint | tbool | tarr[ty, ty] | tlist[ty]
+tenv ::= tempty | tbind[tenv, ty]
+
+type tenv ||- e has ty
+
+---------------- tVar1
+tbind[G, T] ||- var[z] has T
+
+G ||- var[N] has T
+---------------- tVar2
+tbind[G, U] ||- var[s[N]] has T
+
+G ||- E1 has T1   tbind[G, T1] ||- E2 has T2
+---------------- tLet
+G ||- let E1 in E2 has T2
+
+tbind[tbind[G, tarr[T1, T2]], T1] ||- E1 has T2   tbind[G, tarr[T1, T2]] ||- E2 has T
+---------------- tLetRec
+G ||- letrec E1 in E2 has T
+
+---------------- tInt
+G ||- int[N] has tint
+
+---------------- tBool
+G ||- bol[B] has tbool
+
+G ||- E1 has tbool   G ||- E2 has T   G ||- E3 has T
+---------------- tIf
+G ||- if E1 then E2 else E3 has T
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tPlus
+G ||- E1 + E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tMinus
+G ||- E1 - E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tTimes
+G ||- E1 * E2 has tint
+
+G ||- E1 has tint   G ||- E2 has tint
+---------------- tLt
+G ||- E1 < E2 has tbool
+
+tbind[G, T1] ||- E has T2
+---------------- tFun
+G ||- fun E has tarr[T1, T2]
+
+G ||- E1 has tarr[T1, T2]   G ||- E2 has T1
+---------------- tApp
+G ||- E1 @ E2 has T2
+
+---------------- tNil
+G ||- enil has tlist[T]
+
+G ||- E1 has T   G ||- E2 has tlist[T]
+---------------- tCons
+G ||- E1 ::: E2 has tlist[T]
+
+G ||- E1 has tlist[T1]   G ||- E2 has T   tbind[tbind[G, T1], tlist[T1]] ||- E3 has T
+---------------- tMatch
+G ||- match E1 with E2 or E3 has T
+
+-- 値と環境の型付け
+type v isof ty
+type env envof tenv
+
+N : nat
+---------------- vInt
+N isof tint
+
+B : bool
+---------------- vBool
+B isof tbool
+
+C envof G   tbind[G, T1] ||- E has T2
+---------------- vCls
+cls[C, E] isof tarr[T1, T2]
+
+C envof G   tbind[tbind[G, tarr[T1, T2]], T1] ||- E has T2
+---------------- vRcls
+rcls[C, E] isof tarr[T1, T2]
+
+---------------- vNil
+vnil isof tlist[T]
+
+V1 isof T   V2 isof tlist[T]
+---------------- vCons
+vcons[V1, V2] isof tlist[T]
+
+---------------- etEmpty
+empty envof tempty
+
+C envof G   V isof T
+---------------- etBind
+bind[C, V] envof tbind[G, T]
+
+-- 値の型付けの逆転（本体の出力は変数にするので、補題にする）
+invCls :: R : cls[C, E] isof tarr[T1, T2] -> G : tenv, C envof G, tbind[G, T1] ||- E has T2
+invCls[vCls[Et, Ty], G, Et, Ty]
+
+invRcls :: R : rcls[C, E] isof tarr[T1, T2] -> G : tenv, C envof G, tbind[tbind[G, tarr[T1, T2]], T1] ||- E has T2
+invRcls[vRcls[Et, Ty], G, Et, Ty]
+
+invCons :: R : vcons[V1, V2] isof tlist[T] -> V1 isof T, V2 isof tlist[T]
+invCons[vCons[A, B], A, B]
+
+-- 型の安全性（評価の導出についての帰納法）
+sound :: Ev : C |- E evalto V, Ty : G ||- E has T, Et : C envof G -> V isof T
+sound[eInt, tInt, Et, vInt]
+sound[eBool, tBool, Et, vBool]
+sound[eVar1, tVar1, etBind[Et, VT], VT]
+sound[eVar2[D], tVar2[Ty], etBind[Et, VT], R] :- sound[D, Ty, Et, R]
+sound[eLet[D1, D2], tLet[T1, T2], Et, R] :- sound[D1, T1, Et, R1], sound[D2, T2, etBind[Et, R1], R]
+sound[eLetRec[D], tLetRec[T1, T2], Et, R] :- sound[D, T2, etBind[Et, vRcls[Et, T1]], R]
+sound[eFun, tFun[Ty], Et, vCls[Et, Ty]]
+sound[eApp[D1, D2, D3], tApp[T1, T2], Et, R] :- sound[D1, T1, Et, R1], invCls[R1, G2, Et2, TyB], sound[D2, T2, Et, R2], sound[D3, TyB, etBind[Et2, R2], R]
+sound[eAppRec[D1, D2, D3], tApp[T1, T2], Et, R] :- sound[D1, T1, Et, R1], invRcls[R1, G2, Et2, TyB], sound[D2, T2, Et, R2], sound[D3, TyB, etBind[etBind[Et2, R1], R2], R]
+sound[eNil, tNil, Et, vNil]
+sound[eCons[D1, D2], tCons[T1, T2], Et, vCons[R1, R2]] :- sound[D1, T1, Et, R1], sound[D2, T2, Et, R2]
+sound[eMatchNil[D1, D2], tMatch[T1, T2, T3], Et, R] :- sound[D2, T2, Et, R]
+sound[eMatchCons[D1, D3], tMatch[T1, T2, T3], Et, R] :- sound[D1, T1, Et, R1], invCons[R1, RA, RB], sound[D3, T3, etBind[etBind[Et, RA], RB], R]
+sound[eIfT[D1, D2], tIf[T1, T2, T3], Et, R] :- sound[D2, T2, Et, R]
+sound[eIfF[D1, D3], tIf[T1, T2, T3], Et, R] :- sound[D3, T3, Et, R]
+sound[ePlus[D1, D2, P], tPlus[T1, T2], Et, vInt]
+sound[eMinus[D1, D2, P], tMinus[T1, T2], Et, vInt]
+sound[eTimes[D1, D2, P], tTimes[T1, T2], Et, vInt]
+sound[eLt[D1, D2, P], tLt[T1, T2], Et, vBool]
+
+-- 例: let double = fun x -> x + x in double 1
+-- 判断の導出は、最後の引数に書けば名前で受け取れる
+?- Ev : empty |- let fun var[z] + var[z] in var[z] @ int[s[z]] evalto V, Ty : tempty ||- let fun var[z] + var[z] in var[z] @ int[s[z]] has T, sound[Ev, Ty, etEmpty, R]

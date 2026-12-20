@@ -1,0 +1,184 @@
+-- CoPL の EvalLazyML3（EvalML3-Lazy と同じ）（tprolog の examples_io/copl/EvalLazyML3.pl に型を付けたもの）
+-- 元の中置の記法は [ ] の項にした。整数は Peano の自然数、変数は de Bruijn の番号（0 がいちばん内側）。
+-- 構文解析器は移していない（テストの式は変換して書いた）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../lazyml3.mf から作る）
+#use udep
+#op 20 none _plus_is_
+#op 20 none _times_is_
+#op 20 none _minus_is_
+#op 20 none _less_is_
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 30 none let_in_
+#op 30 none fun_
+#op 80 left _@_
+#op 30 none letrec_in_
+#op 20 none _|-_evalto_
+#op 20 none _forces_
+
+nat ::= z | s[nat]
+bool ::= tru | fls
+
+-- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
+type nat plus nat is nat
+
+---------------- pZero
+z plus N is N
+
+N1 plus N2 is N
+---------------- pSucc
+s[N1] plus N2 is s[N]
+
+type nat times nat is nat
+
+---------------- tZero
+z times N is z
+
+N1 times N2 is N3   N2 plus N3 is N4
+---------------- tSucc
+s[N1] times N2 is N4
+
+-- 引き算は、引く数の方が大きくない時だけ（負の数はない）
+type nat minus nat is nat
+
+---------------- mZero
+N minus z is N
+
+N1 minus N2 is N
+---------------- mSucc
+s[N1] minus s[N2] is N
+
+type nat less nat is bool
+
+---------------- ltZero
+z less s[N] is tru
+
+---------------- ltNot
+N less z is fls
+
+N1 less N2 is B
+---------------- ltSucc
+s[N1] less s[N2] is B
+
+v ::= nat | bool | cls[env, e] | rcls[env, e]
+-- 環境に置けるのは、値か、まだ評価していない式（thunk）。タグのない union
+storable ::= v | thunk[env, e]
+env ::= empty | bind[env, storable]
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e
+
+type env |- e evalto storable
+-- 値になるまで評価する
+type storable forces v
+
+V : v
+---------------- fVal
+V forces V
+
+C |- E evalto S   S forces V
+---------------- fThunk
+thunk[C, E] forces V
+
+---------------- eInt
+C |- int[N] evalto N
+
+---------------- eBool
+C |- bol[B] evalto B
+
+---------------- eVar1
+bind[C, V] |- var[z] evalto V
+
+C |- var[N] evalto V
+---------------- eVar2
+bind[C, W] |- var[s[N]] evalto V
+
+C |- E1 evalto V1   bind[C, V1] |- E2 evalto V
+---------------- eLet
+C |- let E1 in E2 evalto V
+
+---------------- eFun
+C |- fun E evalto cls[C, E]
+
+C |- E1 evalto S1   S1 forces cls[C2, E0]   bind[C2, thunk[C, E2]] |- E0 evalto V
+---------------- eApp
+C |- E1 @ E2 evalto V
+
+bind[C, rcls[C, E1]] |- E2 evalto V
+---------------- eLetRec
+C |- letrec E1 in E2 evalto V
+
+C |- E1 evalto S1   S1 forces rcls[C2, E0]   bind[bind[C2, rcls[C2, E0]], thunk[C, E2]] |- E0 evalto V
+---------------- eAppRec
+C |- E1 @ E2 evalto V
+
+C |- E1 evalto S1   S1 forces tru   C |- E2 evalto V
+---------------- eIfT
+C |- if E1 then E2 else E3 evalto V
+
+C |- E1 evalto S1   S1 forces fls   C |- E3 evalto V
+---------------- eIfF
+C |- if E1 then E2 else E3 evalto V
+
+C |- E1 evalto S1   S1 forces I1   C |- E2 evalto S2   S2 forces I2   I1 plus I2 is I3
+---------------- ePlus
+C |- E1 + E2 evalto I3
+
+C |- E1 evalto S1   S1 forces I1   C |- E2 evalto S2   S2 forces I2   I1 minus I2 is I3
+---------------- eMinus
+C |- E1 - E2 evalto I3
+
+C |- E1 evalto S1   S1 forces I1   C |- E2 evalto S2   S2 forces I2   I1 times I2 is I3
+---------------- eTimes
+C |- E1 * E2 evalto I3
+
+C |- E1 evalto S1   S1 forces I1   C |- E2 evalto S2   S2 forces I2   I1 less I2 is I3
+---------------- eLt
+C |- E1 < E2 evalto I3
+
+-- 元のテスト（tprolog の同じ名前のファイル）。期待する値を入れた問い合わせ
+-- 42  ⇒ 42
+?- empty |- int[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] evalto S, S forces s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- 1 + 2  ⇒ 3
+?- empty |- int[s[z]] + int[s[s[z]]] evalto S, S forces s[s[s[z]]]
+-- 3 + 4 - 2  ⇒ 5
+?- empty |- int[s[s[s[z]]]] + int[s[s[s[s[z]]]]] - int[s[s[z]]] evalto S, S forces s[s[s[s[s[z]]]]]
+-- 10 - 1 - 2  ⇒ 7
+?- empty |- int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]] - int[s[z]] - int[s[s[z]]] evalto S, S forces s[s[s[s[s[s[s[z]]]]]]]
+-- 1 + 2 * 3  ⇒ 7
+?- empty |- int[s[z]] + int[s[s[z]]] * int[s[s[s[z]]]] evalto S, S forces s[s[s[s[s[s[s[z]]]]]]]
+-- (1 + 2) * 3  ⇒ 9
+?- empty |- (int[s[z]] + int[s[s[z]]]) * int[s[s[s[z]]]] evalto S, S forces s[s[s[s[s[s[s[s[s[z]]]]]]]]]
+-- 1 < 2  ⇒ true
+?- empty |- int[s[z]] < int[s[s[z]]] evalto S, S forces tru
+-- 2 < 1  ⇒ false
+?- empty |- int[s[s[z]]] < int[s[z]] evalto S, S forces fls
+-- if 1 < 2 then 3 else 4  ⇒ 3
+?- empty |- if int[s[z]] < int[s[s[z]]] then int[s[s[s[z]]]] else int[s[s[s[s[z]]]]] evalto S, S forces s[s[s[z]]]
+-- if 2 < 1 then 3 else 4  ⇒ 4
+?- empty |- if int[s[s[z]]] < int[s[z]] then int[s[s[s[z]]]] else int[s[s[s[s[z]]]]] evalto S, S forces s[s[s[s[z]]]]
+-- if true then 1 else 2  ⇒ 1
+?- empty |- if bol[tru] then int[s[z]] else int[s[s[z]]] evalto S, S forces s[z]
+-- if false then 1 else 2  ⇒ 2
+?- empty |- if bol[fls] then int[s[z]] else int[s[s[z]]] evalto S, S forces s[s[z]]
+-- let x = 1 in x + 2  ⇒ 3
+?- empty |- let int[s[z]] in var[z] + int[s[s[z]]] evalto S, S forces s[s[s[z]]]
+-- let x = 1 in let y = 2 in x + y  ⇒ 3
+?- empty |- let int[s[z]] in (let int[s[s[z]]] in var[s[z]] + var[z]) evalto S, S forces s[s[s[z]]]
+-- let x = 1 in let x = 2 in x + x  ⇒ 4
+?- empty |- let int[s[z]] in (let int[s[s[z]]] in var[z] + var[z]) evalto S, S forces s[s[s[s[z]]]]
+-- let double = fun x -> x + x in double 1  ⇒ 2
+?- empty |- let fun var[z] + var[z] in var[z] @ int[s[z]] evalto S, S forces s[s[z]]
+-- (fun x -> fun y -> x + y) 1 2  ⇒ 3
+?- empty |- (fun (fun var[s[z]] + var[z])) @ int[s[z]] @ int[s[s[z]]] evalto S, S forces s[s[s[z]]]
+-- 元は fact 5 ⇒ 120。名前呼びで遅いので fact 3 にした
+-- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 3  ⇒ 6
+?- empty |- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[z]]]] evalto S, S forces s[s[s[s[s[s[z]]]]]]
+-- 元は fib 10 ⇒ 55。名前呼びで遅いので fib 3 にした
+-- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 3  ⇒ 2
+?- empty |- letrec if var[z] < int[s[s[z]]] then var[z] else var[s[z]] @ (var[z] - int[s[z]]) + var[s[z]] @ (var[z] - int[s[s[z]]]) in var[z] @ int[s[s[s[z]]]] evalto S, S forces s[s[z]]
+-- let rec f = fun x -> f x + f x in let zero = fun y -> 0 in zero (f 3)  ⇒ 0
+?- empty |- letrec var[s[z]] @ var[z] + var[s[z]] @ var[z] in (let fun int[z] in var[z] @ (var[s[z]] @ int[s[s[s[z]]]])) evalto S, S forces z
+-- 1  ⇒ 1
+?- empty |- int[s[z]] evalto S, S forces s[z]
