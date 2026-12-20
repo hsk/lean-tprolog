@@ -402,7 +402,8 @@ def peanoIds (P : Prog) (peano : Option (String × String)) : Option (Nat × Nat
 実行ファイルは 2 通りに使う。
 - 引数なし: 問い合わせごとに `reps` 回の時間を測り、最初の答えを表示する（`udmc`）
 - `run 個数 [手数]`: 問い合わせごとに `Q 番号`、答えごとに `A 値…`、終われば `E`、打ち切れば `X 理由` を出す。
-  値は前置の語の列で、`n数`（自然数）、`c番号`（引数のない構成子）、`p番号`（続けて引数）。
+  値は前置の語の列で、`n数`（自然数）、`c番号`（引数のない構成子）、`p番号`（続けて引数）、
+  `r番号`（同じ答えの中で前に出したセル。番号はセルを出し終えた順）。
   打ち切るのは、手数（手続きの呼び出しの数）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
     (tail : Bool := true) : String := Id.run do
@@ -496,16 +497,59 @@ static void show(W x) \{
     printf(\")\");
   }
 }
+/* 答えを前置の語の列で出す。同じセルは 2 度目から `r番号`（番号はセルを出し終えた順） */
+static char *ob; static size_t on, ocap;
+static void oput(const char *s, size_t n) \{
+  if (on + n > ocap) \{ ocap = (ocap + n) * 2; ob = realloc(ob, ocap); }
+  memcpy(ob + on, s, n); on += n;
+}
+static void otok(char c, unsigned long v) \{
+  char b[24]; int i = 24;
+  do \{ b[--i] = '0' + v % 10; v /= 10; } while (v);
+  b[--i] = c; b[--i] = ' ';
+  oput(b + i, 24 - i);
+}
+static W *vk; static unsigned long *vv; static size_t vcap, vn, vnext;
+static size_t vh(W x) \{ return (size_t)(((x >> 3) * 0x9E3779B97F4A7C15ULL) >> 20) & (vcap - 1); }
+static void vreset(void) \{
+  if (!vk) \{ vcap = (size_t)1 << 12; vk = calloc(vcap, sizeof(W)); vv = malloc(vcap * sizeof(unsigned long)); }
+  else memset(vk, 0, vcap * sizeof(W));
+  vn = 0; vnext = 0;
+}
+static long vget(W x) \{
+  for (size_t h = vh(x); vk[h]; h = (h + 1) & (vcap - 1)) if (vk[h] == x) return (long)vv[h];
+  return -1;
+}
+static void vput(W x, unsigned long k) \{
+  if (2 * (vn + 1) > vcap) \{
+    W *ok = vk; unsigned long *ov = vv; size_t oc = vcap;
+    vcap *= 2; vk = calloc(vcap, sizeof(W)); vv = malloc(vcap * sizeof(unsigned long));
+    for (size_t i = 0; i < oc; i++) if (ok[i]) \{ size_t h = vh(ok[i]); while (vk[h]) h = (h + 1) & (vcap - 1); vk[h] = ok[i]; vv[h] = ov[i]; }
+    free(ok); free(ov);
+  }
+  size_t h = vh(x);
+  while (vk[h]) h = (h + 1) & (vcap - 1);
+  vk[h] = x; vv[h] = k; vn++;
+}
 static void emitW(W x) \{
-  if (ISNAT(x)) printf(\" n%lu\", (unsigned long)(x >> 2));
-  else if (!ISPTR(x)) printf(\" c%lu\", (unsigned long)(x >> 2));
+  if (ISNAT(x)) otok('n', x >> 2);
+  else if (!ISPTR(x)) otok('c', x >> 2);
   else \{
+    long k = vget(x);
+    if (k >= 0) \{ otok('r', (unsigned long)k); return; }
     W f = TAG(x);
-    printf(\" p%lu\", (unsigned long)f);
+    otok('p', f);
     for (int i = 0; i < ARITY[f]; i++) emitW(ARG(x, i));
+    vput(x, vnext++);
   }
 }
-static void emitAns(W *o, int n) \{ printf(\"A\"); for (int i = 0; i < n; i++) emitW(o[i]); printf(\"\\n\"); }
+static void emitAns(W *o, int n) \{
+  vreset(); on = 0;
+  oput(\"A\", 1);
+  for (int i = 0; i < n; i++) emitW(o[i]);
+  oput(\"\\n\", 1);
+  fwrite(ob, 1, on, stdout);
+}
 {mks}{ks}"
   let init := s!"static void init(void) \{\n{String.join (st.kinit.toList.map (s!"  {·}\n"))}}\n"
   let mut main := s!"static size_t stack_size = (size_t)1 << 30;

@@ -453,14 +453,20 @@ partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
     discard (check env .pat (fuelOf (.var x)) (.var x) T)
   propagate env (fuel - 1)
 
-/-- 暗黙の引数を隠して表示するための変換。 -/
-partial def hide (env : Env) : Term → Term
+/-- 暗黙の引数を隠す（構成子の名前から（暗黙の引数の数、引数の数）を引く表で）。 -/
+partial def hideWith (m : Std.HashMap String (Nat × Nat)) : Term → Term
   | .node sp l@(.sym n) as =>
-    let as := as.map (hide env)
-    match env.ktor? n with
-    | some k => if as.length == k.nimpl + k.args.length then .node sp l (as.drop k.nimpl) else .node sp l as
+    let as := as.map (hideWith m)
+    match m[n]? with
+    | some (i, k) => if as.length == i + k then .node sp l (as.drop i) else .node sp l as
     | none => .node sp l as
-  | .node sp l as => .node sp l (as.map (hide env))
+  | .node sp l as => .node sp l (as.map (hideWith m))
   | t => t
+
+/-- 暗黙の引数を隠して表示するための変換。 -/
+def hide (env : Env) : Term → Term :=
+  -- 同じ名前が 2 つあれば、前の方（`find?` と同じ）
+  let m := env.ktors.foldr (fun k m => m.insert k.name (k.nimpl, k.args.length)) {}
+  hideWith m
 
 end UDep

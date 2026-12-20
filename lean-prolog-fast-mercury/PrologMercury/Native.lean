@@ -36,50 +36,60 @@ partial def Rd.line (r : Rd) : Rd :=
     if r.b[r.i]! == 10 then { r with i := r.i + 1 } else Rd.line { r with i := r.i + 1 }
   else r
 
-/-- 前置の語の列から値を 1 つ読む（`n数`、`c番号`、`p番号 引数…`）。 -/
-partial def parseV (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) : Option (V × Rd) := do
+/-- 前置の語の列から値を 1 つ読み、項にする。`tbl` は出し終えたセル（`r番号` で指す。共有したまま）。 -/
+partial def parseT (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) (tbl : Array Term) :
+    Option (Term × Rd × Array Term) := do
   let r := r.ws
   let c ← r.b[r.i]?
   let (n, r) := Rd.num { r with i := r.i + 1 }
   match c with
   | 110 => -- n
     let (z, s) ← pz
-    let mut v : V := .mk z #[]
-    for _ in [0:n] do v := .mk s #[v]
-    return (v, r)
-  | 99 => if n < P.names.size then return (.mk n #[], r) else none -- c
+    let zl := P.names[z]!.1
+    let sl := P.names[s]!.1
+    let mut t : Term := .node none zl []
+    for _ in [0:n] do t := .node none sl [t]
+    return (t, r, tbl)
+  | 99 => -- c
+    let (l, _) ← P.names[n]?
+    return (.node none l [], r, tbl)
+  | 114 => return (← tbl[n]?, r, tbl) -- r
   | 112 => -- p
-    let (_, k) ← P.names[n]?
+    let (l, k) ← P.names[n]?
     let mut as := #[]
     let mut r := r
+    let mut tbl := tbl
     for _ in [0:k] do
-      let (a, r') ← parseV P pz r
+      let (a, r', tbl') ← parseT P pz r tbl
       as := as.push a
       r := r'
-    return (.mk n as, r)
+      tbl := tbl'
+    let t : Term := .node none l as.toList
+    return (t, r, tbl.push t)
   | _ => none
 
 /-- 答えの行（`A` の後ろ）の値を行の終わりまで読む。 -/
-partial def parseAns (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) (acc : Array V) : Option (Array V × Rd) :=
+partial def parseAns (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) (tbl : Array Term) (acc : Array Term) :
+    Option (Array Term × Rd) :=
   let r := r.ws
   if r.i ≥ r.b.size || r.b[r.i]! == 10 then some (acc, r.line)
-  else match parseV P pz r with
-    | some (v, r) => parseAns P pz r (acc.push v)
+  else match parseT P pz r tbl with
+    | some (t, r, tbl) => parseAns P pz r tbl (acc.push t)
     | none => none
 
 /-- 実行ファイルの出力を読む。打ち切った問い合わせは入れない。 -/
-partial def parseOut (P : Prog) (pz : Option (Nat × Nat)) (out : String) : Std.HashMap Nat (Array (Array V)) :=
+partial def parseOut (P : Prog) (pz : Option (Nat × Nat)) (out : String) : Std.HashMap Nat (Array (Array Term)) :=
   go { b := out.toUTF8 } none {}
 where
-  go (r : Rd) (cur : Option (Nat × Array (Array V))) (m : Std.HashMap Nat (Array (Array V))) :
-      Std.HashMap Nat (Array (Array V)) :=
+  go (r : Rd) (cur : Option (Nat × Array (Array Term))) (m : Std.HashMap Nat (Array (Array Term))) :
+      Std.HashMap Nat (Array (Array Term)) :=
     match r.b[r.i]? with
     | none => m
     | some 81 => -- Q 番号
-      let (qi, r) := Rd.num (r.ws.ws |> fun r => { r with i := r.i + 1 } |>.ws)
+      let (qi, r) := Rd.num ({ r with i := r.i + 1 }).ws
       go r.line (some (qi, #[])) m
     | some 65 => -- A 値…
-      match cur, parseAns P pz { r with i := r.i + 1 } #[] with
+      match cur, parseAns P pz { r with i := r.i + 1 } #[] #[] with
       | some (qi, as), some (vs, r) => go r (some (qi, as.push vs)) m
       | _, _ => go { r with i := r.i + 1 }.line none m
     | some 69 => -- E
@@ -136,7 +146,7 @@ def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Optio
   if prof then IO.eprintln s!"読む {(← IO.monoNanosNow) - t4} ns"
   return qs.mapIdx fun i q => (m[i]?).map fun answers =>
     let events := answers.toList.map fun vs =>
-      let vals := vs.toList.map (toTerm P)
+      let vals := vs.toList
       Event.answer (q.goal.sub fun v => vals.getD v (.var v)) vals false
     ⟨events, false, none, p, none, []⟩
 

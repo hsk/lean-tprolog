@@ -18,6 +18,21 @@ structure Piece where
 def render (ps : List Piece) : String :=
   ps.foldr (fun p s => (if p.glued then p.text else " " ++ p.text) ++ s) ""
 
+/-- `render` の速い版（左から足していく。`foldr` だと長い列で文字列の写しが 2 乗になる）。 -/
+def renderFast (ps : List Piece) : String :=
+  ps.foldl (fun s p => s ++ (if p.glued then p.text else " " ++ p.text)) ""
+
+theorem renderFast_go (ps : List Piece) (acc : String) :
+    ps.foldl (fun s p => s ++ (if p.glued then p.text else " " ++ p.text)) acc
+      = acc ++ ps.foldr (fun p s => (if p.glued then p.text else " " ++ p.text) ++ s) "" := by
+  induction ps generalizing acc with
+  | nil => simp
+  | cons p ps ih => simp only [List.foldl, List.foldr, ih, String.append_assoc]
+
+@[csimp] theorem render_eq_renderFast : @render = @renderFast := by
+  funext ps
+  simp [render, renderFast, renderFast_go]
+
 /-- 先頭の語の前に空白を置く。 -/
 def spaced : List Piece → List Piece
   | p :: ps => { p with glued := false } :: ps
