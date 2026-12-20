@@ -341,6 +341,8 @@ theorem derives_post (hd : declOk g sigs = true)
 
 Mycroft と O'Keefe は、Prolog に ML 風の多相型を入れた [1]。型は `type list(α) => nil, cons(α, list(α))` のような構成子の宣言で決まり、型の定義どうしに包含はない。健全性は「型の付いたプログラムは誤らない」の形で、SLD 導出の 1 段ごとに、型の付いた導出の途中の形（resolvent）が型の付いたまま保たれることを紙の上で示している。そこでの「誤らない」は、成功、失敗、停止しないことのどれとも関係しない（型だけについての主張である）と明記されている。モードは、型とは別の情報として扱っている。同論文は、型の宣言の代わりに、型を正則木文法の生成する項の集合とみる Mishra の考え（[26]、未入手）にも触れ、多相の型をそれで表すのは難しいと述べている。Typed Prolog [2] は、Hindley–Milner の型推論を Prolog に入れ、型のある部分とない部分の境界で検査を行う。Gödel [3] と Mercury [4] は、最初から型のある論理型言語として設計された。Mercury は型、モード、決定性の 3 つを実行前に検査し、その情報で効率のよいコードを作る。Mercury の型の体系は Mycroft–O'Keefe のものとほぼ同じで、和の型は構成子で区別する（タグのある）型である。モードは別の宣言で、1 つの述語に複数書ける（`append(in, in, out)` と `append(out, out, in)`）。モードの検査は、本体のゴールを並べ替えてよい（モードの宣言を満たす並べ方が 1 つあればよい）。
 
+Typol [30] は、推論規則で書いた静的意味論と動的意味論を Prolog に翻訳する言語で、変数に型があり、構文エディタ Mentor の抽象構文（Metal で定義した formalism）を型として使う。述語の引数は `:` の左が入力、右が出力で、引数の型とモードの組（profile）は利用者が書かず翻訳器が推論する。入力のパターンを単一化について閉じた集合にし、一番よく合う規則がいつも選べることを確かめて、規則の順を意味から外す。型は構文の演算子で区別する（タグのある）形で、部分型はなく、型の正しさの証明もない。
+
 本稿は、型とモードを別の宣言にせず、述語の型の `->` で入力と出力を分け、1 つの検査で済ませる。その分、1 つの述語に 1 つのモードしか書けず、ゴールは書いた順にしか読まない。
 
 Barbosa、Florido、Santos Costa の TSLD [5] は、単一化に型の検査を入れ、型の誤りを実行時に検出する。型のある宣言的意味に対して正しいことを示している。本稿は実行前の検査で、実行系は型を見ない。
@@ -388,6 +390,7 @@ Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、�
 | --- | --- | --- | --- | --- |
 | Mycroft–O'Keefe、Typed Prolog [1][2] | 構成子の型、多相 | なし | 別の情報 | 紙の証明（導出の 1 段ごと）[1] |
 | Mercury [4] | タグのある和、多相 | なし | 別の宣言、複数可 | なし |
+| Typol [30] | 構文の形（タグあり） | なし | `:` で入出力、推論 | なし |
 | 正則型 [6][7][8] | 正則木言語 | 包含 | なし | なし（調べた範囲） |
 | 型の付いたプログラム、方向型 [13][14][15] | 一般の項の集合、正則木言語 | 包含 | 型に含む | 紙の証明 [15] |
 | TSLD [5] | 多相の型 | — | — | 紙の証明（実行時の検査） |
@@ -448,3 +451,4 @@ Typed Scheme（Typed Racket）は、`number?` のような判定の結果で、�
 27. ○ L. Lu, J. G. Cleary. A Regular Type Analysis of Logic Programs（ポスター）. *ICLP 1999*, MIT Press, 613.
 28. ○ F. Pfenning. Types in Logic Programming（チュートリアルの要旨）. *ICLP 1990*.（読んだのは 1 頁の要旨。同名の論文集 [8] の編者による）
 29. ○ J. Barbosa, M. Florido, V. Santos Costa. A Three-Valued Semantics for Typed Logic Programming. *EPTCS* 306 (ICLP 2019 Technical Communications). arXiv:1909.08232（要旨と一部）
+30. ◎ T. Despeyroux. Executable Specification of Static Semantics. Research Report RR-0295, INRIA, 1984（https://inria.hal.science/inria-00076262）。会議の版は *Semantics of Data Types*, LNCS 173, 215–233, 1984。（読んだのは報告の版）

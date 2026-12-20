@@ -333,7 +333,9 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 
 ### 9.5 論文の表記に近い定義
 
-型理論の論文の書き方に近い入力を受ける道具として、PLT Redex と Ott がある。
+型理論の論文の書き方に近い入力を受ける道具として、Typol、PLT Redex、Ott がある。
+
+- **Typol** は、構文エディタ Mentor の抽象構文（Metal で定義）の木のパターン（scheme）の上に推論規則を書き、Prolog に翻訳する [25]。演算子の名前の付いた木（`ifthenelse(EXP, STM1, STM2)`）と、木の変数でパターンを書き、構文の定義（formalism）を変数の型にも使う。最初の例は 2 進数の文法 `number ::= digit | number number` の上の規則である。本稿と同じく、構文の定義を木の集合として規則の型に使うが、表記は固定の前置の形で、構文の定義は別の言語（Metal）で書く。検査器の正しさの証明はない。
 
 - **PLT Redex** では、`define-language` で BNF に近い文法を書き、`redex-match` で項がパターンに合うかを調べる [21]。文法の非終端記号はパターンの中で木の集合として働く。この点は本稿のスキーマに近い。検査は実行時で、検査器の正しさの証明はない。
 - **Ott** は、論文に近い表記で書いた文法と推論規則を検査し、Coq、HOL、Isabelle/HOL の定義と LaTeX を生成する [22]。束縛の指定も扱う。定理の証明は、生成した定義の上で証明支援系で行う。
@@ -393,3 +395,4 @@ McCarthy は、文字列の文法とは別に、式の種類を判定する述�
 22. ○ P. Sewell, F. Zappa Nardelli, S. Owens, G. Peskine, T. Ridge, S. Sarkar, R. Strniša. Ott: Effective Tool Support for the Working Semanticist. *JFP* 20(1):71–122, 2010.（ICFP 2007 の拡張版）
 23. ○ P. Lammich. Tree Automata. *Archive of Formal Proofs*, 2009. https://www.isa-afp.org/entries/Tree-Automata.html
 24. ○ J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) Parsers. *ESOP 2012*.
+25. ◎ T. Despeyroux. Executable Specification of Static Semantics. Research Report RR-0295, INRIA, 1984（https://inria.hal.science/inria-00076262）。会議の版は *Semantics of Data Types*, LNCS 173, 215–233, 1984。（読んだのは報告の版）
