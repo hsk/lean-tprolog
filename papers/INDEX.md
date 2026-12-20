@@ -261,3 +261,4 @@ URL記録のみ（自動取得不可、通常ブラウザで開ける見込み�
 - Hickey 2001 "The MetaPRL Logical Programming Environment" Volume I（Cornell博士論文）— 本人がダウンロード、hickey-2001-metaprl-volume1.pdf として papers 配置済み（2026-12-20）。中身検証済み（表題・著者・要旨一致）。
 - Kopylov 2004 "Type Theoretical Foundations for Data Structures, Classes, and Objects"（Cornell博士論文、TR2004-1923、63p）— 本人がダウンロード、kopylov-2004-type-theoretical-foundations.pdf として papers 配置済み（2026-12-20）。
 - Ahn & Vezzosi "Executable Relational Specifications of Polymorphic Type Systems using Prolog"（17p）— 本人がダウンロード、ahn-vezzosi-executable-relational-specifications-prolog.pdf として papers 配置済み（2026-12-21）。中身検証済み（表題・著者一致）。
+- Despeyroux 1984 "Executable specification of static semantics"（INRIA RR-0295、19p、HAL inria-00076262）— 本人がダウンロード、despeyroux-1984-executable-specification-static-semantics.pdf として papers 配置済み（2026-12-21）。中身検証済み（表題・著者一致、スキャン版24p）。
