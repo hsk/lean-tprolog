@@ -35,28 +35,29 @@ def main (args : List String) : IO UInt32 := do
     for e in r.errors do IO.eprintln s!"{path}: {e}"
     return 1
   let program := src.rules ++ r.program
-  let peano := if untyped then none else UDepMercury.findPeano src.env
+  let peano := if untyped then none else UDep.findPeano src.env
   IO.eprintln s!"自然数として表す構成子: {match peano with | some p => s!"{p.zero}, {p.succ}" | none => "なし"}"
-  let mut qs := []
-  let mut i := 0
-  for q in src.queries do
-    if let .ok q' := elabQuery src.env q then
-      match PrologMercury.compileQuery program q'.names.length q'.goal with
-      | .ok (prog, qc) =>
-        qs := qs ++ [(i, prog, qc)]
-        let mut t := 0
-        let mut ans := #[]
-        for k in [0:7] do
-          let (a, dt) ← timed fun _ => PrologMercury.exec {} prog qc 1
-          t := if k == 0 then dt else min t dt
-          ans := a
-        let s := match ans[0]? with
-          | some vs => " ".intercalate (vs.toList.map (PrologMercury.showV prog))
-          | none => "no"
-        IO.println s!"{i} {(Float.ofNat t / 1000).toString} us {s}"
-      | .error e => IO.eprintln s!"問い合わせ {i}: 翻訳しない（{e}）"
-    i := i + 1
-  let (c, skipped) := UDepMercury.program qs peano reps
-  for (qi, e) in skipped do IO.eprintln s!"問い合わせ {qi}: C にしない（{e}）"
+  let mut qs := #[]
+  for (q, i) in src.queries.zipIdx do
+    if let .ok q' := elabQuery src.env q then qs := qs.push (i, q')
+  -- すべての問い合わせを 1 つの手続きの表にする（C では手続きを 1 度だけ書く）
+  let (prog, codes) := PrologMercury.compileQueries program (qs.toList.map fun (_, q) => (q.names.length, q.goal))
+  let mut ok := []
+  for ((i, _), c) in qs.toList.zip codes do
+    match c with
+    | .ok qc =>
+      ok := ok ++ [(i, qc)]
+      let mut t := 0
+      let mut ans := #[]
+      for k in [0:7] do
+        let (a, dt) ← timed fun _ => PrologMercury.exec {} prog qc 1
+        t := if k == 0 then dt else min t dt
+        ans := a
+      let s := match ans[0]? with
+        | some vs => " ".intercalate (vs.toList.map (PrologMercury.showV prog))
+        | none => "no"
+      IO.println s!"{i} {(Float.ofNat t / 1000).toString} us {s}"
+    | .error e => IO.eprintln s!"問い合わせ {i}: 翻訳しない（{e}）"
+  let c := PrologMercury.C.program prog ok (peano.map fun p => (p.zero, p.succ)) reps
   IO.FS.writeFile out c
   return 0

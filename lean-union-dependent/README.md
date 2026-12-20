@@ -11,6 +11,7 @@ lake build
 lake test
 lake build UDepProofs                 # 証明
 lake exe ludep examples/union.mf      # このフォルダで実行する
+lake exe ludep --native examples/copl/ml3.mf   # 問い合わせを C に翻訳して実行する（lean-union-dependent-fast-mercury の段 5）
 ```
 
 ## 型の 2 つの層

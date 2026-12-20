@@ -535,4 +535,30 @@ def compileQuery (P : Program) (nq : Nat) (goal : Term) : Except String (Prog ×
     | some e => .error e
     | none => .ok (prog, code)
 
+/-- 問い合わせをまとめて翻訳する（手続きの表を共有する。C に書き出す時、手続きを 1 回だけ書くため）。
+問い合わせごとに、翻訳できればその中身、できなければ理由。 -/
+def compileQueries (P : Program) (qs : List (Nat × Term)) : Prog × List (Except String Code) :=
+  let db := PrologFast.mkDB P
+  let one (nq : Nat) (goal : Term) : CM (Except String Code) :=
+    tryCatch (do
+      let (is, _, g) ← mkGoal db (Array.replicate nq false) goal (#[], #[])
+      let outs ← (List.range nq).toArray.mapM fun v => mkExp g (.var v)
+      return Except.ok { nregs := nq, head := #[], body := is, outs })
+      (fun e => pure (Except.error e))
+  let m : CM (List (Except String Code)) := do
+    let cs ← qs.mapM fun (nq, goal) => one nq goal
+    drain db
+    rewriteAll db
+    return cs
+  match (m.run).run {} with
+  | (.error e, _) => ({ procs := #[], names := #[] }, qs.map fun _ => .error e)
+  | (.ok cs, st) =>
+    let prog := finish st
+    (prog, cs.map fun
+      | .ok code =>
+        match code.body.findSome? fun | .call p _ _ => prog.procs[p]!.bad | _ => none with
+        | some e => .error e
+        | none => .ok code
+      | .error e => .error e)
+
 end PrologMercury

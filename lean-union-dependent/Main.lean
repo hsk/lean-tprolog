@@ -1,6 +1,7 @@
 import UDep
 import PrologFast
 import PrologMercury
+import UDep.Repr
 
 open UDep Prolog Mixfix
 
@@ -10,7 +11,10 @@ def main (args : List String) : IO UInt32 := do
   let quiet := args.contains "-q"
   -- `--slow`: 素直な実行系（lean-prolog）で問い合わせを実行する。既定は共通の入り口（`PrologMercury.runBest`）
   let slow := args.contains "--slow"
-  let [path] := args.filter (fun a => a != "-q" && a != "--slow") | IO.eprintln "使い方: ludep [-q] [--slow] ファイル"; return 2
+  -- `--native`: 問い合わせをまとめて C に翻訳して実行する（`PrologMercury.Native`）。答えが出なければ共通の入り口
+  let native := args.contains "--native" && !slow
+  let [path] := args.filter (fun a => a != "-q" && a != "--slow" && a != "--native")
+    | IO.eprintln "使い方: ludep [-q] [--slow] [--native] ファイル"; return 2
   try
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
@@ -42,13 +46,30 @@ def main (args : List String) : IO UInt32 := do
       -- 述語の型を論理式として読んだもの（`UDep/Logic.lean` の `formOf`。核が通せば真: `holds_of_progB`）
       if Sem.logSigB q then
         IO.println s!"  論理式: {(Sem.formOf q).show src.ops q.names (showTy src.ops q.names)}"
-    for q in src.queries do
+    let elabs := src.queries.map (elabQuery src.env ·)
+    let nres ← if native then
+        -- 型の検査を通ったので、`nat` の仲間の値は自然数として表してよい（`UDep.findPeano`）
+        let qs := elabs.filterMap fun | .ok q => some q | .error _ => none
+        let rs ← PrologMercury.Native.solveAll program qs.toArray
+          (peano := (findPeano src.env).map fun p => (p.zero, p.succ))
+        pure (Id.run do
+          let mut out := #[]
+          let mut k := 0
+          for e in elabs do
+            match e with
+            | .ok _ => out := out.push (rs[k]?.join); k := k + 1
+            | .error _ => out := out.push none
+          return out)
+      else pure #[]
+    for (q, i) in src.queries.zipIdx do
       if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"
-      match elabQuery src.env q with
+      match elabs[i]! with
       | .error e => IO.println s!"  エラー: {e}"
       | .ok q' =>
         -- 共通の入り口: Mercury 方式、速い版、素直な版から使えるものを選ぶ（`--slow` で素直な版）
-        let res := PrologMercury.runBest program q' (slow := slow)
+        let res := match nres[i]?.join with
+          | some r => r
+          | none => PrologMercury.runBest program q' (slow := slow)
         -- 暗黙の引数を隠して表示する
         let res := { res with events := res.events.map fun
           | .answer g vals u => .answer g (vals.map (hide src.env)) u

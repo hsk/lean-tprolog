@@ -9,7 +9,7 @@ import UDep
 「nat の仲間」は、選択肢が `z`、`s[仲間]`、仲間の型の名前だけでできた型（`even`、`odd` など。最大不動点）。
 規則（判断の構成子）に同じ名前があれば使わない。
 -/
-namespace UDepMercury
+namespace UDep
 open Prolog (Term)
 
 /-- 自然数として表す構成子の組（`z` と `s` の名前）。 -/
@@ -69,4 +69,4 @@ def findPeano (env : UDep.Env) : Option Peano := do
     let rOk := !env.ktors.any fun k => k.name == z || k.name == s
     if sOk && rOk && fam.length > 0 then some { zero := z, succ := s } else none
 
-end UDepMercury
+end UDep

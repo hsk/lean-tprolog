@@ -127,3 +127,13 @@ Mercury 22.01.9（Homebrew、既定の grade `hlc.gc`、最適化は既定）。
 - 高階の `call`（Mercury は高階のモードを持つ）、`when then else` と `\+`
 - 証明: モードの解析の健全性（翻訳できた問い合わせの答えが、素直な版の答えと同じ）
 - 論理変数が残る問い合わせ（型の推論）は、Mercury の範囲外。速い版を速くする方（WAM）で扱う
+
+## C の版（2026-12-20）
+
+lean-union-dependent-fast-mercury で作った C への書き出しをここに移した（どの言語からも使えるように）。
+
+- `PrologMercury.compileQueries`: ファイルの問い合わせをまとめて 1 つの手続きの表にする
+- `PrologMercury.C.program`（`PrologMercury/EmitC.lean`）: 手続きの表を C にする。自然数の表現は、型の検査を通った時だけ呼ぶ側が名前を渡す
+- `PrologMercury.Native.solveAll`（`PrologMercury/Native.lean`）: C を翻訳して（実行ファイルは取っておく）実行し、答えを読む。答えが出なければ `none`
+
+使い方と結果は [lean-union-dependent-fast-mercury の README](../lean-union-dependent-fast-mercury/README.md) の段 5。
