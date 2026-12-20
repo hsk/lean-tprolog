@@ -76,5 +76,7 @@ def main (args : List String) : IO UInt32 := do
           | e => e }
         for line in answerLines src.ops q' res quiet do
           IO.println (if quiet then line else s!"  {line}")
-    return 0
+    -- 大きい答えの項を 1 つずつ解放しないで終わる（解放だけで fib 18 の答えに 0.2 秒ほどかかる）
+    (← IO.getStdout).flush
+    IO.Process.exit 0
   catch e => IO.eprintln e.toString; return 1

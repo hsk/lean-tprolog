@@ -14,87 +14,92 @@ namespace PrologMercury.Native
 open PrologMercury
 open Prolog (Term Program Query Result Event)
 
-/-- 出力のバイト列を読む位置。 -/
-structure Rd where
-  b : ByteArray
-  i : Nat := 0
+/-- 読む時の表: 出し終えたセル（`r番号` で指す）と、作った自然数の項（`s^k[z]`。使い回す）。 -/
+structure Tbl where
+  cells : Array Term := #[]
+  nats : Array Term := #[]
 
 /-- 空白を飛ばす。 -/
-partial def Rd.ws (r : Rd) : Rd :=
-  if r.i < r.b.size && r.b[r.i]! == 32 then Rd.ws { r with i := r.i + 1 } else r
+partial def skipWs (b : ByteArray) (i : Nat) : Nat :=
+  if i < b.size && b[i]! == 32 then skipWs b (i + 1) else i
 
 /-- 数を読む。 -/
-partial def Rd.num (r : Rd) (acc : Nat := 0) : Nat × Rd :=
-  if r.i < r.b.size then
-    let c := r.b[r.i]!
-    if 48 ≤ c && c ≤ 57 then Rd.num { r with i := r.i + 1 } (acc * 10 + (c - 48).toNat) else (acc, r)
-  else (acc, r)
+partial def readNum (b : ByteArray) (i : Nat) (acc : Nat := 0) : Nat × Nat :=
+  if i < b.size then
+    let c := b[i]!
+    if 48 ≤ c && c ≤ 57 then readNum b (i + 1) (acc * 10 + (c - 48).toNat) else (acc, i)
+  else (acc, i)
 
-/-- 行の終わりまで飛ばす。 -/
-partial def Rd.line (r : Rd) : Rd :=
-  if r.i < r.b.size then
-    if r.b[r.i]! == 10 then { r with i := r.i + 1 } else Rd.line { r with i := r.i + 1 }
-  else r
+/-- 行の終わりの次へ。 -/
+partial def skipLine (b : ByteArray) (i : Nat) : Nat :=
+  if i < b.size then (if b[i]! == 10 then i + 1 else skipLine b (i + 1)) else i
 
-/-- 前置の語の列から値を 1 つ読み、項にする。`tbl` は出し終えたセル（`r番号` で指す。共有したまま）。 -/
-partial def parseT (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) (tbl : Array Term) :
-    Option (Term × Rd × Array Term) := do
-  let r := r.ws
-  let c ← r.b[r.i]?
-  let (n, r) := Rd.num { r with i := r.i + 1 }
+/-- 自然数 `k` の項（作ったものは使い回す）。 -/
+def natTerm (P : Prog) (z s : Nat) (k : Nat) (t : Tbl) : Term × Tbl := Id.run do
+  let mut nats := t.nats
+  if nats.isEmpty then nats := nats.push (.node none P.names[z]!.1 [])
+  let sl := P.names[s]!.1
+  while nats.size ≤ k do
+    nats := nats.push (.node none sl [nats.back!])
+  return (nats[k]!, { t with nats })
+
+/-- 前置の語の列から値を 1 つ読み、項にする（共有したまま）。 -/
+partial def parseT (P : Prog) (pz : Option (Nat × Nat)) (b : ByteArray) (i : Nat) (t : Tbl) :
+    Option (Term × Nat × Tbl) := do
+  let i := skipWs b i
+  let c ← b[i]?
+  let (n, i) := readNum b (i + 1)
   match c with
   | 110 => -- n
     let (z, s) ← pz
-    let zl := P.names[z]!.1
-    let sl := P.names[s]!.1
-    let mut t : Term := .node none zl []
-    for _ in [0:n] do t := .node none sl [t]
-    return (t, r, tbl)
+    let (x, t) := natTerm P z s n t
+    return (x, i, t)
   | 99 => -- c
     let (l, _) ← P.names[n]?
-    return (.node none l [], r, tbl)
-  | 114 => return (← tbl[n]?, r, tbl) -- r
+    return (.node none l [], i, t)
+  | 114 => return (← t.cells[n]?, i, t) -- r
   | 112 => -- p
     let (l, k) ← P.names[n]?
     let mut as := #[]
-    let mut r := r
-    let mut tbl := tbl
+    let mut i := i
+    let mut t := t
     for _ in [0:k] do
-      let (a, r', tbl') ← parseT P pz r tbl
+      let (a, i', t') ← parseT P pz b i t
       as := as.push a
-      r := r'
-      tbl := tbl'
-    let t : Term := .node none l as.toList
-    return (t, r, tbl.push t)
+      i := i'
+      t := t'
+    let x : Term := .node none l as.toList
+    return (x, i, { t with cells := t.cells.push x })
   | _ => none
 
 /-- 答えの行（`A` の後ろ）の値を行の終わりまで読む。 -/
-partial def parseAns (P : Prog) (pz : Option (Nat × Nat)) (r : Rd) (tbl : Array Term) (acc : Array Term) :
-    Option (Array Term × Rd) :=
-  let r := r.ws
-  if r.i ≥ r.b.size || r.b[r.i]! == 10 then some (acc, r.line)
-  else match parseT P pz r tbl with
-    | some (t, r, tbl) => parseAns P pz r tbl (acc.push t)
+partial def parseAns (P : Prog) (pz : Option (Nat × Nat)) (b : ByteArray) (i : Nat) (t : Tbl) (acc : Array Term) :
+    Option (Array Term × Nat × Tbl) :=
+  let i := skipWs b i
+  if i ≥ b.size || b[i]! == 10 then some (acc, skipLine b i, t)
+  else match parseT P pz b i t with
+    | some (x, i, t) => parseAns P pz b i t (acc.push x)
     | none => none
 
 /-- 実行ファイルの出力を読む。打ち切った問い合わせは入れない。 -/
 partial def parseOut (P : Prog) (pz : Option (Nat × Nat)) (out : String) : Std.HashMap Nat (Array (Array Term)) :=
-  go { b := out.toUTF8 } none {}
+  let b := out.toUTF8
+  go b 0 {} none {}
 where
-  go (r : Rd) (cur : Option (Nat × Array (Array Term))) (m : Std.HashMap Nat (Array (Array Term))) :
-      Std.HashMap Nat (Array (Array Term)) :=
-    match r.b[r.i]? with
+  go (b : ByteArray) (i : Nat) (t : Tbl) (cur : Option (Nat × Array (Array Term)))
+      (m : Std.HashMap Nat (Array (Array Term))) : Std.HashMap Nat (Array (Array Term)) :=
+    match b[i]? with
     | none => m
     | some 81 => -- Q 番号
-      let (qi, r) := Rd.num ({ r with i := r.i + 1 }).ws
-      go r.line (some (qi, #[])) m
-    | some 65 => -- A 値…
-      match cur, parseAns P pz { r with i := r.i + 1 } #[] #[] with
-      | some (qi, as), some (vs, r) => go r (some (qi, as.push vs)) m
-      | _, _ => go { r with i := r.i + 1 }.line none m
+      let (qi, j) := readNum b (skipWs b (i + 1))
+      go b (skipLine b j) t (some (qi, #[])) m
+    | some 65 => -- A 値…（セルの番号は答えごと）
+      match cur, parseAns P pz b (i + 1) { t with cells := #[] } #[] with
+      | some (qi, as), some (vs, j, t) => go b j t (some (qi, as.push vs)) m
+      | _, _ => go b (skipLine b (i + 1)) t none m
     | some 69 => -- E
-      go r.line none (match cur with | some (qi, as) => m.insert qi as | none => m)
-    | _ => go r.line none m
+      go b (skipLine b i) t none (match cur with | some (qi, as) => m.insert qi as | none => m)
+    | _ => go b (skipLine b i) t none m
 
 def cacheDir : IO System.FilePath := do
   if let some d ← IO.getEnv "LTP_NATIVE_DIR" then return d

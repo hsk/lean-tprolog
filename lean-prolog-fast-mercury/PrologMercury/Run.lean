@@ -187,6 +187,23 @@ end
 partial def toTerm (P : Prog) : V → Term
   | .mk f as => .node none (P.names[f]!.1) (as.toList.map (toTerm P))
 
+/-- 共有したまま項にする（同じ値の節点は 1 度だけ変換する。値は DAG で、展開すると大きくなる）。 -/
+unsafe def toTermsShared (P : Prog) (vs : Array V) : List Term :=
+  let rec go (v : V) : StateM (Std.HashMap USize Term) Term := do
+    let k := ptrAddrUnsafe v
+    if let some t := (← get)[k]? then return t
+    let .mk f as := v
+    let mut xs := #[]
+    for a in as do xs := xs.push (← go a)
+    let t : Term := .node none (P.names[f]!.1) xs.toList
+    modify (·.insert k t)
+    return t
+  (vs.toList.mapM go).run' {}
+
+/-- `toTerm` と同じ項（実行では共有したまま作る）。 -/
+@[implemented_by toTermsShared]
+def toTerms (P : Prog) (vs : Array V) : List Term := vs.toList.map (toTerm P)
+
 /-- 翻訳できた問い合わせを実行する。深さの上限で打ち切ったら `none`。 -/
 def exec? (o : Opts) (P : Prog) (q : Code) (limit : Nat) : Option (Array (Array V)) :=
   let acc := bodyN o P q.body 0 (Array.replicate q.nregs default)
@@ -206,7 +223,7 @@ def solve (o : Opts) (P : Program) (nvars : Nat) (goal : Term) (limit : Nat := 1
     | none => PrologFast.solve P nvars goal limit fuel
     | some answers =>
     let events := answers.toList.map fun vs =>
-      let vals := vs.toList.map (toTerm prog)
+      let vals := toTerms prog vs
       Event.answer (goal.sub fun v => vals.getD v (.var v)) vals false
     ⟨events, false, none, P, none, []⟩
 

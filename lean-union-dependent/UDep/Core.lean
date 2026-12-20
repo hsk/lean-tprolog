@@ -456,10 +456,11 @@ partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
 /-- 暗黙の引数を隠す（構成子の名前から（暗黙の引数の数、引数の数）を引く表で）。 -/
 partial def hideWith (m : Std.HashMap String (Nat × Nat)) : Term → Term
   | .node sp l@(.sym n) as =>
-    let as := as.map (hideWith m)
-    match m[n]? with
-    | some (i, k) => if as.length == i + k then .node sp l (as.drop i) else .node sp l as
-    | none => .node sp l as
+    -- 隠す引数は変換しない（先に捨てる）
+    let as := match m[n]? with
+      | some (i, k) => if as.length == i + k then as.drop i else as
+      | none => as
+    .node sp l (as.map (hideWith m))
   | .node sp l as => .node sp l (as.map (hideWith m))
   | t => t
 
