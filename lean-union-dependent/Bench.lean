@@ -64,14 +64,14 @@ def unionK (k : Nat) : String :=
 
 def main (args : List String) : IO Unit := do
   let n := (args.head? >>= String.toNat?).getD 11
-  let ex := ["nat", "arith", "logic", "list", "union", "mutual", "maplist", "forall", "normal", "safety", "copl/nat", "copl/compare", "copl/natexp"]
+  let ex := ["nat", "arith", "logic", "list", "union", "mutual", "maplist", "forall", "normal", "safety", "copl/nat", "copl/compare", "copl/natexp", "copl/ml4safety", "copl/ml4det"]
   IO.println s!"繰り返し {n} 回の中央値（ms）"
   IO.println "| ファイル | 述語 | 実行する節 | 読み込み | 検査器 | 証明書 | 核 | 計 |"
   IO.println "| --- | --- | --- | --- | --- | --- | --- | --- |"
   for e in ex do
     let path := s!"examples/{e}.mf"
     let text ← IO.FS.readFile path
-    let files ← collectUsed ["examples", "lib", "../lean-mixfix/lib"] [] ("#use udep\n" ++ text)
+    let files ← UDep.collectFiles ((System.FilePath.mk path).parent.getD ".") ["examples", "lib", "../lean-mixfix/lib"] text
     run s!"{e}.mf" text files n
   -- 同じ判断の union の入力 k 個（§4.3）
   let base ← IO.FS.readFile "examples/union.mf"
