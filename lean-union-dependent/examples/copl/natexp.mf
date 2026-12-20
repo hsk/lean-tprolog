@@ -3,40 +3,8 @@
 -- 式は数をそのまま含む（タグのない union: exp ::= nat | ...）
 #use udep
 
-nat ::= z | s[nat]
-
-type plus[nat, nat, nat]
-
----------------- pZero
-plus[z, N, N]
-
-plus[N1, N2, N]
----------------- pSucc
-plus[s[N1], N2, s[N]]
-
-type times[nat, nat, nat]
-
----------------- tZero
-times[z, N, z]
-
-times[N1, N2, N3]   plus[N2, N3, N4]
----------------- tSucc
-times[s[N1], N2, N4]
-
-type eq[nat, nat]
-
----------------- refl
-eq[N, N]
-
-
--- 定理 2.1(1)(2): 右の単位元
-plusZeroR :: N : nat -> plus[N, z, N]
-plusZeroR[z, pZero]
-plusZeroR[s[N], pSucc[D]] :- plusZeroR[N, D]
-
-plusSuccR :: D : plus[N1, N2, N3] -> plus[N1, s[N2], s[N3]]
-plusSuccR[pZero, pZero]
-plusSuccR[pSucc[D], pSucc[E]] :- plusSuccR[D, E]
+-- 自然数、plus、times、eq と、その定理（一意性、全域性など）は nat.mf から取り込む
+#import nat
 
 exp ::= nat | add[exp, exp] | mul[exp, exp]
 
@@ -126,14 +94,6 @@ type eqe[exp, exp]
 ---------------- reflE
 eqe[E, E]
 
-plusTotal :: N1 : nat, N2 : nat -> N3 : nat, plus[N1, N2, N3]
-plusTotal[z, N2, N2, pZero]
-plusTotal[s[N1], N2, s[N3], pSucc[D]] :- plusTotal[N1, N2, N3, D]
-
-timesTotal :: N1 : nat, N2 : nat -> N3 : nat, times[N1, N2, N3]
-timesTotal[z, N2, z, tZero]
-timesTotal[s[N1], N2, N4, tSucc[D, P]] :- timesTotal[N1, N2, N3, D], plusTotal[N2, N3, N4, P]
-
 -- 評価の全域性（CoPL 定理 2.15）
 evalTotal :: E : exp -> N : nat, evalTo[E, N]
 evalTotal[z, z, eConst]
@@ -167,20 +127,6 @@ evalRed :: D : evalTo[E, N] -> mred[E, N]
 evalRed[eConst, mrZero]
 evalRed[(ePlus[(D1 : evalTo[E1, N1]), D2, P] : evalTo[add[E1, E2], N]), mrMulti[mrMulti[F1, F2], mrOne[rPlus[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredPlusL[R1, E2, F1], mredPlusR[N1, R2, F2]
 evalRed[(eTimes[(D1 : evalTo[E1, N1]), D2, P] : evalTo[mul[E1, E2], N]), mrMulti[mrMulti[F1, F2], mrOne[rTimes[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredTimesL[R1, E2, F1], mredTimesR[N1, R2, F2]
-
-eqS :: E : eq[A, B] -> eq[s[A], s[B]]
-eqS[refl, refl]
-
-plusUnique :: D1 : plus[N1, N2, N3], D2 : plus[N1, N2, N4] -> eq[N3, N4]
-plusUnique[pZero, pZero, refl]
-plusUnique[pSucc[D1], pSucc[D2], R2] :- plusUnique[D1, D2, R], eqS[R, R2]
-
-plusUniqueEq :: E : eq[A, B], P1 : plus[N, A, C], P2 : plus[N, B, D] -> eq[C, D]
-plusUniqueEq[refl, P1, P2, R] :- plusUnique[P1, P2, R]
-
-timesUnique :: D1 : times[N1, N2, N3], D2 : times[N1, N2, N4] -> eq[N3, N4]
-timesUnique[tZero, tZero, refl]
-timesUnique[tSucc[D1, P1], tSucc[D2, P2], R] :- timesUnique[D1, D2, E], plusUniqueEq[E, P1, P2, R]
 
 -- 評価の一意性（CoPL 定理 2.16）
 eqUniqueEq :: E1 : eq[A, B], E2 : eq[C, D], P1 : plus[A, C, X], P2 : plus[B, D, Y] -> eq[X, Y]

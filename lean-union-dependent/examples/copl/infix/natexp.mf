@@ -3,51 +3,19 @@
 -- 式は数をそのまま含む（タグのない union: exp ::= nat | ...）
 -- 中置・mixfix の演算子で書いた版（gen/infix.py が ../natexp.mf から作る）
 #use udep
-#op 20 none _plus_is_
-#op 20 none _times_is_
-#op 20 none _==_
 #op 65 left _+_
 #op 70 left _*_
 #op 20 none _evalto_
+#op 20 none _plus_is_
+#op 20 none _times_is_
 #op 20 none _~>_
 #op 20 none _~*>_
 #op 20 none _~>>_
 #op 20 none _===_
+#op 20 none _==_
 
-nat ::= z | s[nat]
-
-type nat plus nat is nat
-
----------------- pZero
-z plus N is N
-
-N1 plus N2 is N
----------------- pSucc
-s[N1] plus N2 is s[N]
-
-type nat times nat is nat
-
----------------- tZero
-z times N is z
-
-N1 times N2 is N3   N2 plus N3 is N4
----------------- tSucc
-s[N1] times N2 is N4
-
-type nat == nat
-
----------------- refl
-N == N
-
-
--- 定理 2.1(1)(2): 右の単位元
-plusZeroR :: N : nat -> N plus z is N
-plusZeroR[z, pZero]
-plusZeroR[s[N], pSucc[D]] :- plusZeroR[N, D]
-
-plusSuccR :: D : N1 plus N2 is N3 -> N1 plus s[N2] is s[N3]
-plusSuccR[pZero, pZero]
-plusSuccR[pSucc[D], pSucc[E]] :- plusSuccR[D, E]
+-- 自然数、plus、times、eq と、その定理（一意性、全域性など）は nat.mf から取り込む
+#import nat
 
 exp ::= nat | exp + exp | exp * exp
 
@@ -137,14 +105,6 @@ type exp === exp
 ---------------- reflE
 E === E
 
-plusTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 plus N2 is N3
-plusTotal[z, N2, N2, pZero]
-plusTotal[s[N1], N2, s[N3], pSucc[D]] :- plusTotal[N1, N2, N3, D]
-
-timesTotal :: N1 : nat, N2 : nat -> N3 : nat, N1 times N2 is N3
-timesTotal[z, N2, z, tZero]
-timesTotal[s[N1], N2, N4, tSucc[D, P]] :- timesTotal[N1, N2, N3, D], plusTotal[N2, N3, N4, P]
-
 -- 評価の全域性（CoPL 定理 2.15）
 evalTotal :: E : exp -> N : nat, E evalto N
 evalTotal[z, z, eConst]
@@ -178,20 +138,6 @@ evalRed :: D : E evalto N -> E ~*> N
 evalRed[eConst, mrZero]
 evalRed[(ePlus[(D1 : E1 evalto N1), D2, P] : E1 + E2 evalto N), mrMulti[mrMulti[F1, F2], mrOne[rPlus[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredPlusL[R1, E2, F1], mredPlusR[N1, R2, F2]
 evalRed[(eTimes[(D1 : E1 evalto N1), D2, P] : E1 * E2 evalto N), mrMulti[mrMulti[F1, F2], mrOne[rTimes[P]]]] :- evalRed[D1, R1], evalRed[D2, R2], mredTimesL[R1, E2, F1], mredTimesR[N1, R2, F2]
-
-eqS :: E : A == B -> s[A] == s[B]
-eqS[refl, refl]
-
-plusUnique :: D1 : N1 plus N2 is N3, D2 : N1 plus N2 is N4 -> N3 == N4
-plusUnique[pZero, pZero, refl]
-plusUnique[pSucc[D1], pSucc[D2], R2] :- plusUnique[D1, D2, R], eqS[R, R2]
-
-plusUniqueEq :: E : A == B, P1 : N plus A is C, P2 : N plus B is D -> C == D
-plusUniqueEq[refl, P1, P2, R] :- plusUnique[P1, P2, R]
-
-timesUnique :: D1 : N1 times N2 is N3, D2 : N1 times N2 is N4 -> N3 == N4
-timesUnique[tZero, tZero, refl]
-timesUnique[tSucc[D1, P1], tSucc[D2, P2], R] :- timesUnique[D1, D2, E], plusUniqueEq[E, P1, P2, R]
 
 -- 評価の一意性（CoPL 定理 2.16）
 eqUniqueEq :: E1 : A == B, E2 : C == D, P1 : A plus C is X, P2 : B plus D is Y -> X == Y
