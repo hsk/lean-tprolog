@@ -1,4 +1,5 @@
 import UDep
+import PrologFast
 
 open UDep Prolog Mixfix
 
@@ -6,7 +7,9 @@ open UDep Prolog Mixfix
 判断の型の規則は、そのまま Prolog の節として実行できる。 -/
 def main (args : List String) : IO UInt32 := do
   let quiet := args.contains "-q"
-  let [path] := args.filter (· != "-q") | IO.eprintln "使い方: ludep [-q] ファイル"; return 2
+  -- `--slow`: 素直な実行系（lean-prolog）で問い合わせを実行する。既定は速い実行系（lean-prolog-fast）
+  let slow := args.contains "--slow"
+  let [path] := args.filter (fun a => a != "-q" && a != "--slow") | IO.eprintln "使い方: ludep [-q] [--slow] ファイル"; return 2
   try
     let text ← IO.FS.readFile path
     let dir := (System.FilePath.mk path).parent.getD "."
@@ -43,7 +46,7 @@ def main (args : List String) : IO UInt32 := do
       match elabQuery src.env q with
       | .error e => IO.println s!"  エラー: {e}"
       | .ok q' =>
-        let res := runQuery program q'
+        let res := if slow then runQuery program q' else PrologFast.runQuery program q'
         -- 暗黙の引数を隠して表示する
         let res := { res with events := res.events.map fun
           | .answer g vals u => .answer g (vals.map (hide src.env)) u

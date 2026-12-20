@@ -10,6 +10,10 @@ path = "../lean-mixfix"
 name = "prolog"
 path = "../lean-prolog"
 
+[[require]]
+name = "prolog-fast"
+path = "../lean-prolog-fast"
+
 [[lean_lib]]
 name = "UDep"
 

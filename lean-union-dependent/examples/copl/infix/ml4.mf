@@ -179,9 +179,8 @@ C |- E1 < E2 evalto I3
 ?- empty |- (fun (fun var[s[z]] + var[z])) @ int[s[z]] @ int[s[s[z]]] evalto s[s[s[z]]]
 -- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 5  ⇒ 120
 ?- empty |- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[s[s[z]]]]]] evalto s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
--- 元は fib 10 ⇒ 55。実行系が遅いので fib 6 にした
--- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 6  ⇒ 8
-?- empty |- letrec if var[z] < int[s[s[z]]] then var[z] else var[s[z]] @ (var[z] - int[s[z]]) + var[s[z]] @ (var[z] - int[s[s[z]]]) in var[z] @ int[s[s[s[s[s[s[z]]]]]]] evalto s[s[s[s[s[s[s[s[z]]]]]]]]
+-- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 10  ⇒ 55
+?- empty |- letrec if var[z] < int[s[s[z]]] then var[z] else var[s[z]] @ (var[z] - int[s[z]]) + var[s[z]] @ (var[z] - int[s[s[z]]]) in var[z] @ int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]] evalto s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
 -- match [] with [] -> 1 | a :: b -> a  ⇒ 1
 ?- empty |- match enil with int[s[z]] or var[s[z]] evalto s[z]
 -- let x = [] in match x with [] -> 1 | a :: b -> a  ⇒ 1

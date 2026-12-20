@@ -92,16 +92,6 @@ def if_rules(J, pre):
 def queries(fname, J, pre, ml5=False, force=False):
     out = "-- 元のテスト（tprolog の同じ名前のファイル）。期待する値を入れた問い合わせ\n"
     for s, exp in tests(fname):
-        if fname == "EvalLazyML3.pl" and "fact 5" in s:
-            out += "-- 元は fact 5 ⇒ 120。名前呼びで遅いので fact 3 にした\n"
-            s, exp = s.replace("fact 5", "fact 3"), "6"
-        if fname == "EvalLazyML3.pl" and "fib 10" in s:
-            out += "-- 元は fib 10 ⇒ 55。名前呼びで遅いので fib 3 にした\n"
-            s, exp = s.replace("fib 10", "fib 3"), "2"
-        if "fib 10" in s:
-            # 実行系（素直な解釈系）が遅く、fib 10 は 1 分を超えるので縮めた
-            out += "-- 元は fib 10 ⇒ 55。実行系が遅いので fib 6 にした\n"
-            s, exp = s.replace("fib 10", "fib 6"), "8"
         e = conv(s, ml5)
         out += f"-- {s}  ⇒ {exp}\n"
         if J == "evalK":

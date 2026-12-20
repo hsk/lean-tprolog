@@ -14,7 +14,8 @@
   - 実行系は gdis_prolog の形の機械（ゴール、データベース、選択点のスタック）。`forall[C, A]` は `\+ (C, \+ A)`。
   - 条件分岐は `when C then T else E`。`->` だと判断の演算子より強くて、黙って取り違えた。
   - GC は参照カウントで足りる。普通の Prolog の機能があれば十分、UTF-8 は使いたい。
-- `lean-prolog-fast/`: 高速化のメモ。参考にしたい言語は ron（場所は未確認）。
+- `lean-prolog-fast/`: 速い実行系（2026-12-20 に 1 段目）。束縛の配列と巻き戻し、名前と第 1 引数の索引、頭を写さない単一化。`lake test` で lean-prolog と答えを比べる。`ludep` の問い合わせはこれで実行する（`--slow` で素直な版）。CoPL の ML の例が 40〜80 倍速くなり、fib 10 は 0.07 秒（元のテストの大きさに戻した）。希望（2026-12-20）: SWI-Prolog 超え、C 並みを目指したいが、本気でやるのは全体ができてから、高速化したい人に楽しんでもらう所。次の候補は README（Mercury 的なモードと決定性など）。参考にしたい言語は ron（場所は未確認）。
+- 重い処理は、ロードアベレージが 10 を超えないように見張りながら（CPU 10 個。2026-12-20 に素直な版の比較でメモリを使い切った）。
 - `lean-union/`: lean-prolog に union 型を足した。`lake test`、`lake build UnionProofs`、`lake exe lunion examples/stlc.mf`。論文の草稿は `lean-union/paper-draft.md`。
   - 型の検査は実行前だけ。実行は lean-prolog のまま。述語の型は `add :: nat, nat -> nat`。
   - 証明したもの: 部分型の健全性、型の付いた節から導けた述語の出力は型に合う（`call_sound`）。

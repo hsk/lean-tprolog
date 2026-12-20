@@ -1,4 +1,5 @@
 import UDep
+import PrologFast
 
 open UDep Prolog Mixfix
 
@@ -307,6 +308,7 @@ def main : IO UInt32 := do
   let mut realN := 0
   let mut certNg : List String := []
   let mut queriesOk := 0
+  let mut sameOk := 0
   for (name, body) in good do
     match run files body with
     | .ok r =>
@@ -340,11 +342,18 @@ def main : IO UInt32 := do
           match elabQuery src.env q with
           | .error e => fails := fails + 1; IO.println s!"✗ {path}: 問い合わせ {e}"
           | .ok q' =>
-            let res := runQuery (src.rules ++ r.program) q' (limit := 1)
+            let res := PrologFast.runQuery (src.rules ++ r.program) q' (limit := 1)
             unless res.events.any (fun | .answer .. => true | _ => false) do
               fails := fails + 1
               IO.println s!"✗ {path}: 答えのない問い合わせ {(show' src.ops q.goal q.names).take 120}"
             queriesOk := queriesOk + 1
+            -- 素直な実行系（lean-prolog）と同じ答えか。素直な版は深い項で 1 歩が重い（歩数 2000 で 58 秒、2GB）ので、歩数を 300 に絞り、打ち切ったら比べない
+            let slow := runQuery (src.rules ++ r.program) q' (limit := 1) (fuel := 300)
+            if !slow.truncated then
+              if PrologFast.sameAnswers slow.answers res.answers then sameOk := sameOk + 1
+              else
+                fails := fails + 1
+                IO.println s!"✗ {path}: 素直な実行系と答えが違う {(show' src.ops q.goal q.names).take 120}"
       -- 物差し: 証明できた述語を、並べた入力で実行して、出力が型に入るかを見る
       let ho := usesHO src.env src.clauses
       for p in src.env.sigs.filter (!ho.contains ·.name) do
@@ -407,6 +416,6 @@ p[N, evZ]"
   IO.println s!"⊩ の条件を確かめた箇所: {realN} 個"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
-  IO.println s!"答えを確かめた問い合わせ（CoPL）: {queriesOk} 個"
+  IO.println s!"答えを確かめた問い合わせ（CoPL）: {queriesOk} 個（素直な実行系と同じ答えを確かめた: {sameOk} 個）"
   IO.println s!"{good.length + bad.length + 8} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

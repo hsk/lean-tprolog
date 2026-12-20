@@ -172,12 +172,10 @@ C |- E1 < E2 evalto I3
 ?- empty |- let fun var[z] + var[z] in var[z] @ int[s[z]] evalto S, S forces s[s[z]]
 -- (fun x -> fun y -> x + y) 1 2  ⇒ 3
 ?- empty |- (fun (fun var[s[z]] + var[z])) @ int[s[z]] @ int[s[s[z]]] evalto S, S forces s[s[s[z]]]
--- 元は fact 5 ⇒ 120。名前呼びで遅いので fact 3 にした
--- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 3  ⇒ 6
-?- empty |- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[z]]]] evalto S, S forces s[s[s[s[s[s[z]]]]]]
--- 元は fib 10 ⇒ 55。名前呼びで遅いので fib 3 にした
--- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 3  ⇒ 2
-?- empty |- letrec if var[z] < int[s[s[z]]] then var[z] else var[s[z]] @ (var[z] - int[s[z]]) + var[s[z]] @ (var[z] - int[s[s[z]]]) in var[z] @ int[s[s[s[z]]]] evalto S, S forces s[s[z]]
+-- let rec fact = fun n -> if n < 2 then 1 else n * fact (n - 1) in fact 5  ⇒ 120
+?- empty |- letrec if var[z] < int[s[s[z]]] then int[s[z]] else var[z] * var[s[z]] @ (var[z] - int[s[z]]) in var[z] @ int[s[s[s[s[s[z]]]]]] evalto S, S forces s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+-- let rec fib = fun n -> if n < 2 then n else fib (n - 1) + fib (n - 2) in fib 10  ⇒ 55
+?- empty |- letrec if var[z] < int[s[s[z]]] then var[z] else var[s[z]] @ (var[z] - int[s[z]]) + var[s[z]] @ (var[z] - int[s[s[z]]]) in var[z] @ int[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]] evalto S, S forces s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[s[z]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
 -- let rec f = fun x -> f x + f x in let zero = fun y -> 0 in zero (f 3)  ⇒ 0
 ?- empty |- letrec var[s[z]] @ var[z] + var[s[z]] @ var[z] in (let fun int[z] in var[z] @ (var[s[z]] @ int[s[s[s[z]]]])) evalto S, S forces z
 -- 1  ⇒ 1
