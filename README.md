@@ -3,6 +3,15 @@
 union 型と依存型を持つ論理型言語を、Lean で段階的に作る。
 定理証明ができ、自分自身で書き直せる言語を目指す。
 
+このプロジェクトは、別々の道具で扱われてきたものを、1 つの土台の上で統一する。
+
+1. **論理型言語に union 型**: TypeScript や Scala にはタグのない union 型と部分型がある。型の付いた論理型言語（Mercury、Gödel など）の和は、構成子で区別するタグ付きの型だった（[lean-union](lean-union/)）。
+2. **BNF、スキーマ、型は 1 つ**: 数学で書く BNF（`nat ::= z | s[nat]`）の 1 つの宣言が、文法、木のスキーマ、タグのない union 型を兼ねる（[lean-mixfix-schema](lean-mixfix-schema/)、[lean-union](lean-union/)）。
+3. **Curry–Howard**: その型の上に判断（依存型）を置き、述語の型を論理式、核が通した節を証明として読む。この対応を定理として証明した（[lean-union-dependent](lean-union-dependent/)）。
+4. **型があるから速い**: 型、モード、決定性が分かれば、Mercury の高速化の手法が使える。型で値の表現を決め、使わない導出の木を作らず、C に翻訳する（[lean-union-dependent-fast-mercury](lean-union-dependent-fast-mercury/)）。
+
+どの段も前の段の上に立つ。型のない Prolog では 4 ができず、2 がなければ 3 の型は別の言語になる。
+
 ## 段階
 
 前の段が、次の段の書き方と土台になる。
