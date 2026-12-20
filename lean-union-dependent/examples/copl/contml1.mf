@@ -3,52 +3,8 @@
 -- 構文解析器は移していない（テストの式は変換して書いた）
 #use udep
 
-nat ::= z | s[nat]
-bool ::= tru | fls
+#import ml1syntax
 
--- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
-type plus[nat, nat, nat]
-
----------------- pZero
-plus[z, N, N]
-
-plus[N1, N2, N]
----------------- pSucc
-plus[s[N1], N2, s[N]]
-
-type times[nat, nat, nat]
-
----------------- tZero
-times[z, N, z]
-
-times[N1, N2, N3]   plus[N2, N3, N4]
----------------- tSucc
-times[s[N1], N2, N4]
-
--- 引き算は、引く数の方が大きくない時だけ（負の数はない）
-type minus[nat, nat, nat]
-
----------------- mZero
-minus[N, z, N]
-
-minus[N1, N2, N]
----------------- mSucc
-minus[s[N1], s[N2], N]
-
-type lessThan[nat, nat, bool]
-
----------------- ltZero
-lessThan[z, s[N], tru]
-
----------------- ltNot
-lessThan[N, z, fls]
-
-lessThan[N1, N2, B]
----------------- ltSucc
-lessThan[s[N1], s[N2], B]
-
-v ::= nat | bool
-e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
 -- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
 frame ::= fAddL[e] | fAddR[v] | fSubL[e] | fSubR[v] | fMulL[e] | fMulR[v] | fLtL[e] | fLtR[v] | fIf[e, e]
 cont ::= ret | push[frame, cont]

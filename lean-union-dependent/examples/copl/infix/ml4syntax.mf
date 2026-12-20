@@ -1,0 +1,19 @@
+-- CoPL の例が #import で共有する定義（gen/gen_copl.py が作る）
+-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../ml4syntax.mf から作る）
+#use udep
+#op 65 left _+_
+#op 65 left _-_
+#op 70 left _*_
+#op 50 none _<_
+#op 30 none if_then_else_
+#op 30 none let_in_
+#op 30 none fun_
+#op 80 left _@_
+#op 30 none letrec_in_
+#op 60 right _:::_
+#op 30 none match_with_or_
+
+#import arith
+
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e | enil | e ::: e | match e with e or e

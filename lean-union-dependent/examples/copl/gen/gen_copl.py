@@ -112,10 +112,7 @@ def header(title, src):
 
 # ---- EvalML1
 def ml1():
-    s = header("EvalML1", "EvalML1.pl") + ARITH + """-- 値はタグのない union
-v ::= nat | bool
-e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
-
+    s = header("EvalML1", "EvalML1.pl") + "#import ml1syntax\n\n" + """
 type eval[e, v]
 
 ---------------- eInt
@@ -166,7 +163,7 @@ eval[C, app[E1, E2], V]
 E_BASE = "int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e] | var[nat] | let[e, e]"
 
 def ml2():
-    s = header("EvalML2", "EvalML2.pl") + ARITH + f"""v ::= nat | bool
+    s = header("EvalML2", "EvalML2.pl") + "#import arith\n\n" + f"""v ::= nat | bool
 -- 環境: 右端（bind の外側）が番号 0
 env ::= empty | bind[env, v]
 e ::= {E_BASE}
@@ -177,7 +174,7 @@ type eval[env, e, v]
     open(OUT + "ml2.mf", "w").write(s)
 
 def ml3():
-    s = header("EvalML3", "EvalML3.pl") + ARITH + f"""-- 関数閉包 cls[環境, 本体]。再帰の閉包 rcls[環境, 本体]（本体の番号 0 が引数、1 が自分）
+    s = header("EvalML3", "EvalML3.pl") + "#import arith\n\n" + f"""-- 関数閉包 cls[環境, 本体]。再帰の閉包 rcls[環境, 本体]（本体の番号 0 が引数、1 が自分）
 v ::= nat | bool | cls[env, e] | rcls[env, e]
 env ::= empty | bind[env, v]
 e ::= {E_BASE} | fun[e] | app[e, e] | letrec[e, e]
@@ -197,10 +194,8 @@ eval[C, econs[E1, E2], vcons[V1, V2]]
 """
 
 def ml4():
-    s = header("EvalML4", "EvalML4.pl") + ARITH + f"""v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
+    s = header("EvalML4", "EvalML4.pl") + "#import ml4syntax\n\n" + f"""v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
 env ::= empty | bind[env, v]
--- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
-e ::= {E_BASE} | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
 
 type eval[env, e, v]
 
@@ -216,7 +211,7 @@ eval[C, match[E1, E2, E3], V]
     open(OUT + "ml4.mf", "w").write(s)
 
 def ml5():
-    s = header("EvalML5", "EvalML5.pl") + ARITH + f"""v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
+    s = header("EvalML5", "EvalML5.pl") + "#import arith\n\n" + f"""v ::= nat | bool | cls[env, e] | rcls[env, e] | vnil | vcons[v, v]
 env ::= empty | bind[env, v]
 -- パターン。変数は左から順に環境に足す（最後の変数が番号 0）
 pat ::= pvar | pnil | pwild | pcons[pat, pat]
@@ -274,9 +269,7 @@ eval[C, match[E0, clauses[P, E, Cs]], V1]
     open(OUT + "ml5.mf", "w").write(s)
 
 def contml1():
-    s = header("EvalContML1", "EvalContML1.pl") + ARITH + """v ::= nat | bool
-e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
--- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
+    s = header("EvalContML1", "EvalContML1.pl") + "#import ml1syntax\n\n" + """-- 継続の枠: fAddL[e] は {_ + e}、fAddR[v] は {v + _}
 frame ::= fAddL[e] | fAddR[v] | fSubL[e] | fSubR[v] | fMulL[e] | fMulR[v] | fLtL[e] | fLtR[v] | fIf[e, e]
 cont ::= ret | push[frame, cont]
 
@@ -327,7 +320,7 @@ applyK[I2, push[{R}[I1], K], V]
     open(OUT + "contml1.mf", "w").write(s)
 
 def lazyml3():
-    s = header("EvalLazyML3（EvalML3-Lazy と同じ）", "EvalLazyML3.pl") + ARITH + f"""v ::= nat | bool | cls[env, e] | rcls[env, e]
+    s = header("EvalLazyML3（EvalML3-Lazy と同じ）", "EvalLazyML3.pl") + "#import arith\n\n" + f"""v ::= nat | bool | cls[env, e] | rcls[env, e]
 -- 環境に置けるのは、値か、まだ評価していない式（thunk）。タグのない union
 storable ::= v | thunk[env, e]
 env ::= empty | bind[env, storable]
@@ -437,8 +430,7 @@ def typing_queries(fname):
     return out
 
 def typingml4():
-    s = header("TypingML4", "TypingML4.pl") + "nat ::= z | s[nat]\nbool ::= tru | fls\n" + f"""e ::= {E_BASE} | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
-""" + TY_COMMON + """tenv ::= tempty | tbind[tenv, ty]
+    s = header("TypingML4", "TypingML4.pl") + "#import ml4syntax\n\n" + TY_COMMON + """tenv ::= tempty | tbind[tenv, ty]
 
 type typing[tenv, e, ty]
 
@@ -618,15 +610,14 @@ typing[G, fix[E1], tarr[T1, T2]]
     open(OUT + "polytypingml4.mf", "w").write(s)
 
 def ml4safety():
-    ev = open(OUT + "ml4.mf").read()
-    ev = ev[ev.index("nat ::= z"):ev.index("-- 元のテスト")]
-    tyf = open(OUT + "typingml4.mf").read()
-    tyf = tyf[tyf.index("ty ::= tint"):tyf.index("-- 元のテスト")]
     s = """-- CoPL の EvalML4 と TypingML4 の型の安全性: 型が付いて評価できれば、値はその型を持つ
--- 定義は ml4.mf と typingml4.mf と同じ（定義を共有する仕組みがないので写した）
+-- 評価と型付けの定義は ml4.mf と typingml4.mf から取り込む
 #use udep
 
-""" + ev + tyf + """-- 値と環境の型付け
+#import ml4
+#import typingml4
+
+""" + """-- 値と環境の型付け
 type vtyping[v, ty]
 type etyping[env, tenv]
 
@@ -699,15 +690,14 @@ sound[eLt[D1, D2, P], tLt[T1, T2], Et, vBool]
     open(OUT + "ml4safety.mf", "w").write(s)
 
 def contequiv():
-    ev = open(OUT + "ml1.mf").read()
-    ev = ev[ev.index("nat ::= z"):ev.index("-- 元のテスト")]
-    k = open(OUT + "contml1.mf").read()
-    k = k[k.index("-- 継続の枠"):k.index("-- 元のテスト")]
     s = """-- CoPL の EvalML1 と EvalContML1 の関係: 直接の評価から、継続を使う評価が出る
--- 定義は ml1.mf と contml1.mf と同じ（写した）
+-- 評価の定義は ml1.mf と contml1.mf から取り込む
 #use udep
 
-""" + ev + k + """-- eval[E, V] で、V を継続 K に渡すと W になるなら、E を継続 K で評価すると W になる
+#import ml1
+#import contml1
+
+""" + """-- eval[E, V] で、V を継続 K に渡すと W になるなら、E を継続 K で評価すると W になる
 toK :: D : eval[E, V], A : applyK[V, K, W] -> evalK[E, K, W]
 toK[eInt, A, kInt[A]]
 toK[eBool, A, kBool[A]]
@@ -727,6 +717,21 @@ toRet[D, X] :- toK[D, kRet, X]
 """
     open(OUT + "contequiv.mf", "w").write(s)
 
-for f in [ml1, ml2, ml3, ml4, ml5, contml1, lazyml3, typingml4, polytypingml4, ml4safety, contequiv]:
+def shared():
+    common = "-- CoPL の例が #import で共有する定義（gen/gen_copl.py が作る）\n#use udep\n\n"
+    open(OUT + "arith.mf", "w").write(common + ARITH)
+    open(OUT + "ml1syntax.mf", "w").write(common + """#import arith
+
+-- 値はタグのない union
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]
+""")
+    open(OUT + "ml4syntax.mf", "w").write(common + f"""#import arith
+
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= {E_BASE} | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
+""")
+
+for f in [shared, ml1, ml2, ml3, ml4, ml5, contml1, lazyml3, typingml4, polytypingml4, ml4safety, contequiv]:
     f()
 print("ok")

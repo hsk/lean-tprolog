@@ -3,9 +3,8 @@
 -- 構文解析器は移していない（テストの式は変換して書いた）
 #use udep
 
-nat ::= z | s[nat]
-bool ::= tru | fls
-e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e] | var[nat] | let[e, e] | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]
+#import ml4syntax
+
 ty ::= tint | tbool | tarr[ty, ty] | tlist[ty]
 tenv ::= tempty | tbind[tenv, ty]
 

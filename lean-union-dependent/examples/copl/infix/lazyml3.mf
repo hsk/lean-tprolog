@@ -3,10 +3,6 @@
 -- 構文解析器は移していない（テストの式は変換して書いた）
 -- 中置・mixfix の演算子で書いた版（gen/infix.py が ../lazyml3.mf から作る）
 #use udep
-#op 20 none _plus_is_
-#op 20 none _times_is_
-#op 20 none _minus_is_
-#op 20 none _less_is_
 #op 65 left _+_
 #op 65 left _-_
 #op 70 left _*_
@@ -18,50 +14,12 @@
 #op 30 none letrec_in_
 #op 20 none _|-_evalto_
 #op 20 none _forces_
+#op 20 none _plus_is_
+#op 20 none _minus_is_
+#op 20 none _times_is_
+#op 20 none _less_is_
 
-nat ::= z | s[nat]
-bool ::= tru | fls
-
--- 自然数の演算（元は Prolog の整数と `I1 plus I2 is I3`。ここでは Peano の自然数の判断）
-type nat plus nat is nat
-
----------------- pZero
-z plus N is N
-
-N1 plus N2 is N
----------------- pSucc
-s[N1] plus N2 is s[N]
-
-type nat times nat is nat
-
----------------- tZero
-z times N is z
-
-N1 times N2 is N3   N2 plus N3 is N4
----------------- tSucc
-s[N1] times N2 is N4
-
--- 引き算は、引く数の方が大きくない時だけ（負の数はない）
-type nat minus nat is nat
-
----------------- mZero
-N minus z is N
-
-N1 minus N2 is N
----------------- mSucc
-s[N1] minus s[N2] is N
-
-type nat less nat is bool
-
----------------- ltZero
-z less s[N] is tru
-
----------------- ltNot
-N less z is fls
-
-N1 less N2 is B
----------------- ltSucc
-s[N1] less s[N2] is B
+#import arith
 
 v ::= nat | bool | cls[env, e] | rcls[env, e]
 -- 環境に置けるのは、値か、まだ評価していない式（thunk）。タグのない union

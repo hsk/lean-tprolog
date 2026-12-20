@@ -3,22 +3,21 @@
 -- 構文解析器は移していない（テストの式は変換して書いた）
 -- 中置・mixfix の演算子で書いた版（gen/infix.py が ../typingml4.mf から作る）
 #use udep
+#op 20 none _||-_has_
+#op 30 none let_in_
+#op 30 none letrec_in_
+#op 30 none if_then_else_
 #op 65 left _+_
 #op 65 left _-_
 #op 70 left _*_
 #op 50 none _<_
-#op 30 none if_then_else_
-#op 30 none let_in_
 #op 30 none fun_
 #op 80 left _@_
-#op 30 none letrec_in_
 #op 60 right _:::_
 #op 30 none match_with_or_
-#op 20 none _||-_has_
 
-nat ::= z | s[nat]
-bool ::= tru | fls
-e ::= int[nat] | bol[bool] | e + e | e - e | e * e | e < e | if e then e else e | var[nat] | let e in e | fun e | e @ e | letrec e in e | enil | e ::: e | match e with e or e
+#import ml4syntax
+
 ty ::= tint | tbool | tarr[ty, ty] | tlist[ty]
 tenv ::= tempty | tbind[tenv, ty]
 

@@ -245,6 +245,7 @@ m[F, nil, nil]
 m[F, cons[X, L], cons[Y, R]] :- call[F, X, Y], m[F, L, R]
 m :: F : (A, B -> C), L : list[A], K : list[B] -> list[C]
 m[F, nil, nil, nil]", "m（引数 4 個）: 入力"),
+  ("取り込むファイルがない", "#import nothere", "nothere.mf が見つかりません"),
   ("相互再帰で小さくならない", "p :: N : nat -> plus[N, zero, N]
 p[N, D] :- r[N, D]
 r :: N : nat -> plus[N, zero, N]
@@ -331,6 +332,7 @@ def main : IO UInt32 := do
   -- 例のファイルは全部通る
   for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf", "examples/copl/ml1.mf", "examples/copl/ml2.mf", "examples/copl/ml3.mf", "examples/copl/ml4.mf", "examples/copl/ml5.mf", "examples/copl/contml1.mf", "examples/copl/lazyml3.mf", "examples/copl/typingml4.mf", "examples/copl/polytypingml4.mf", "examples/copl/ml4safety.mf", "examples/copl/contequiv.mf", "examples/copl/ml4det.mf"] ++ ["examples/copl/infix/compare.mf", "examples/copl/infix/contequiv.mf", "examples/copl/infix/contml1.mf", "examples/copl/infix/lazyml3.mf", "examples/copl/infix/ml1.mf", "examples/copl/infix/ml2.mf", "examples/copl/infix/ml3.mf", "examples/copl/infix/ml4.mf", "examples/copl/infix/ml4det.mf", "examples/copl/infix/ml4safety.mf", "examples/copl/infix/ml5.mf", "examples/copl/infix/nat.mf", "examples/copl/infix/natexp.mf", "examples/copl/infix/polytypingml4.mf", "examples/copl/infix/typingml4.mf"] do
     let text ← IO.FS.readFile path
+    let files := files ++ (← UDep.collectFiles ((System.FilePath.mk path).parent.getD ".") ["lib", "../lean-mixfix/lib"] text)
     match UDep.parseSource text files with
     | .ok src =>
       let r := checkAll src

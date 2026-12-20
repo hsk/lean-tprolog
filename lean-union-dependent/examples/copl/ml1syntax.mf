@@ -1,0 +1,8 @@
+-- CoPL の例が #import で共有する定義（gen/gen_copl.py が作る）
+#use udep
+
+#import arith
+
+-- 値はタグのない union
+v ::= nat | bool
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e]

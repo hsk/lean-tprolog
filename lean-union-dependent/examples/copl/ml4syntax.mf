@@ -1,0 +1,7 @@
+-- CoPL の例が #import で共有する定義（gen/gen_copl.py が作る）
+#use udep
+
+#import arith
+
+-- match[e0, e2, e3] は match e0 with [] -> e2 | x :: y -> e3（e3 の番号 0 が y、1 が x）
+e ::= int[nat] | bol[bool] | add[e, e] | sub[e, e] | mul[e, e] | less[e, e] | ife[e, e, e] | var[nat] | let[e, e] | fun[e] | app[e, e] | letrec[e, e] | enil | econs[e, e] | match[e, e, e]

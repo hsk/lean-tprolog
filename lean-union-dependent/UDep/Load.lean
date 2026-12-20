@@ -374,9 +374,64 @@ partial def symOps : Tree → Tree
     .node sp (if langOps.contains p then .mix p else .sym p) (cs.map symOps)
   | .node sp l cs => .node sp l (cs.map symOps)
 
+/-! ## 取り込み
+
+`#import 名前` は、同じディレクトリの `名前.mf` の定義（演算子、型、判断、規則、述語）を取り込む。
+取り込んだファイルの問い合わせは使わない。`#use` で読めるのは指示だけ（lean-mixfix の仕様）なので、
+`#import` の行は lean-mixfix に渡す前にコメントに直し、ここで読む。 -/
+
+/-- `#import` で取り込む名前。 -/
+def importNames (text : String) : List String :=
+  (text.splitOn "\n").filterMap fun l =>
+    match (l.splitOn " ").filter (· != "") with
+    | ["#import", n] => some n
+    | _ => none
+
+/-- `#import` の行をコメントにする（行の数は変えない）。 -/
+def hideImports (text : String) : String :=
+  "\n".intercalate <| (text.splitOn "\n").map fun l =>
+    if l.startsWith "#import " then "-- " ++ l else l
+
+/-- 取り込むファイルを深さ優先で 1 度ずつ読み、演算子の表と項目を返す。 -/
+partial def readImports (files : List (String × String)) (names : List String)
+    (seen : List String) (ops : Ops) (acc : List Tree) : Except Error (List String × Ops × List Tree) :=
+  match names with
+  | [] => return (seen, ops, acc)
+  | n :: rest => do
+    if seen.contains n then return ← readImports files rest seen ops acc
+    let some text := files.lookup ("import:" ++ n) | throw ⟨⟨1, 1⟩, s!"#import {n}: {n}.mf が見つかりません"⟩
+    let (seen, ops, acc) ← readImports files (importNames text) (n :: seen) ops acc
+    let (ops, trees) ← (readProgram (hideImports text) ops (fun m => List.lookup m files)).mapError
+      fun (e : Error) => (⟨e.pos, s!"#import {n}: {e.pos.line}:{e.pos.col}: {e.msg}"⟩ : Error)
+    -- 問い合わせは取り込まない
+    let trees := trees.filter fun t => match t with
+      | .node _ (.mix "?-_") _ => false
+      | _ => true
+    readImports files rest seen ops (acc ++ trees)
+
+/-- `#use` のファイルと `#import` のファイルを、`dirs`（`#use`）と `dir`（`#import`）から集める。
+`#import` のファイルは `import:名前` で引く。 -/
+partial def collectFiles (dir : System.FilePath) (dirs : List System.FilePath) (text : String) :
+    IO (List (String × String)) := do
+  let mut files ← Prolog.collectUsed dirs [] ("#use udep\n" ++ text)
+  let mut todo := importNames text
+  while !todo.isEmpty do
+    let n := todo.head!
+    todo := todo.tail!
+    if files.any (·.1 == "import:" ++ n) then continue
+    let path := dir / s!"{n}.mf"
+    if ← path.pathExists then
+      let t ← IO.FS.readFile path
+      files := ("import:" ++ n, t) :: files
+      for (k, v) in ← Prolog.collectUsed dirs [] t do
+        unless files.any (·.1 == k) do files := (k, v) :: files
+      todo := todo ++ importNames t
+  return files
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
-  let trees := trees.map symOps
+  let (_, ops0, trees0) ← readImports files (importNames text) [] [] []
+  let (ops, trees) ← readProgram (hideImports text) ops0 (fun n => List.lookup n files)
+  let trees := (trees0 ++ trees).map symOps
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env
   -- 値の型の選択肢（構成子の形か、型の名前）

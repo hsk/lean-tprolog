@@ -101,13 +101,26 @@ def render(pat, prec, assoc, args):
 IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
 
 
+def with_imports(text, src_dir, seen=None):
+    """`#import` で取り込むファイルの中身も合わせた文字列（判断の宣言を探すため）。"""
+    seen = set() if seen is None else seen
+    out = text
+    for m in re.finditer(r"^#import (\S+)", text, re.M):
+        n = m.group(1)
+        if n in seen:
+            continue
+        seen.add(n)
+        out += "\n" + with_imports(open(os.path.join(src_dir, n + ".mf")).read(), src_dir, seen)
+    return out
+
+
 class Conv:
-    def __init__(self, text):
+    def __init__(self, text, src_dir="."):
         self.t = text
         self.used = {}
-        # ファイルで宣言した判断の引数の数
+        # 宣言した判断の引数の数（取り込むファイルの宣言も）
         self.arity = {}
-        for m in re.finditer(r"^type ([A-Za-z][A-Za-z0-9_']*)\[([^\]]*)\]", text, re.M):
+        for m in re.finditer(r"^type ([A-Za-z][A-Za-z0-9_']*)\[([^\]]*)\]", with_imports(text, src_dir), re.M):
             self.arity[m.group(1)] = len(m.group(2).split(","))
 
     def split_args(self, s):
@@ -189,9 +202,9 @@ class Conv:
         return f"{name}[{', '.join(a for a, _ in args)}]", ATOM
 
 
-def convert(text):
+def convert(text, src_dir="."):
     out_lines = []
-    c = Conv(text)
+    c = Conv(text, src_dir)
     for line in text.split("\n"):
         # コメントだけの行と指示はそのまま
         if line.startswith("#") or line.lstrip().startswith("--"):
@@ -218,7 +231,7 @@ def main():
         if not f.endswith(".mf"):
             continue
         text = open(os.path.join(src, f)).read()
-        out = convert(text)
+        out = convert(text, src)
         out = out.replace("#use udep", "-- 中置・mixfix の演算子で書いた版（gen/infix.py が ../" + f + " から作る）\n#use udep", 1)
         open(os.path.join(dst, f), "w").write(out)
         print(f)

@@ -159,7 +159,7 @@ tprolog の `examples_io/copl/` に型を付け、証明を書いたもの。整
 - `ml4safety.mf`: EvalML4 と TypingML4 の型の安全性（`sound`）。`ml4det.mf`: EvalML4 の評価の一意性（`evalUnique`。let と関数適用では、部分式の値が等しいこと `eqv` を補助の述語の頭の `refl` で受けて環境を揃え、続きの導出で呼ぶ。補助の述語は順位で止まる）。`contequiv.mf`: 直接の評価から継続を使う評価が出る（`toK`）
 - `natexp.mf`: EvalNatExp と ReduceNatExp（評価の全域性と一意性、評価から何歩かの簡約、決定的な簡約の決定性）。式は数をそのまま含む `exp ::= nat | add[exp, exp] | mul[exp, exp]`
 - 核の網羅の木は、閉じた値の型の項目（E-Const の前提 `N : nat`）の変数が型に入らない構成子に決まる枝を空とみる（`refutedB`、健全性は `mem_conIn`）。これで決定性の交わる場合が消える
-- 定義を共有する仕組みがない（`#use` で読めるのは指示だけ）ので、ファイルごとに定義を写している
+- 定義は `#import 名前` で同じディレクトリのファイルから取り込む（演算子、型、判断、規則、述語。問い合わせは取り込まない）。共通の定義は `arith.mf`（自然数と算術）、`ml1syntax.mf`、`ml4syntax.mf`（式）。`ml4safety.mf` は `ml4` と `typingml4` を、`contequiv.mf` は `ml1` と `contml1` を取り込む。`#use` で読めるのは指示だけ（lean-mixfix の仕様）なので、`#import` は lean-union-dependent の読み込みが lean-mixfix に渡す前に処理する（`importNames`、`readImports`、`collectFiles`）。取り込んだファイルのエラーの位置は、そのファイルの行
 - `infix/`: 同じものを、判断と式を中置・mixfix の演算子で書いた版（`gen/infix.py` が表に従って書き換える）。核が確かめる述語と問い合わせの答えは元と同じ（テストで確かめる）
 
 ```

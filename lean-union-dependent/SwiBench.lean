@@ -46,7 +46,7 @@ def main (args : List String) : IO UInt32 := do
   let [path, out] := args | IO.eprintln "使い方: swibench 例.mf 出力.pl"; return 2
   let text ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
-  let files ← collectUsed [dir, "lib", "../lean-mixfix/lib"] [] ("#use udep\n" ++ text)
+  let files ← UDep.collectFiles dir [dir, "lib", "../lean-mixfix/lib"] text
   let src ← match UDep.parseSource text files with
     | .ok s => pure s
     | .error e => IO.eprintln s!"{path}:{e}"; return 1

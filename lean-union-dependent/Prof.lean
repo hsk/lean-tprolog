@@ -2,7 +2,8 @@ import UDep
 open UDep
 /-- 検査器の段ごとの時間（調査用）。 -/
 def main (args : List String) : IO Unit := do
-  let files := [("udep", ← IO.FS.readFile "lib/udep.mf")]
+  let path0 : String := args[0]!
+  let files ← UDep.collectFiles ((System.FilePath.mk path0).parent.getD ".") ["lib", "../lean-mixfix/lib"] (← IO.FS.readFile path0)
   let src ← match UDep.parseSource (← IO.FS.readFile args[0]!) files with
     | .ok s => pure s | .error e => throw (IO.userError (toString e))
   let env := src.env
