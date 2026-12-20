@@ -20,7 +20,7 @@
 
 ### 1.1 動機
 
-出発点は、数式（プログラムの構文、型、規則）を XML のような木として書き、XML Schema のようにその形を検査したい、という願いだった。BNF の定義 `e ::= int | e + e` は、そのまま木の集合として読める。
+出発点は、数式（プログラムの構文、型、規則）を XML のような木として書き、XML Schema のようにその形を検査したい、という願いだった。BNF の定義 `e ::= int | e + e` は、そのまま木の集合として読める。論文で使われるこの BNF 風の書き方は、本来の BNF と違って数式の記号の並びを作るもので、MBNF（Math-BNF）と呼ばれ、読み方を定めた文書がないことが指摘されている [Feller ほか 2018; Quinlan ほか 2019]。本稿の土台は、その一部（宣言した演算子で書く木の集合）を、機械が読んで検査できる言語にしたものである。
 
 次に、教科書の型システムや評価の図（TAPL [Pierce 2002]、CoPL [五十嵐 2011]）の横線の規則は、Prolog の節として読める。判断が述語で、前提が本体である。Prolog で書けば、規則がそのまま型の検査や評価として動き、導出の木も得られる。Ahn と Vezzosi [2016] は、let 多相を含む多相の型システムが、Prolog で短く、検査と推論を兼ねる関係として書けることを示した。筆者らも TAPL の多くの規則と CoPL の体系を Prolog で書き、この読み方が広く成り立つことを確かめた。
 
@@ -655,3 +655,5 @@ Curry–Howard の対応（§3）について:
 20. △ B. C. Pierce ほか. *Software Foundations*（邦訳『ソフトウェアの基礎』）.
 21. ◎ K. Y. Ahn. An Executable Specification of Typing Rules for Extensible Records based on Row Polymorphism (Extended Abstract). arXiv:1707.07872, 2017.
 22. ◎ T. Despeyroux. Executable Specification of Static Semantics. Research Report RR-0295, INRIA, 1984（inria-00076262）。会議の版は *Semantics of Data Types*, LNCS 173, 215–233, 1984。（Typol。[17] の §5.1 で知った。読んだのは報告の版）
+23. △ D. Feller, J. B. Wells, F. Kamareddine, S. Carlier. What Does This Notation Mean Anyway? arXiv:1806.08771, 2018.
+24. △ D. Quinlan, J. B. Wells, F. Kamareddine. BNF-Style Notation as It Is Actually Used. *Intelligent Computer Mathematics (CICM 2019)*, LNCS 11617, 187–204, 2019.
