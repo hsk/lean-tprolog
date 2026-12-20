@@ -1,0 +1,29 @@
+name = "union-dependent-mercury"
+defaultTargets = ["UDepMercury", "udmc"]
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[require]]
+name = "prolog-fast"
+path = "../lean-prolog-fast"
+
+[[require]]
+name = "prolog-mercury"
+path = "../lean-prolog-fast-mercury"
+
+[[require]]
+name = "union-dependent"
+path = "../lean-union-dependent"
+
+[[lean_lib]]
+name = "UDepMercury"
+
+[[lean_exe]]
+name = "udmc"
+root = "Main"
