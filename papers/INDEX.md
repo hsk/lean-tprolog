@@ -260,3 +260,4 @@ URL記録のみ（自動取得不可、通常ブラウザで開ける見込み�
 - 残り: Dart & Zobel 1992章（『Types in Logic Programming』MIT Press、ISBN 9780262161312、pp.157–187。国立国会図書館所蔵なし、泉図書館で相互貸借相談予定、書誌シート library-request-dart-zobel.md）と書籍類（Hill & Lloyd、Hosoya本体、PLT Redex、TAPL、Aasa博士論文）。
 - Hickey 2001 "The MetaPRL Logical Programming Environment" Volume I（Cornell博士論文）— 本人がダウンロード、hickey-2001-metaprl-volume1.pdf として papers 配置済み（2026-12-20）。中身検証済み（表題・著者・要旨一致）。
 - Kopylov 2004 "Type Theoretical Foundations for Data Structures, Classes, and Objects"（Cornell博士論文、TR2004-1923、63p）— 本人がダウンロード、kopylov-2004-type-theoretical-foundations.pdf として papers 配置済み（2026-12-20）。
+- Ahn & Vezzosi "Executable Relational Specifications of Polymorphic Type Systems using Prolog"（17p）— 本人がダウンロード、ahn-vezzosi-executable-relational-specifications-prolog.pdf として papers 配置済み（2026-12-21）。中身検証済み（表題・著者一致）。

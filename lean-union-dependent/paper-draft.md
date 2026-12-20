@@ -584,9 +584,11 @@ TypeScript と Scala 3 は union 型を持ち、型の計算で具体的な等�
 
 ### 11.8 型システムを論理プログラムで書く
 
-Ahn と Vezzosi [2016] は、Hindley–Milner の let 多相、型構成子の多相、種の多相を持つ型システムを、Prolog の関係として書いた。関係として書くので、型の検査と推論を 1 つの定義で兼ね、仕様がそのまま型推論の参照実装になる。種の判断は遅らせて、型の判断の後に別の段で解く。大きさは HM で 15 行、型構成子の多相で 30 行、行多相を足して 45 行（と行の単一化 40 行）である [Ahn 2017]。目標（TIPER）は、構文解析器の生成器のように、型推論器を関係の仕様から作ることである。著者ら自身が挙げる限界は 2 つある。`copy_term`、`gensym`、カットなどの論理の外の述語やメタプログラミングを使うため、仕様を解析して正しさを論じにくいこと。失敗が `false` だけで、エラーの説明がないこと。
+Ahn と Vezzosi [2016] は、多相の型システムを Prolog の関係として書いた。HM は 4 つの節（と補助の述語）で、規則のほぼ写しである。let 多相の一般化と具体化は、文脈ごと `copy_term` で写す技で書く。関係として書くので、同じ定義が型の検査にも推論にも（逆向きには型の住人の探索にも）使え、仕様がそのまま参照実装になる。型構成子の多相と種の多相を足しても 32 行で、パターン照合、Mendler 式の反復（入れ子のデータ型）も足せる。種の検査は、型の判断の途中では情報が足りず（型の変数が、型の段では単一化の変数、種の段では名前として働く）、DCG で集めて遅らせ、型の推論の後に別の段で解く。結論では、構文解析器の生成器（yacc）のように関係の仕様から型の処理系を作る道具（TIPER）を目標に挙げる。続きの短報 [Ahn 2017] は、行多相を足して 45 行（と行の単一化 40 行）とし、限界を 2 つ挙げる。論理の外の述語（`copy_term`、`gensym`、カット）とメタプログラミングのため、仕様を解析して正しさを論じにくいこと。失敗が `false` だけで、エラーの説明がないこと。
 
-本稿はこの読み方を出発点にし、2 つの限界に対応する所を持つ。規則にも、規則についての定理にも型を付け（値の型はタグのない union）、定理を同じ言語の述語として書いて核で確かめ、核の健全性を Lean で証明した。let 多相は `copy_term` でなく置換で書いた（§9.1、CoPL の PolyTypingML4）。証明書が作れない時は、一番深く行き詰まった入力の形を出す。一方で、本稿は型の推論を主な目的にしておらず、TIPER の扱う型構成子の多相、種の多相、行多相の例は書いていない。
+先行する Typol [Despeyroux 1984] も、静的意味論と動的意味論の規則から Prolog を作って型検査器と解釈系を得ていた（[Ahn–Vezzosi 2016] §5.1 による。本文は未読）。Ahn と Vezzosi は、定理証明支援系で型推論の算法を形式化する研究（Coq、Isabelle/HOL）とは目的が違う、とも書いている。あちらは性質の証明が目的で、実行できないことや、停止性の検査に合わせて算法を書き換える必要があることを挙げている。
+
+本稿は、この 2 つの流れの間にある。規則は Prolog の節としてそのまま実行でき（関係としての読み方は同じ）、同時に、規則にも規則についての定理にも型を付け（値の型はタグのない union）、定理を同じ言語の述語として書いて核で確かめ、核の健全性を Lean で証明した。停止性は、算法を書き換えるのでなく、測り方を探して確かめる。[Ahn 2017] の 2 つの限界にも対応する所がある。let 多相は `copy_term` でなく置換で書いた（§9.1、CoPL の PolyTypingML4）。証明書が作れない時は、一番深く行き詰まった入力の形を出す。一方で、本稿は型の推論を主な目的にしておらず（CoPL の TypingML4 などで推論の問い合わせは動く）、型構成子の多相、種の多相、行多相の例は書いていない。種の検査を遅らせる段の分け方は、本稿の「型の検査は実行の前、実行は後」の分け方と、別の軸の話である。
 
 ### 11.9 まとめ
 
@@ -647,8 +649,9 @@ Curry–Howard の対応（§3）について:
 14. ○ A. Kopylov. Type Theoretical Foundations for Data Structures, Classes, and Objects. PhD thesis, Cornell University, 2004.（要旨、§2.3.5、§2.3.6）
 15. ◎ Z. Somogyi, F. Henderson, T. Conway. The Execution Algorithm of Mercury, an Efficient Purely Declarative Logic Programming Language. *Journal of Logic Programming* 29(1–3):17–64, 1996.
 16. ◎ F. Henderson, Z. Somogyi, T. Conway. Determinism Analysis in the Mercury Compiler. *Proceedings of the 19th Australasian Computer Science Conference*, Melbourne, pp. 337–346, 1996.
-17. △ K. Y. Ahn, A. Vezzosi. Executable Relational Specifications of Polymorphic Type Systems Using Prolog. *FLOPS 2016*, LNCS 9613, 109–125, 2016.（TIPER。本文は有料で未入手。プロジェクトのページ kyagrd.github.io/tiper と、次の [Ahn 2017] で内容を確かめた）
-17'. ◎ K. Y. Ahn. An Executable Specification of Typing Rules for Extensible Records based on Row Polymorphism (Extended Abstract). arXiv:1707.07872, 2017.
+17. ◎ K. Y. Ahn, A. Vezzosi. Executable Relational Specifications of Polymorphic Type Systems Using Prolog. *FLOPS 2016*, LNCS 9613, 109–125, 2016.（TIPER）
 18. ○ B. C. Pierce. *Types and Programming Languages*. MIT Press, 2002.（8 章を `examples/safety.mf` に移した）
 19. ○ 五十嵐淳. 『プログラミング言語の基礎概念』. サイエンス社, 2011.（規則の体系を `examples/copl/` に移した）
 20. △ B. C. Pierce ほか. *Software Foundations*（邦訳『ソフトウェアの基礎』）.
+21. ◎ K. Y. Ahn. An Executable Specification of Typing Rules for Extensible Records based on Row Polymorphism (Extended Abstract). arXiv:1707.07872, 2017.
+22. △ T. Despeyroux. Executable Specification of Static Semantics. *Semantics of Data Types*, LNCS 173, 215–233, 1984.（Typol。[17] の §5.1 で知った）
