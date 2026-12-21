@@ -36,6 +36,7 @@ def main (args : List String) : IO UInt32 := do
   let variants : List (String × PrologMercury.Opts) :=
     [("M1", { index := false, det := false, share := false }), ("M1+2", { det := false, share := false }),
      ("M1+2+3", { share := false }), ("M1+2+3+4", {})]
+  if args.all (· == "-v") then IO.eprintln "使い方: mercbench [-v] ファイル..."; return 2
   let mut bad := 0
   IO.println s!"例 | 問い合わせ | 速い版 | 翻訳 | {" | ".intercalate (variants.map (·.1))} | 備考"
   let mut sums := Array.replicate (variants.length + 2) 0

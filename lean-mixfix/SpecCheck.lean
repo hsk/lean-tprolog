@@ -206,12 +206,18 @@ def run (ops : Ops) (words : List (List String)) : IO (Nat × Nat × Nat) := do
 end Check
 
 open Check in
+/-- 引数: `[表の数 [k n]]`。`k n` を付けると、全体を `n` 個に分けた `k` 番目（0 から）だけを調べる。
+`k` を 0 から `n - 1` まで動かせば、分けない時と同じものを全部調べる。 -/
 def main (argv : List String) : IO UInt32 := do
   let tables := (argv.head?.bind (·.toNat?)).getD 3000
+  let part := (argv[1]?.bind (·.toNat?)).getD 0
+  let parts := (argv[2]?.bind (·.toNat?)).getD 1
+  unless part < parts do IO.eprintln "使い方: speccheck [表の数 [k n]]（0 ≤ k < n）"; return 2
   let mut failures := 0
   let mut total := 0
   let mut readable := 0
-  for (decls, alphabet, len) in cases do
+  for ((decls, alphabet, len), i) in cases.zipIdx do
+    unless i % parts == part do continue
     let .ok (ops, _) := parseProgram decls | IO.println s!"宣言が読めません: {decls}"; return 1
     let (n, r, bad) ← run ops (strings alphabet len)
     total := total + n; readable := readable + r; failures := failures + bad
@@ -219,9 +225,10 @@ def main (argv : List String) : IO UInt32 := do
   for i in List.range tables do
     let (ops, alphabet, s) := randomTable seed
     seed := Check.next (s + i)
+    unless i % parts == part do continue
     let len := if alphabet.length ≤ 3 then 7 else if alphabet.length ≤ 4 then 6 else 5
     let (n, r, bad) ← run ops (strings alphabet len)
     total := total + n; readable := readable + r; failures := failures + bad
-  IO.println s!"決めた表 {cases.length} と乱数の表 {tables}: {total} 通り（読めるもの {readable}）"
+  IO.println s!"決めた表 {cases.length} と乱数の表 {tables}{if parts == 1 then "" else s!"（{parts} 個に分けた {part} 番目）"}: {total} 通り（読めるもの {readable}）"
   IO.println s!"食い違い {failures} 件"
   return if failures == 0 then 0 else 1
