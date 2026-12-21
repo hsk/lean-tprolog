@@ -1,2 +1,3 @@
 papers/*
 !papers/INDEX.md
+.DS_Store
