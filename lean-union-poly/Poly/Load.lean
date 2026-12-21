@@ -145,7 +145,7 @@ def readItems (ops : Ops) (trees : List Tree) (known : Grammar := []) : Except E
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (_, ptrees) ← readProgram prelude' [] (fun n => List.lookup n files)
-  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let (ops, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "union" text)
   let builtinDefs ← readItems ops (ptrees.filter fun
     | .node _ (.mix "_::=_") _ => true
     | _ => false)

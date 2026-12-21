@@ -171,7 +171,7 @@ def ruleClause (k : Ktor) : Prolog.Clause :=
     body := (k.args.zip ds).map fun (a, d) => addArg a d, nvars := k.nall + k.args.length }
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let (ops, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "twelf" text)
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env
   -- 値の型の構成子

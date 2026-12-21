@@ -430,7 +430,9 @@ partial def collectFiles (dir : System.FilePath) (dirs : List System.FilePath) (
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (_, ops0, trees0) ← readImports files (importNames text) [] [] []
-  let (ops, trees) ← readProgram (hideImports text) ops0 (fun n => List.lookup n files)
+  -- `#import` で取り込んだファイルが `#use` していることもある
+  let hint := if (importNames text).isEmpty then useHint "udep" text else id
+  let (ops, trees) ← (readProgram (hideImports text) ops0 (fun n => List.lookup n files)).mapError hint
   let trees := (trees0 ++ trees).map symOps
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env

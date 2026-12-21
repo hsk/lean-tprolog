@@ -52,7 +52,7 @@ def sigOf (g : Grammar) (sp : Span) (head types : Tree) : Except Error Sig := do
     return ⟨l, ins, outs⟩
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let (ops, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "union" text)
   let grammar ← Schema.ofItems trees
   let mut sigs : List Sig := []
   let mut src : Prolog.Source := {}

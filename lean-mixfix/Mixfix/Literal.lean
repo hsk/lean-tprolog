@@ -181,6 +181,12 @@ def readProgram (src : String) (ops : Ops := [])
   ts.forM checkNumbers
   return (ops, ts)
 
+/-- `#use` が 1 つもないファイルで、宣言のない記号に当たって止まった時は、`#use` の書き忘れを疑う一言を足す。 -/
+def useHint (lib src : String) (e : Error) : Error :=
+  if (usedNamesText src).isEmpty && e.msg.startsWith "項目の終わり" then
+    { e with msg := s!"{e.msg}。先頭に `#use {lib}` を書き忘れていませんか" }
+  else e
+
 /-- 表示。文字列は `"…"` に戻す。戻した文字列を `readExpr` で読み直して、同じ木になることを確かめてから返す
 （数字で始まる名前など、読み直せないものはエラー）。 -/
 def printPretty (ops : Ops) (h : Hedge Unit) : Except String String := do

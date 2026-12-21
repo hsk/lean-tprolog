@@ -68,7 +68,7 @@ def thmOf (src : Poly.Source) (sp : Span) (head stmt : Tree) : Except Error Thm 
   return { name, types, hyps := hypTerms, goal, names, exs }
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (ops, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let (ops, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "dep" text)
   let isProofItem : Tree → Bool
     | .node _ (.mix "theorem_shows_") _ | .node _ (.mix "proof_by_") _ => true
     | _ => false

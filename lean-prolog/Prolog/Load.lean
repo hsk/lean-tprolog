@@ -197,7 +197,7 @@ maplist[F, [X | Xs], [Y | Ys]] :- call[F, X, Y], maplist[F, Xs, Ys]
 "
 
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (_, trees) ← readProgram text [] (fun n => List.lookup n files)
+  let (_, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "prolog" text)
   let src ← trees.foldlM addItem {}
   let (_, lib) ← readProgram prelude' [] (fun n => List.lookup n files)
   let lib ← lib.foldlM addItem {}
