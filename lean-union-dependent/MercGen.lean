@@ -40,7 +40,7 @@ def main (args : List String) : IO UInt32 := do
   let mut i := 0
   for q in src.queries do
     if let .ok q' := elabQuery src.env q then
-      if let .ok (prog, qc) := PrologMercury.compileQuery program q'.names.length q'.goal then
+      if let .ok (prog, qc) := PrologMercury.compileQuery program q'.names.length q'.goal (PrologMercury.dropOf q') then
         qs := qs ++ [(i, prog, qc)]
         let mut t := 0
         let mut ans := #[]
