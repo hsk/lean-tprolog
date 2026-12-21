@@ -4,7 +4,7 @@
 
 状態: 試作 2 版目（2026-12-19）。[lean-twelf](../lean-twelf/)（タグ付きの依存型）に、タグのない union を足した（下の「攻め方」の 1）。相互再帰と高階の述語も書ける。
 
-`ludep` は、検査器（信じなくてよい）が通した述語に証明書を作り、小さな核（[UDep/Kernel.lean](UDep/Kernel.lean)）で確かめる。核が通した述語は、物差しの意味で証明である（`all_valid`。Lean で証明した。使う公理は標準の 3 つだけ）。例とテストの 93 述語すべてを核が確かめる。1 版目（索引を項に持たない近道の試作）は git の f9fdf8d にある。論文の草稿は [paper-draft.md](paper-draft.md)（書き始め）。
+`ludep` は、検査器（信じなくてよい）が通した述語に証明書を作り、小さな核（[UDep/Kernel.lean](UDep/Kernel.lean)）で確かめる。核が通した述語は、物差しの意味で証明である（`all_valid`。Lean で証明した。使う公理は標準の 3 つだけ）。例の 147 述語（中置の版を除く）と、テストの述語すべてを核が確かめる。1 版目（索引を項に持たない近道の試作）は git の f9fdf8d にある。論文の草稿は [paper-draft.md](paper-draft.md)。
 
 ```sh
 lake build
@@ -78,7 +78,7 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 
 `Valid` は宣言的な意味で、Prolog の探索が答えを見つけることまでは言っていない（止まることは別に言う必要がある）。
 
-テストでは、実行できる近似 `memB` を使って、検査器が通した述語を、型に入る入力を並べて実際に実行し、出力が型に入るかを確かめる（`Sem.testValid`。今は 75 個の入力で反例 0）。検査器を通さない偽の述語では、反例が見つかることも確かめた。調べられるのは、暗黙の入力のない述語だけ（判断の型の入力を並べる仕組みがまだない）。
+テストでは、実行できる近似 `memB` を使って、検査器が通した述語を、型に入る入力を並べて実際に実行し、出力が型に入るかを確かめる（`Sem.testValid`。今は 418 個の入力で反例 0）。検査器を通さない偽の述語では、反例が見つかることも確かめた。調べられるのは、暗黙の入力のない述語だけ（判断の型の入力を並べる仕組みがまだない）。
 
 証明したもの: `memB` が `true` なら `Mem` が成り立つ（`memB_sound`、[UDepProofs/MemB.lean](UDepProofs/MemB.lean)）。テストで使う近似は、物差しより広くない。
 
@@ -106,7 +106,7 @@ lean-twelf の例（[nat](examples/nat.mf)、[arith](examples/arith.mf)、[logic
 - **停止性**（[UDepProofs/Measure.lean](UDepProofs/Measure.lean)）: 検査器の `properSub` を構造的な再帰に書き直し、真部分項の仕様 `PSub` に合うこと（`properSub_sound`）と、真部分項はどう置き換えても大きさが真に小さいこと（`PSub.lt`）を示した。検査器が見つけた位置の大きさを `μ` にすると、`CallsOf` の条件が成り立つ（`calls_of_properSub`）
 - **頭の型の付け方**（[UDepProofs/Pattern.lean](UDepProofs/Pattern.lean)）: パターン `p` を型 `T` で付けると文脈 `Γ` になる、を `PatD` で書いた。union では左右どちらでも付けられる（付け方が 1 つに決まらない）。値がパターンに合って型に入るなら、その値が満たす付け方がある（`pat_inv`）。これで「**付け方のすべてで節を検査すれば正しい**」が言える（`valid_of_patterns`）。タグのない union の除去（同じ判断の union も）がここに入る
 
-判断の型のパターン（証明の場合分け）も読む（`famK`）。頭を単一化した後の形（規則の結論を、パターンの暗黙の引数で写すと型と同じ形）なら、前提と暗黙の引数の型を文脈に入れる。型の引数のある規則（`list[T]` の規則など）では、型の引数の値が項にないので、暗黙の引数の型は読まない。そのために、型が位置によらないこと（`MemH.of_stripT`、[UDepProofs/StripT.lean](UDepProofs/StripT.lean)）を示した。
+判断の型のパターン（証明の場合分け）も読む（`famK`）。頭を単一化した後の形（規則の結論を、パターンの暗黙の引数で写すと型と同じ形）なら、前提と暗黙の引数の型を文脈に入れる。型の引数のある規則（`list[T]` の規則など）では、型の引数の値が項にないので、暗黙の引数の型は読まない。そのために、型が位置によらないこと（`MemH.of_stripT`）を示した。
 
 - **網羅性**（[UDepProofs/Cover.lean](UDepProofs/Cover.lean)）: 検査器の `cover` と同じ形の場合分けの木 `CovD` を定義し、木があれば、型に入るどの入力にも頭が合う節があることを示した（`covD_sound`）。union は左右、値の型は開く、構成子の形は新しい変数で `x := l[ys]`、判断の型は規則ごとに結論と索引を単一化する。単一化は Martelli–Montanari の規則で書き（[UDepProofs/Unify.lean](UDepProofs/Unify.lean)）、解はどれも結果を通ること（`mgu_factor`）と、衝突すれば解がないこと（`clash_sound`）を示した
 - まとめの定理 `valid_of_cover`: 網羅の木があり、各節が頭の型の付け方のすべてで `ClauseD` を満たせば、述語は `Valid`。意味の言葉の仮定は残っていない

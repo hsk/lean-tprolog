@@ -1,6 +1,52 @@
-# lean-tprolog 開発計画
+# lean-tprolog
 
-union 型と依存型を持つ論理型言語を、Lean で段階的に作る。
+操作的意味論や型理論の本にある**規則の図を、そのまま書いて動かす**言語。Lean 4 で作っている。
+
+```
+#use prolog
+#op 5 none _⇓_                -- 式 ⇓ 値
+
+integer[I]
+---------- E-Int
+I ⇓ I
+
+E1 ⇓ I1   E2 ⇓ I2   I is I1 + I2
+---------- E-Plus
+E1 + E2 ⇓ I
+
+?- 1 + 2 + 3 ⇓ V
+?- 1 + 2 ⇓ 4
+```
+
+```
+?- 1 + 2 + 3 ⇓ V
+  V = 6
+?- 1 + 2 ⇓ 4
+  いいえ
+    規則 E-Plus の 3 番目の前提が成り立ちません
+      16:12: 4 is 1 + 2
+```
+
+横線の上が前提、下が結論。演算子（`⇓`）は自分で宣言する。成り立たない時は、どの規則のどの前提で止まったかが出る。
+同じ規則に型を付け、定理を証明することもできる。
+
+## 動かす
+
+[elan](https://github.com/leanprover/elan)（Lean の版の管理）を入れておく。Lean 本体は、初めてのビルドで決まった版が入る。
+
+```sh
+git clone https://github.com/hsk/lean-tprolog.git
+cd lean-tprolog/lean-prolog
+lake exe lprolog ../docs/tutorial/add1.mf
+```
+
+- **初めての人は [チュートリアル](docs/tutorial/README.md)**: 足し算だけの言語を作り、動かして、型を付けて、`n + 0 = n` を証明する。
+- 教科書の例: 『プログラミング言語の基礎概念』（CoPL）の評価と型付けの規則が [lean-union-dependent/examples/copl/](lean-union-dependent/examples/copl/) にある。
+- 全部のフォルダのビルド、証明、テストを確かめる: `./check-all.sh`（`--full` で時間のかかるものも）。
+
+## 何を作っているか
+
+union 型と依存型を持つ論理型言語を、段階的に作る。
 定理証明ができ、自分自身で書き直せる言語を目指す。
 
 このプロジェクトは、別々の道具で扱われてきたものを、1 つの土台の上で統一する。
@@ -22,7 +68,9 @@ union 型と依存型を持つ論理型言語を、Lean で段階的に作る。
 | 2 | [lean-prolog](lean-prolog/) | 単一化、節の実行、モード、位置の自動伝播 | 小さい評価器が動く | 動く。答えの健全性を証明した |
 | 3 | [lean-union](lean-union/) | `::=`、部分型、節の型検査、網羅性 | 型検査を通ったプログラムは、実行しても型の合わない値が出ないことを証明する | 型検査、健全性の証明、網羅性（`total`、[lean-union-poly](lean-union-poly/)）ができた |
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 値に依存する型、停止性の検査 | `n + 0 = n` を証明できる | 証明できた。仮定のある定理、「ある」の結論、相互再帰も。[Isabelle 風との比較](lean-union-poly-prover/docs/isabelle-style.md)もした |
+| 5 | [lean-union-dependent](lean-union-dependent/) | タグのない union と依存型。証明を Prolog の述語として書く | 核が通した述語は証明であることを示す | 示した（`all_valid`、`holds_of_progB`）。CoPL の評価器の例、C への翻訳もある |
 
+[lean-twelf](lean-twelf/) は、5 段目の土台にした試作（タグ付きの依存型）。
 [lean-union-poly](lean-union-poly/) は、3 段目に型の引数（`list[a]`）と多相を足したもの。
 
 `-fast` の付くフォルダは、その段の高速化を調べる所。
@@ -51,9 +99,9 @@ union 型と依存型を持つ論理型言語を、Lean で段階的に作る。
 - タグなしの union 型。型は生垣の集合。
 - 生垣の型の層は、部分型判定が決定できる範囲に保つ。
 - 単一化は左右が対称なので、部分型の安全性にはモードを使う。
-- [tprolog](../prolog/row_poly/tprolog/) の例を、答え合わせに使う。
+- 前に作った tprolog（このリポジトリにはない）の例を、答え合わせに使う。
 
-### 4. union-dependent
+### 4 と 5. 依存型と証明
 
 - 依存型は、生垣の型の層の外側に置く。
 - 型の中に書けるのは、停止を確かめた決定的な述語だけ。
