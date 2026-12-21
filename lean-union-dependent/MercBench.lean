@@ -32,6 +32,11 @@ def best {α : Type} (f : Unit → α) : IO (α × Nat) := do
     m := min m t'
   return (a, m / 1000)
 
+/-- `_` の値は作らない（`PrologMercury.dropOf`）ので、比べる前に除く。 -/
+def shownAnswers (q : Prolog.Query) (as : List (Prolog.Term × List Prolog.Term)) :
+    List (Prolog.Term × List Prolog.Term) :=
+  as.map fun (_, vals) => (.node none (.sym "") [], ((q.names.zip vals).filter (·.1 != "_")).map (·.2))
+
 def main (args : List String) : IO UInt32 := do
   let variants : List (String × PrologMercury.Opts) :=
     [("M1", { index := false, det := false, share := false }), ("M1+2", { det := false, share := false }),
@@ -70,7 +75,7 @@ def main (args : List String) : IO UInt32 := do
             let (_, t1) ← best fun _ => (PrologMercury.exec o prog qc 1).size
             ts := ts.push t1
             let r1 := PrologMercury.runQuery o program q' (limit := 1)
-            unless PrologFast.sameAnswers r0.answers r1.answers do
+            unless PrologFast.sameAnswers (shownAnswers q' r0.answers) (shownAnswers q' r1.answers) do
               note := note ++ s!" {vn} の答えが違う"
               bad := bad + 1
           sums := (sums.zip ts).map fun (a, b) => a + b

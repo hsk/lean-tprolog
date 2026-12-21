@@ -1,0 +1,150 @@
+-- アラン・ケイの考えるオブジェクト指向を、小さな規則で書いて動かす
+--
+-- ケイの言う 3 つ（2003 年の Stefan Ram へのメール）:
+--   メッセージング / 状態を局所に保ち、守り、隠す / あらゆるものの極端な遅延束縛
+-- クラスも継承もない。オブジェクトは、状態と「メッセージ → 式」の表だけを持つ。
+--
+-- 返事を待つ版（大ステップ）: 送ったら、返事が来るまで次へ進まない。
+#use udep
+#op 50 left _!_                          -- 相手 ! メッセージ
+#op 30 none do_then_:30
+#op 20 none _at_|-_==>_to_               -- 世界 at 自分 |- 式 ==> 値 to 新しい世界
+#op 20 none _differs_
+
+nat ::= z | s[nat]
+sel ::= inc | get | grow | reset         -- メッセージの名前
+
+-- 式。ほかのオブジェクトの状態を読む式は、ない（隠す）
+e ::= num[nat] | self | state | suc[e] | set[e] | name[nat] | e ! sel | do e then e | learn[sel, e]
+
+-- 値は、数か、オブジェクトの番号か、「分かりません」。包みのない union
+v ::= nat | ref[nat] | dnu[sel]
+
+methods ::= none | on[sel, e, methods]
+obj ::= obj[v, methods]
+world ::= empty | cons[obj, world]       -- 番号 0 が先頭のオブジェクト
+
+-- 番号が違う
+type nat differs nat
+
+---------------- dZS
+z differs s[N]
+
+---------------- dSZ
+s[N] differs z
+
+M differs N
+---------------- dSS
+s[M] differs s[N]
+
+-- メッセージの名前に番号を付ける（名前が違うことを言うため）
+type no[sel, nat]
+
+---------------- noInc
+no[inc, z]
+
+---------------- noGet
+no[get, s[z]]
+
+---------------- noGrow
+no[grow, s[s[z]]]
+
+---------------- noReset
+no[reset, s[s[s[z]]]]
+
+-- 表を引く。見つかれば式、なければ missing
+found ::= e | missing
+type look[methods, sel, found]
+
+---------------- lNone
+look[none, M, missing]
+
+---------------- lHere
+look[on[M, E, T], M, E]
+
+no[M, I]   no[M2, J]   I differs J   look[T, M, R]
+---------------- lNext
+look[on[M2, E, T], M, R]
+
+-- 世界の I 番のオブジェクトを読む、置き換える
+type fetch[world, nat, obj]
+
+---------------- fZ
+fetch[cons[O, W], z, O]
+
+fetch[W, I, O]
+---------------- fS
+fetch[cons[P, W], s[I], O]
+
+type store[world, nat, obj, world]
+
+---------------- sZ
+store[cons[O, W], z, P, cons[P, W]]
+
+store[W, I, P, W2]
+---------------- sS
+store[cons[O, W], s[I], P, cons[O, W2]]
+
+-- 評価
+type world at nat |- e ==> v to world
+
+---------------- eNum
+W at I |- num[N] ==> N to W
+
+---------------- eSelf
+W at I |- self ==> ref[I] to W
+
+---------------- eName
+W at I |- name[J] ==> ref[J] to W
+
+fetch[W, I, obj[V, T]]
+---------------- eState
+W at I |- state ==> V to W
+
+N : nat   W at I |- E ==> N to W2
+---------------- eSuc
+W at I |- suc[E] ==> s[N] to W2
+
+W at I |- E ==> V to W2   fetch[W2, I, obj[V0, T]]   store[W2, I, obj[V, T], W3]
+---------------- eSet
+W at I |- set[E] ==> V to W3
+
+W at I |- E1 ==> V1 to W2   W2 at I |- E2 ==> V to W3
+---------------- eDo
+W at I |- do E1 then E2 ==> V to W3
+
+-- 送る: 届いた時に、相手の「今の」表を引く（遅延束縛）。本体は相手の番号で動く
+W at I |- E ==> ref[J] to W2   fetch[W2, J, obj[V0, T]]   look[T, M, B]   B : e   W2 at J |- B ==> V to W3
+---------------- eSend
+W at I |- E ! M ==> V to W3
+
+W at I |- E ==> ref[J] to W2   fetch[W2, J, obj[V0, T]]   look[T, M, missing]
+---------------- eDnu
+W at I |- E ! M ==> dnu[M] to W2
+
+-- 自分の振る舞いを、動いている途中で足す
+fetch[W, I, obj[V, T]]   store[W, I, obj[V, on[M, E, T]], W2]
+---------------- eLearn
+W at I |- learn[M, E] ==> ref[I] to W2
+
+-- 0 番はカウンター。1 番は、inc が来ると 0 番に 2 回 inc を送る
+-- カウンターは、grow が来ると reset を覚える
+type start[world]
+
+---------------- theWorld
+start[cons[obj[z, on[inc, set[suc[state]], on[get, state, on[grow, learn[reset, set[num[z]]], none]]]], cons[obj[z, on[inc, do name[z] ! inc then name[z] ! inc, none]], empty]]]
+
+-- メッセージング: 1 番に inc を送ると、0 番が 2 になる
+?- start[W], W at z |- do name[s[z]] ! inc then name[z] ! get ==> V to _
+
+-- 分からないメッセージ
+?- start[W], W at z |- name[z] ! reset ==> V to _
+
+-- 遅延束縛: 同じ reset が、grow の後なら通じる
+?- start[W], W at z |- do name[z] ! inc then do name[z] ! grow then do name[z] ! reset then name[z] ! get ==> V to _
+
+-- 隠す: I 番を書き換えても、ほかの J 番は変わらない（定理）
+others :: S : store[W, I, P, W2], F : fetch[W, J, O], D : I differs J -> fetch[W2, J, O]
+others[sZ, fS[F], dZS, fS[F]]
+others[sS[S], fZ, dSZ, fZ]
+others[sS[S], fS[F], dSS[D], fS[G]] :- others[S, F, D, G]
