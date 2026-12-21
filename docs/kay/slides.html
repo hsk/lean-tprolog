@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>アラン・ケイのオブジェクト指向を、10 個の規則で</title>
+<!-- 1 つの section が 1 枚。?p=番号 で 1 枚だけ表示する。指定がなければ全部並べる。 -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", sans-serif; background: #ddd; color: #1c2430; }
+  section { width: 1920px; height: 1080px; padding: 80px 120px; background: #fbfaf7;
+            position: relative; overflow: hidden; margin-bottom: 24px; }
+  body.one section { display: none; margin: 0; }
+  body.one section.on { display: block; }
+  h1 { font-size: 88px; margin-top: 260px; line-height: 1.4; }
+  h2 { font-size: 60px; border-bottom: 6px solid #2f6f8f; padding-bottom: 20px; margin-bottom: 48px; }
+  p, li { font-size: 40px; line-height: 1.7; }
+  ul, ol { padding-left: 1.4em; }
+  pre { font-family: Menlo, "Hiragino Kaku Gothic ProN", monospace; font-size: 34px; line-height: 1.65;
+        background: #1f2933; color: #e8edf2; border-radius: 16px; padding: 32px 44px; margin: 28px 0; }
+  code { font-family: Menlo, monospace; background: #e8e4da; border-radius: 6px; padding: 0 10px; }
+  b { color: #b3541e; }
+  pre b { color: #ffc37a; }
+  i { color: #8fc1d9; font-style: normal; }
+  .sub { font-size: 44px; color: #55616e; margin-top: 40px; }
+  .no { position: absolute; right: 60px; bottom: 40px; font-size: 28px; color: #8a939c; }
+  table { border-collapse: collapse; width: 100%; font-size: 36px; line-height: 1.6; }
+  th, td { border-bottom: 2px solid #d8d2c4; padding: 22px 20px; text-align: left; vertical-align: top; }
+  th { color: #2f6f8f; }
+</style>
+</head>
+<body>
+
+<section>
+<h1>アラン・ケイの<br>オブジェクト指向を、<br><b>10 個の規則</b>で書いたら動いた</h1>
+<p class="sub">規則の図を、そのまま書くと動く言語 lean-tprolog</p>
+</section>
+
+<section>
+<h2>ケイの言う 3 つ</h2>
+<ul>
+<li><b>メッセージング</b></li>
+<li>状態とプロセスを局所に保ち、守り、<b>隠す</b></li>
+<li>あらゆるものの、極端な<b>遅延束縛</b></li>
+</ul>
+<p style="margin-top:56px">クラスも継承も、出てこない</p>
+<p style="font-size:30px;color:#55616e;margin-top:80px">“OOP to me means only messaging, local retention and protection and hiding of state-process, and extreme late-binding of all things.”<br>— Alan Kay、Stefan Ram へのメール、2003 年</p>
+</section>
+
+<section>
+<h2>規則の図の読み方</h2>
+<pre>W at I |- E1 ==> V1 to W2   W2 at I |- E2 ==> V to W3
+---------------- <i>eDo</i>
+W at I |- <b>do E1 then E2</b> ==> V to W3</pre>
+<ul>
+<li>横線の<b>下が case</b>、<b>上が再帰呼び出し</b></li>
+<li>世界 W で、I 番として式を動かすと、値 V になり、世界が変わる</li>
+<li>この図が、<b>そのままプログラム</b></li>
+</ul>
+</section>
+
+<section>
+<h2>オブジェクトは、状態と表だけ</h2>
+<pre>e ::= num[nat] | self | <b>state</b> | suc[e] | set[e] | name[nat]
+    | <b>e ! sel</b> | do e then e | learn[sel, e]
+v ::= nat | ref[nat] | dnu[sel]
+
+methods ::= none | on[sel, e, methods]
+obj ::= obj[v, methods]</pre>
+<ul>
+<li>自分の状態を読む式はある</li>
+<li><b>ほかのオブジェクトの状態を読む式は、ない</b> → これが「隠す」</li>
+</ul>
+</section>
+
+<section>
+<h2>メッセージを送る</h2>
+<pre style="font-size:31px">W at I |- E ==> ref[J] to W2      <i>1. 相手は J 番</i>
+fetch[W2, J, obj[V0, T]]          <i>2. J 番を取り出す</i>
+<b>look[T, M, B]</b>   B : e             <i>3. 今の表を引く</i>
+W2 at J |- B ==> V to W3          <i>4. J 番として動かす</i>
+---------------- <i>eSend</i>
+W at I |- <b>E ! M</b> ==> V to W3</pre>
+<p>表を引くのは、<b>届いた時</b>。遅延束縛は、この順番のこと</p>
+</section>
+
+<section>
+<h2>分からない時、途中で覚える時</h2>
+<pre style="font-size:31px">W at I |- E ==> ref[J] to W2   fetch[W2, J, obj[V0, T]]
+look[T, M, <b>missing</b>]
+---------------- <i>eDnu</i>
+W at I |- E ! M ==> <b>dnu[M]</b> to W2</pre>
+<pre style="font-size:31px">fetch[W, I, obj[V, T]]   store[W, I, obj[V, <b>on[M, E, T]</b>], W2]
+---------------- <i>eLearn</i>
+W at I |- <b>learn[M, E]</b> ==> ref[I] to W2</pre>
+</section>
+
+<section>
+<h2>動かす</h2>
+<table>
+<tr><th>送るもの</th><th>答え</th><th></th></tr>
+<tr><td>1 番に <code>inc</code>、0 番に <code>get</code></td><td><code>s[s[z]]</code></td><td>1 番が、0 番に 2 回送った</td></tr>
+<tr><td>0 番に <code>reset</code></td><td><code>dnu[reset]</code></td><td>分かりません</td></tr>
+<tr><td>0 番に <code>inc</code>、<code>grow</code>、<code>reset</code>、<code>get</code></td><td><code>z</code></td><td>覚えたので、通じて 0 に</td></tr>
+</table>
+<p style="margin-top:56px">0 番: カウンター。<code>grow</code> が来ると <code>reset</code> を覚える<br>1 番: <code>inc</code> が来ると、0 番に <code>inc</code> を 2 回送る</p>
+</section>
+
+<section>
+<h2>「隠す」を定理にする</h2>
+<pre style="font-size:29px">others :: S : store[W, I, P, W2], F : fetch[W, J, O],
+          D : <b>I differs J</b> -> <b>fetch[W2, J, O]</b>
+others[sZ, fS[F], dZS, fS[F]]
+others[sS[S], fZ, dSZ, fZ]
+others[sS[S], fS[F], dSS[D], fS[G]] :- others[S, F, D, G]</pre>
+<ul>
+<li>I 番を書き換えても、<b>ほかの J 番は変わらない</b></li>
+<li>型が定理、節が証明。漏れと停止まで調べる</li>
+<li>確かめる核の正しさは、Lean 4 で証明した</li>
+</ul>
+</section>
+
+<section>
+<h2>書いたのは AI、確かめるのは処理系</h2>
+<ul>
+<li>10 個の規則は、<b>AI に頼んだら秒で出てきた</b></li>
+<li>型、証明、問い合わせの答えは、<b>処理系が確かめる</b></li>
+<li>確かめられないのは、<b>ケイの考えに合っているか</b></li>
+</ul>
+<p style="margin-top:64px">「どの規則がケイらしくない」と、教えてください</p>
+</section>
+
+<section>
+<h2>まだできていないこと</h2>
+<ul>
+<li>返事を<b>待たない</b>メッセージ</li>
+<li>数も<b>オブジェクト</b>にする</li>
+<li>評価全体についての定理、読みやすい表示</li>
+</ul>
+<p style="margin-top:64px">一人で完成させるより、<b>みんなで完成させる</b>ほうが楽しい</p>
+<p style="margin-top:40px"><code>github.com/hsk/lean-tprolog</code>　MIT ライセンス</p>
+<p style="font-size:30px;color:#55616e;margin-top:80px">読み上げ: chibi-tts、chibi-yomi（Simulacra）</p>
+</section>
+
+<script>
+  const all = document.querySelectorAll("section");
+  all.forEach((s, i) => s.insertAdjacentHTML("beforeend", `<div class="no">${i + 1} / ${all.length}</div>`));
+  const p = Number(new URLSearchParams(location.search).get("p"));
+  if (p) { document.body.className = "one"; all[p - 1].classList.add("on"); }
+</script>
+</body>
+</html>
