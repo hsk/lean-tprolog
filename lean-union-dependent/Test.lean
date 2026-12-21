@@ -1,5 +1,6 @@
 import UDep
 import PrologFast
+import PrologMercury
 
 open UDep Prolog Mixfix
 
@@ -310,6 +311,8 @@ def main : IO UInt32 := do
   let mut certNg : List String := []
   let mut queriesOk := 0
   let mut sameOk := 0
+  let mut recheck : List Sem.Verdict := []
+  let mut forged := 0
   for (name, body) in good do
     match run files body with
     | .ok r =>
@@ -338,6 +341,21 @@ def main : IO UInt32 := do
       let r := checkAll src
       unless r.errors.isEmpty do fails := fails + 1; IO.println s!"✗ {path}: {r.errors}"
       unless Sem.wfB src.env do fails := fails + 1; IO.println s!"✗ {path}: 環境が WF、WFK を満たさない"
+      unless Sem.rulesB src.env do fails := fails + 1; IO.println s!"✗ {path}: 規則の前提に判断でないものがある"
+      -- 答えの再検査: 既定の実行系の答えはどれも通り、導出の根の規則を取り替えた偽の答えは通らない
+      for q in src.queries do
+        if let .ok q' := elabQuery src.env q then
+          for (_, vals) in (PrologMercury.runBest (src.rules ++ r.program) q').answers do
+            for (c, v) in Sem.checkAnswer src.env q' vals do
+              recheck := v :: recheck
+              if v == .bad then
+                fails := fails + 1; IO.println s!"✗ {path}: 再検査を通らない答え {(show' src.ops (hide src.env c.term)).take 120}"
+              if let (true, .ok, .node sp l as) := (c.judg, v, c.term) then
+                for k in src.env.ktors do
+                  if Mixfix.Label.sym k.name != l && k.nimpl + k.args.length == as.length then
+                    forged := forged + 1
+                    if ({ c with term := .node sp (.sym k.name) as }).verdict src.env == .ok then
+                      fails := fails + 1; IO.println s!"✗ {path}: 偽の導出 {k.name} が再検査を通る"
       -- CoPL の例の問い合わせは、期待する値を入れてあるので、どれも答えが 1 つ以上ある
       if path.startsWith "examples/copl/" then
         for q in src.queries do
@@ -419,5 +437,7 @@ p[N, evZ]"
   for n in certNg do fails := fails + 1; IO.println s!"✗ 証明書が作れない: {n}"
   IO.println s!"物差しで確かめた入力: {semInputs} 個"
   IO.println s!"答えを確かめた問い合わせ（CoPL）: {queriesOk} 個（素直な実行系と同じ答えを確かめた: {sameOk} 個）"
+  let nv (v : Sem.Verdict) := (recheck.filter (· == v)).length
+  IO.println s!"再検査した答え: {nv .ok} 個（変数が残る {nv .hole} 個、大きい {nv .big} 個、断った偽の導出 {forged} 個）"
   IO.println s!"{good.length + bad.length + 8} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

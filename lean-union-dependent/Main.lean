@@ -61,6 +61,11 @@ def main (args : List String) : IO UInt32 := do
             | .error _ => out := out.push none
           return out)
       else pure #[]
+    -- 答えの再検査（`UDep/Answer.lean`）。実行系は証明していないので、出た答えを物差しで確かめ直す
+    unless Sem.wfB src.env && Sem.rulesB src.env do
+      IO.eprintln s!"{path}: 規則の形が、答えの再検査の前提を満たしません"
+      return 1
+    let mut verdicts : List (Bool × Sem.Verdict) := []
     for (q, i) in src.queries.zipIdx do
       if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"
       match elabs[i]! with
@@ -70,12 +75,26 @@ def main (args : List String) : IO UInt32 := do
         let res := match nres[i]?.join with
           | some r => r
           | none => PrologMercury.runBest program q' (slow := slow)
+        -- `-q` では答えを表示しないので、確かめない
+        if !quiet then
+          for vals in res.answers.map (·.2) do
+            for (c, v) in Sem.checkAnswer src.env q' vals do
+              verdicts := (c.judg, v) :: verdicts
+              if v == .bad then
+                IO.eprintln s!"{path}: 実行系の誤り: 答え {show' src.ops (hide src.env c.term)} が {show' src.ops c.type} に入りません"
         -- 暗黙の引数を隠して表示する
         let res := { res with events := res.events.map fun
           | .answer g vals u => .answer g (vals.map (hide src.env)) u
           | e => e }
         for line in answerLines src.ops q' res quiet do
           IO.println (if quiet then line else s!"  {line}")
+    unless verdicts.isEmpty do
+      let count (p : Bool × Sem.Verdict → Bool) := (verdicts.filter p).length
+      let rest := [(count (·.2 == .bad), "誤り"), (count (·.2 == .hole), "変数が残るか `_` で捨てたので確かめていない"),
+        (count (·.2 == .big), "大きいので確かめていない")].filter (·.1 > 0)
+      IO.println (s!"答えの再検査: 導出 {count (· == (true, .ok))} 個、述語の出力 {count (· == (false, .ok))} 個を確かめた" ++
+        String.join (rest.map fun (n, w) => s!"、{w} {n} 個"))
+    if verdicts.any (·.2 == .bad) then return 1
     -- 大きい答えの項を 1 つずつ解放しないで終わる（解放だけで fib 18 の答えに 0.2 秒ほどかかる）
     (← IO.getStdout).flush
     IO.Process.exit 0
