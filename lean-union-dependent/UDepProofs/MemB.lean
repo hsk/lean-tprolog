@@ -92,4 +92,7 @@ theorem memB_sound (env : Env) : ∀ fuel t T, memB env fuel t T = true → Mem 
             simpa [List.getElem_take] using ih _ _ this
       · simp at h
 
+/-- info: 'UDep.Sem.memB_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms memB_sound
+
 end UDep.Sem

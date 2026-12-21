@@ -467,4 +467,10 @@ theorem Holds.real_holds {env : Env} {P : Prolog.Program} {b : Nat} {pt : PredTy
     Holds env P (ptForm pt) σ :=
   holds_of_real hσ (hσ b) hr (by simpa [Holds, Term.sub] using h)
 
+/-- info: 'UDep.Sem.holds_of_progB' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms holds_of_progB
+
+/-- info: 'UDep.Sem.holds_of_real' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms holds_of_real
+
 end UDep.Sem

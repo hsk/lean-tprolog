@@ -969,4 +969,7 @@ theorem all_valid {env : Env} {P : Prolog.Program} {K : KParam} (gs : List Group
   obtain ⟨g, hg, e, he, rfl⟩ := hcover i hi
   exact go_valid hwf hwfk gs [] (by simp) hgo g hg e he _ (List.getElem?_eq_getElem hi)
 
+/-- info: 'UDep.Sem.all_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms all_valid
+
 end UDep.Sem
