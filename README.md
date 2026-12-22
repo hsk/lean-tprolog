@@ -62,7 +62,7 @@ $ lprolog calc.mf
 
 `:- ゴール` は黙って 1 回実行する指示、`?- ゴール` は答えを表示する問い合わせ。
 
-状態: 0.1.0 の準備中。研究用の試作で、構文はこれから変わる。使えるコマンド、証明したもの、制限の一覧は [CHANGELOG.md](CHANGELOG.md)。
+状態: 0.1.0。研究用の試作で、構文はこれから変わる。使えるコマンド、証明したもの、制限の一覧は [CHANGELOG.md](CHANGELOG.md)。
 
 - **初めての人は [チュートリアル](docs/tutorial/README.md)**: 足し算だけの言語を作り、動かして、型を付けて、`n + 0 = n` を証明する。
 - 教科書の例: 『プログラミング言語の基礎概念』（CoPL）の評価と型付けの規則が [lean-union-dependent/examples/copl/](lean-union-dependent/examples/copl/) にある。
