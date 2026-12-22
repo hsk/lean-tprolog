@@ -1,4 +1,6 @@
 import PrologMercury.EmitC
+import PrologMercury.EmitWasm
+import PrologMercury.WasmHost
 
 /-!
 # C の版で問い合わせを実行する（段 5）
@@ -9,6 +11,8 @@ import PrologMercury.EmitC
 
 C の版で答えが出ない問い合わせ（翻訳できない、手数やスタックや領域の上限で打ち切った、`cc` がない）は `none`。
 呼ぶ側が共通の入り口（`runBest`）で実行し直す。答えと順は Lean の Mercury 方式と同じ。
+
+ブラウザ版（Emscripten）では、C の代わりに WebAssembly を直接書いて（`EmitWasm`）、JavaScript に実行してもらう。
 -/
 namespace PrologMercury.Native
 open PrologMercury
@@ -125,7 +129,19 @@ def binaryFor (c : String) : IO (Option System.FilePath) := do
   IO.FS.rename tmp bin
   return some bin
 
-/-- 問い合わせをまとめて C の版で実行する。答えの出た問い合わせだけ `some`。
+/-- C の版で実行した出力。 -/
+def runC (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (limit : Nat) (prof : Bool) :
+    IO (Option String) := do
+  let t1 ← IO.monoNanosNow
+  let c := C.program P qs peano
+  if prof then IO.eprintln s!"C {(← IO.monoNanosNow) - t1} ns（{c.length} 文字）"
+  let t2 ← IO.monoNanosNow
+  let some bin ← binaryFor c | return none
+  if prof then IO.eprintln s!"実行ファイル {(← IO.monoNanosNow) - t2} ns"
+  let r ← IO.Process.output { cmd := bin.toString, args := #["run", toString limit] }
+  return if r.exitCode == 0 then some r.stdout else none
+
+/-- 問い合わせをまとめて C（ブラウザ版では WebAssembly）の版で実行する。答えの出た問い合わせだけ `some`。
 `peano` は自然数として表す構成子の名前（型の検査を通ったプログラムだけ。lean-union-dependent の `findPeano`）。 -/
 def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none) :
     IO (Array (Option Result)) := do
@@ -136,22 +152,21 @@ def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Optio
   if prof then IO.eprintln s!"翻訳 {(← IO.monoNanosNow) - t0} ns（手続き {P.procs.size}）"
   let ok := codes.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
   if ok.isEmpty then return none'
-  let t1 ← IO.monoNanosNow
-  let c := C.program P ok peano
-  if prof then IO.eprintln s!"C {(← IO.monoNanosNow) - t1} ns（{c.length} 文字）"
-  let t2 ← IO.monoNanosNow
-  let some bin ← binaryFor c | return none'
-  if prof then IO.eprintln s!"実行ファイル {(← IO.monoNanosNow) - t2} ns"
   let t3 ← IO.monoNanosNow
-  let r ← IO.Process.output { cmd := bin.toString, args := #["run", toString limit] }
-  if r.exitCode != 0 then return none'
+  let out ← if System.Platform.isEmscripten then
+      match Wasm.program P ok peano with
+      | .ok m => runWasm m limit
+      | .error _ => pure none
+    else runC P ok peano limit prof
+  let some out := out | return none'
   if prof then IO.eprintln s!"実行 {(← IO.monoNanosNow) - t3} ns"
   let t4 ← IO.monoNanosNow
-  let m := parseOut P (C.peanoIds P peano) r.stdout
+  let m := parseOut P (C.peanoIds P peano) out
   if prof then IO.eprintln s!"読む {(← IO.monoNanosNow) - t4} ns"
   return qs.mapIdx fun i q => (m[i]?).map fun answers =>
     let events := answers.toList.map fun vs =>
-      let vals := vs.toList
+      -- WebAssembly の版は、答えの値の前に、中のセルを子から順に並べる（読む時に再帰しない）
+      let vals := (vs.extract (vs.size - q.names.length) vs.size).toList
       Event.answer (q.goal.sub fun v => vals.getD v (.var v)) vals false
     ⟨events, false, none, p, none, []⟩
 

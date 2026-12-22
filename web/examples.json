@@ -12,6 +12,6 @@
   {"group": "証明", "id": "add4-bad", "title": "場合の足りない証明", "tool": "ldep", "file": "docs/tutorial/add4-bad.mf", "note": "足りない場合を教えてくれる。"},
   {"group": "証明", "id": "union", "title": "証明をプログラムとして書く", "tool": "ludep", "file": "lean-union-dependent/examples/union.mf", "note": "述語の型が命題、節が証明。「偶数か奇数」のような「または」も包みなしで書ける。"},
   {"group": "証明", "id": "safety", "title": "型の安全性（TAPL 8 章）", "tool": "ludep", "file": "lean-union-dependent/examples/safety.mf", "note": "型の保存と進行の証明。小さな核が確かめる。"},
-  {"group": "速く動かす", "id": "fib", "title": "フィボナッチ数", "tool": "ludep", "file": "lean-union-dependent/examples/fib.mf", "note": "型とモードから、速い手続きを作って実行する。手元の版なら `--native` でさらに C に翻訳できる。"},
+  {"group": "速く動かす", "id": "fib", "title": "フィボナッチ数", "tool": "ludep", "file": "lean-union-dependent/examples/fib.mf", "native": true, "note": "型とモードから速い手続きを作り、`--native` ではそれを WebAssembly に翻訳して実行する。25 に変えても一瞬で終わる。"},
   {"group": "速く動かす", "id": "copl-ml4", "title": "ML の評価、本の記法で", "tool": "ludep", "file": "lean-union-dependent/examples/copl/infix/ml4.mf", "note": "教科書に近い記法で書いた EvalML4 の全問題。答えと導出が出る。"}
 ]

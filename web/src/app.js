@@ -9,16 +9,22 @@ examples.forEach((e, i) => {
   group.append(new Option(e.title, i));
 });
 
+// `--native` があるのは ludep だけ
+const native = () => $('tool').value === 'ludep' && $('native').checked;
+const showNative = () => { $('native-label').hidden = $('tool').value !== 'ludep'; };
+$('tool').onchange = showNative;
+
 let current = 0, worker = null, wasm = null;
 
 function load(i) {
   current = i;
   const e = examples[i];
   $('example').value = i; $('tool').value = e.tool; $('note').textContent = e.note;
+  $('native').checked = !!e.native; showNative();
   code.value = e.code; code.scrollTop = 0;
 }
 
-// リンク: #e=番号でなく名前、#p=コマンド と中身
+// リンク: e=例の名前、t=コマンド、p=プログラム、n=--native
 const pack = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const unpack = s => new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)));
 function fromHash() {
@@ -30,12 +36,15 @@ function fromHash() {
     if (tools[h.get('t')]) $('tool').value = h.get('t');
     $('note').textContent = '共有されたプログラム';
   } catch { status.textContent = 'リンクの中身を読めませんでした'; }
+  if (h.has('n')) $('native').checked = h.get('n') === '1';
+  showNative();
 }
 $('share').onclick = async () => {
   const h = new URLSearchParams({ e: examples[current].id });
   if (code.value !== examples[current].code || $('tool').value !== examples[current].tool) {
     h.set('t', $('tool').value); h.set('p', pack(code.value));
   }
+  if (native() !== !!examples[current].native) h.set('n', +native());
   history.replaceState(null, '', '#' + h);
   try { await navigator.clipboard.writeText(location.href); status.textContent = 'コピーしました'; }
   catch { status.textContent = 'アドレス欄のリンクを使ってください'; }
@@ -79,7 +88,7 @@ function run() {
     else if (rows === 5001) show({ err: true, text: '（5000 行を超えたので、ここから先は表示しません）' });
   };
   w.onerror = e => { show({ err: true, text: `内部エラー: ${e.message}` }); finish('止まりました'); };
-  w.postMessage({ wasm, tool, home: tools[tool].home, importDir: examples[current].tool === tool ? examples[current].dir : tools[tool].dir, code: code.value });
+  w.postMessage({ wasm, tool, args: native() ? ['--native'] : [], home: tools[tool].home, importDir: examples[current].tool === tool ? examples[current].dir : tools[tool].dir, code: code.value });
 }
 $('run').onclick = run;
 $('stop').onclick = () => finish('止めました');

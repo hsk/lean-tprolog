@@ -1,7 +1,7 @@
 // 1 回の実行に 1 つ使う。止める時は、このワーカーごと捨てる。
 import create from './tprolog.mjs';
 
-onmessage = async ({ data: { wasm, tool, home, importDir, code } }) => {
+onmessage = async ({ data: { wasm, tool, args, home, importDir, code } }) => {
   const print = err => text => postMessage({ err, text });
   try {
     const m = await create({
@@ -20,7 +20,7 @@ onmessage = async ({ data: { wasm, tool, home, importDir, code } }) => {
     m.FS.writeFile('main.mf', code);
     const t = performance.now();
     let exit;
-    try { exit = m.callMain([tool, 'main.mf']); }
+    try { exit = m.callMain([tool, ...args, 'main.mf']); }
     catch (e) { if (e?.name !== 'ExitStatus') throw e; exit = e.status; }
     postMessage({ done: true, exit, ms: performance.now() - t });
   } catch (e) {

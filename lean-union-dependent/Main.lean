@@ -11,7 +11,7 @@ def main (args : List String) : IO UInt32 := do
   let quiet := args.contains "-q"
   -- `--slow`: 素直な実行系（lean-prolog）で問い合わせを実行する。既定は共通の入り口（`PrologMercury.runBest`）
   let slow := args.contains "--slow"
-  -- `--native`: 問い合わせをまとめて C に翻訳して実行する（`PrologMercury.Native`）。答えが出なければ共通の入り口
+  -- `--native`: 問い合わせをまとめて C（ブラウザ版では WebAssembly）に翻訳して実行する（`PrologMercury.Native`）。答えが出なければ共通の入り口
   let native := args.contains "--native" && !slow
   let [path] := args.filter (fun a => a != "-q" && a != "--slow" && a != "--native")
     | IO.eprintln "使い方: ludep [-q] [--slow] [--native] ファイル"; return 2

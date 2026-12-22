@@ -1,0 +1,133 @@
+-- 選択点を使う問い合わせ
+#use udep
+
+nat ::= z | s[nat]
+color ::= red | green | blue
+list[T] ::= nil | cons[T, list[T]]
+
+type plus[nat, nat, nat]
+type append[list[nat], list[nat], list[nat]]
+type insert[nat, list[nat], list[nat]]
+type perm[list[nat], list[nat]]
+type less[nat, nat]
+type sorted[list[nat]]
+type sort[list[nat], list[nat]]
+type adj[color, color]
+type map[color, color, color, color]
+type edge[nat, nat]
+type path[nat, nat]
+type same[list[nat], list[nat]]
+
+---------------- plusZ
+plus[z, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[s[M], N, s[R]]
+
+---------------- appNil
+append[nil, L, L]
+
+append[A, B, C]
+---------------- appCons
+append[cons[X, A], B, cons[X, C]]
+
+---------------- insHere
+insert[X, L, cons[X, L]]
+
+insert[X, L, M]
+---------------- insThere
+insert[X, cons[Y, L], cons[Y, M]]
+
+---------------- permNil
+perm[nil, nil]
+
+perm[L, M]   insert[X, M, N]
+---------------- permCons
+perm[cons[X, L], N]
+
+---------------- lessZ
+less[z, N]
+
+less[M, N]
+---------------- lessS
+less[s[M], s[N]]
+
+---------------- sortedNil
+sorted[nil]
+
+---------------- sortedOne
+sorted[cons[X, nil]]
+
+less[X, Y]   sorted[cons[Y, L]]
+---------------- sortedCons
+sorted[cons[X, cons[Y, L]]]
+
+perm[L, M]   sorted[M]
+---------------- sortPerm
+sort[L, M]
+
+---------------- rg
+adj[red, green]
+
+---------------- rb
+adj[red, blue]
+
+---------------- gr
+adj[green, red]
+
+---------------- gb
+adj[green, blue]
+
+---------------- br
+adj[blue, red]
+
+---------------- bg
+adj[blue, green]
+
+adj[A, B]   adj[B, C]   adj[C, D]   adj[D, A]
+---------------- col
+map[A, B, C, D]
+
+---------------- e1
+edge[0, 1]
+
+---------------- e2
+edge[0, 2]
+
+---------------- e3
+edge[1, 3]
+
+---------------- e4
+edge[2, 3]
+
+---------------- e5
+edge[3, 4]
+
+---------------- pRefl
+path[N, N]
+
+edge[A, B]   path[B, C]
+---------------- pStep
+path[A, C]
+
+append[A, B, L]   append[A, B, L]   perm[A, B]
+---------------- twice
+same[L, A]
+
+?- plus[X, Y, 5]
+?- append[X, Y, cons[1, cons[2, cons[3, nil]]]]
+?- perm[cons[1, cons[2, cons[3, nil]]], P]
+?- perm[cons[1, cons[2, cons[3, nil]]], P, _]
+?- sort[cons[3, cons[1, cons[4, cons[1, cons[5, cons[2, nil]]]]]], P]
+?- sort[cons[5, cons[4, cons[3, cons[2, cons[1, cons[0, nil]]]]]], P, _]
+?- map[A, B, C, D]
+?- map[red, B, green, D, _]
+?- path[0, N]
+?- path[0, 4]
+?- path[4, 0]
+?- path[N, 3]
+?- same[cons[1, cons[2, cons[1, cons[2, nil]]]], A]
+?- insert[X, L, cons[1, cons[1, nil]]]
+?- plus[X, Y, 3], less[Y, X]
+?- plus[X, Y, 6], plus[Y, X, 6], less[X, Y], less[Y, X]

@@ -3,6 +3,7 @@
 ## 未リリース
 
 - ブラウザで動く版（[web/](web/)）。Lean が出した C を Emscripten で WebAssembly にする
+- ブラウザの `ludep --native`。Lean が WebAssembly を直接書く（`PrologMercury/EmitWasm.lean`）
 - 長い出力の表示で、スタックが 1 文字に 1 段伸びていたのを直した（`prettyGo_eq_fast` で等しいことを証明）
 
 ## 0.1.0（2026-12-22）

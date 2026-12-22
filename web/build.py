@@ -156,7 +156,9 @@ def main():
     for m, p in ours.items():
         pkg = next(d for d in dirs if p.is_relative_to(d))
         c = pkg / ".lake/build/ir" / (m.replace(".", "/") + ".c")
-        work.append((emcc, c, out / f"obj/{pkg.name}" / (m + ".o"), COMMON + incs))
+        # main.c のものに差し替える
+        own = ["-Dltp_run_wasm=ltp_run_wasm_unused"] if m == "PrologMercury.WasmHost" else []
+        work.append((emcc, c, out / f"obj/{pkg.name}" / (m + ".o"), COMMON + incs + own))
     # `main` は 5 つあるので、コマンドの名前を付けて分ける
     for tool, d in TOOLS.items():
         names = [f"-D{x}={x}_{tool}" for x in ("main", "_lean_main", "run_main")]
@@ -184,7 +186,7 @@ def main():
     run([emxx, f"@{rsp}", "-O2", "-fwasm-exceptions", "-o", DIST / "tprolog.mjs", *embeds,
          "-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH", "-sMAXIMUM_MEMORY=2GB", "-sSTACK_SIZE=64MB", "-sINITIAL_MEMORY=128MB",
          "-sINVOKE_RUN=0", "-sEXIT_RUNTIME=1", "-sENVIRONMENT=web,worker,node",
-         "-sEXPORTED_RUNTIME_METHODS=callMain,FS"])
+         "-sEXPORTED_FUNCTIONS=_main,_malloc", "-sEXPORTED_RUNTIME_METHODS=callMain,FS"])
     for f in sorted((WEB / "src").iterdir()):
         shutil.copy(f, DIST / f.name)
     examples = json.loads((WEB / "examples.json").read_text())

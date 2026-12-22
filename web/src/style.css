@@ -27,6 +27,8 @@ section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 label { color: var(--soft); font-size: 13px; }
 select, button { font: inherit; font-size: 14px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; }
 select { max-width: 100%; }
+input { accent-color: var(--rule); vertical-align: -1px; }
+#native-label { font-family: var(--mono); }
 button { cursor: pointer; }
 button:hover:not(:disabled), select:hover { border-color: var(--rule); }
 button:disabled { opacity: .5; cursor: default; }

@@ -134,6 +134,7 @@ lean-union-dependent-fast-mercury で作った C への書き出しをここに�
 
 - `PrologMercury.compileQueries`: ファイルの問い合わせをまとめて 1 つの手続きの表にする
 - `PrologMercury.C.program`（`PrologMercury/EmitC.lean`）: 手続きの表を C にする。自然数の表現は、型の検査を通った時だけ呼ぶ側が名前を渡す
+- `PrologMercury.Wasm.program`（`PrologMercury/EmitWasm.lean`）: 同じ手続きの表を WebAssembly のバイト列にする（ブラウザ版の `--native`。[web/](../web/README.md)）
 - `PrologMercury.Native.solveAll`（`PrologMercury/Native.lean`）: C を翻訳して（実行ファイルは取っておく）実行し、答えを読む。答えが出なければ `none`
 
 使い方と結果は [lean-union-dependent-fast-mercury の README](../lean-union-dependent-fast-mercury/README.md) の段 5。
