@@ -1,5 +1,11 @@
 # lean-tprolog
 
+[![check](https://github.com/hsk/lean-tprolog/actions/workflows/check.yml/badge.svg)](https://github.com/hsk/lean-tprolog/actions/workflows/check.yml)
+
+> A logic programming language with untagged union types and dependent types, written in Lean 4.
+> Write inference rules as they appear in textbooks, run them, type-check them, and prove theorems about them.
+> The checker's kernel is proved sound in Lean. Documentation is in Japanese.
+
 操作的意味論や型理論の本にある**規則の図を、そのまま書いて動かす**言語。Lean 4 で作っている。
 
 ```
@@ -39,6 +45,14 @@ git clone https://github.com/hsk/lean-tprolog.git
 cd lean-tprolog/lean-prolog
 lake exe lprolog ../docs/tutorial/add1.mf
 ```
+
+別のフォルダにある自分のファイルは、できた実行ファイルを直接呼ぶ。
+
+```sh
+/どこか/lean-tprolog/lean-prolog/.lake/build/bin/lprolog my.mf
+```
+
+状態: 0.1.0 の準備中。研究用の試作で、構文はこれから変わる。使えるコマンド、証明したもの、制限の一覧は [CHANGELOG.md](CHANGELOG.md)。
 
 - **初めての人は [チュートリアル](docs/tutorial/README.md)**: 足し算だけの言語を作り、動かして、型を付けて、`n + 0 = n` を証明する。
 - 教科書の例: 『プログラミング言語の基礎概念』（CoPL）の評価と型付けの規則が [lean-union-dependent/examples/copl/](lean-union-dependent/examples/copl/) にある。
@@ -120,6 +134,12 @@ union 型と依存型を持つ論理型言語を、段階的に作る。
 - 仕様は `inductive` で丁寧に書き、証明は大事な所に絞る。仕様は次の言語に移せるが、戦術で書いた証明は書き直しになる。
 - 高速化は 1 つ足すたびに、遅い基準の実装と結果が同じになることを確かめる。
 - Lean で長くなると感じた所はメモする。union 型で短く書けるはずのものが、足す機能の候補になる。
+
+## 文書
+
+- [Progress.md](Progress.md): 段ごとの進み具合と、残りの作業
+- [docs/](docs/): チュートリアルと設計のメモ。論文の草稿は各フォルダの `paper-draft.md`
+- [NOTES.md](NOTES.md)、[papers/INDEX.md](papers/INDEX.md): 作りながら書いた作業の記録。読まなくても使える
 
 ## ライセンス
 
