@@ -87,7 +87,7 @@ def valueOf (l : Loaded) (value : Tree) (q : Prolog.Query) (r : Prolog.Result) :
     return v
 
 def Loaded.show (l : Loaded) (t : Term) (names : List String := []) : String :=
-  Prolog.show' l.src.ops (l.src.showNums (UDep.plainNames t)) names
+  (Prolog.show' l.src.ops (l.src.showNums (UDep.plainNames t)) names).replace " , " ", "
 
 def Loaded.showTree (l : Loaded) (t : Tree) : String :=
   let (u, names) := toTerm [] t

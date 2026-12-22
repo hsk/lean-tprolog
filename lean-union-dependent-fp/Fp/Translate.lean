@@ -8,10 +8,11 @@ namespace Fp
 open Mixfix
 open Prolog (isVarName)
 
-/-- 関数。`arity` は入力の数。 -/
+/-- 関数。`arity` は入力の数、`outs` は出力の数（2 つ以上なら組を返す）。 -/
 structure Fn where
   name : String
   arity : Nat
+  outs : Nat := 1
   pos : Pos
 
 structure Eqn where
@@ -92,8 +93,10 @@ def collect (trees : List Tree) : Except Error Names := do
       match ty with
       | .node _ (.mix "_->_") [i, o] =>
         let k := (UDep.commas i).length
-        if (UDep.commas o).length == 1 && !clauses.contains (n, k + 1) then
-          ns := { ns with fns := ns.fns ++ [{ name := n, arity := k, pos := sp.start }] }
+        let outs := (UDep.commas o).length
+        if !clauses.contains (n, k + outs) then
+          if (ns.fn? n k).isSome then throw ⟨sp.start, s!"関数 '{n}' の、入力が {k} 個の型が 2 つあります"⟩
+          ns := { ns with fns := ns.fns ++ [{ name := n, arity := k, outs, pos := sp.start }] }
         else ns := { ns with preds := (n, k + (UDep.commas o).length) :: ns.preds }
       | t => ns := { ns with preds := (n, (UDep.commas t).length) :: ns.preds }
     | _ => pure ()
@@ -131,6 +134,15 @@ def binding? : Tree → Option (Tree × Tree)
   | .node _ (.mix "_=_") [x, e] => some (x, e)
   | _ => none
 
+/-- 組 `A, B, C` の木。 -/
+def tuple (sp : Span) : List Tree → Tree
+  | [] => .node sp (.sym "_") []
+  | [t] => t
+  | t :: ts => .node sp (.mix "_,_") [t, tuple sp ts]
+
+/-- 組は、関数の結果、`let` の右、`case` の対象にだけ書ける。 -/
+def tupleMsg : String := "組はここには書けません。let X, Y = 式 in .. で受けてから使います"
+
 /-- 問い合わせの式を、ゴールの列と、呼び出しを変数に置き換えた式にする。`env` は `let` の変数の値。 -/
 partial def flat (ns : Names) (env : List (String × Tree)) (t : Tree) : T (List Tree × Tree) := do
   match t with
@@ -138,10 +150,15 @@ partial def flat (ns : Names) (env : List (String × Tree)) (t : Tree) : T (List
     if ns.isKeyword n cs.length then
       match n, cs with
       | "let_in_", [b, body] =>
-        let some (.node _ (.sym x) [], e) := binding? b | fail b "問い合わせの let は、let X = 式 in 式 の形にします"
-        unless isVarName x do fail b "問い合わせの let は、let X = 式 in 式 の形にします"
+        let form := "問い合わせの let は、let X = 式 in 式 か let X, Y = 式 in 式 の形にします"
+        let some (p, e) := binding? b | fail b form
+        let xs ← (UDep.commas p).mapM fun
+          | .node _ (.sym x) [] => if isVarName x || x == "_" then return x else fail b form
+          | _ => fail b form
         let (gs, v) ← flat ns env e
-        let (gs', w) ← flat ns ((x, v) :: env) body
+        let vs := if xs.length == 1 then [v] else UDep.commas v
+        unless vs.length == xs.length do fail b s!"{xs.length} 個の変数で受けますが、右は {vs.length} 個です"
+        let (gs', w) ← flat ns (((xs.zip vs).filter (·.1 != "_")) ++ env) body
         return (gs ++ gs', w)
       | _, _ => fail t "if と case は、問い合わせの中にはまだ書けません（関数にして呼びます）"
     if isVarName n then
@@ -153,16 +170,23 @@ partial def flat (ns : Names) (env : List (String × Tree)) (t : Tree) : T (List
     let mut as := []
     for c in cs do
       let (gs, a) ← flat ns env c
+      if (UDep.commas a).length > 1 then fail c tupleMsg
       goals := goals ++ gs
       as := as ++ [a]
-    if (ns.fn? n cs.length).isSome then
-      let s ← get
-      let x := s!"{ns.pre}{s.next}"
-      set { next := s.next + 1, temps := (x, t) :: s.temps : S }
-      let v : Tree := .node sp (.sym x) []
-      return (goals ++ [.node sp (.sym n) (as ++ [v])], v)
+    if let some f := ns.fn? n cs.length then
+      let vs ← (List.range f.outs).mapM fun _ => do
+        let s ← get
+        let x := s!"{ns.pre}{s.next}"
+        set { next := s.next + 1, temps := (x, t) :: s.temps : S }
+        return (.node sp (.sym x) [] : Tree)
+      return (goals ++ [.node sp (.sym n) (as ++ vs)], tuple sp vs)
     if let some e := badUse ns n cs.length then fail t e
     return (goals, .node sp (.sym n) as)
+  | .node sp (.mix "_,_") _ =>
+    let rs ← (UDep.commas t).mapM (flat ns env)
+    for (r, c) in rs.zip (UDep.commas t) do
+      if (UDep.commas r.2).length > 1 then fail c tupleMsg
+    return (rs.flatMap (·.1), tuple sp (rs.map (·.2)))
   | _ => badForm t
 where
   badForm {α} (t : Tree) : T α := match t with
@@ -187,7 +211,7 @@ def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T Eqn := do
         fail lhs s!"関数 '{n}' の入力は {f.arity} 個ですが、左辺に {ps.length} 個あります"
       else if ps.isEmpty then fail lhs s!"'{n}': 入力のない関数は、まだ書けません"
       else if ns.preds.any (·.1 == n) then
-        fail lhs s!"'{n}' の型が関数の形ではありません（出力は 1 つにします。`:-` の節とは混ぜられません）"
+        fail lhs s!"'{n}' の型が関数の形ではありません（`:-` の節とは混ぜられません）"
       else fail lhs s!"関数 '{n}' の型の宣言がありません"
   for p in ps do noCall ns "等式の左のパターンの中" p
   return { fn, lhs, rhs, pos := sp.start }
@@ -219,7 +243,7 @@ def query (ns : Names) (sp : Span) (q : Tree) : T (List Tree × QKind) := do
   let parts := UDep.commas q
   let gs ← parts.mapM (goalOf ns)
   if gs.all (·.isSome) then return (wrap (gs.flatMap fun g => g.getD []), .goal)
-  unless parts.length == 1 do fail q "式の問い合わせは 1 つずつ書きます"
+  if gs.any (·.isSome) then fail q "式と判断は、1 つの問い合わせに混ぜられません"
   let (goals, v) ← flat ns [] q
   return (wrap goals, if goals.isEmpty then .value else .expr v)
 

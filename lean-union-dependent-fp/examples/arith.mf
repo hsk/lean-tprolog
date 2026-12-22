@@ -1,0 +1,63 @@
+-- 足し算の定理を、関数で証明する（../lean-union-dependent/examples/ の nat.mf と arith.mf の述語を、関数で書いたもの）
+#use fp
+
+nat ::= z | s[nat]
+
+type plus[nat, nat, nat]
+
+---------------- plusZ
+plus[z, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[s[M], N, s[R]]
+
+plusZero :: N : nat -> plus[N, z, N]
+plusZero[z] = plusZ
+plusZero[s[M]] = plusS[plusZero[M]]
+
+-- M + N = R ならば M + (N+1) = R+1
+plusSucc :: D : plus[M, N, R] -> plus[M, s[N], s[R]]
+plusSucc[plusZ] = plusZ
+plusSucc[plusS[D]] = plusS[plusSucc[D]]
+
+-- 交換法則
+plusComm :: N : nat, D : plus[M, N, R] -> plus[N, M, R]
+plusComm[N, plusZ] = plusZero[N]
+plusComm[N, plusS[D]] = plusSucc[plusComm[N, D]]
+
+-- 「ある」は、値と証明の組で返す
+plusTotal :: M : nat, N : nat -> R : nat, plus[M, N, R]
+plusTotal[z, N] = N, plusZ
+plusTotal[s[M], N] = let R, D = plusTotal[M, N] in (s[R], plusS[D])
+
+type eq[nat, nat]
+
+---------------- refl
+eq[N, N]
+
+eqSucc :: eq[A, B] -> eq[s[A], s[B]]
+eqSucc[refl] = refl
+
+plusUnique :: D : plus[M, N, R], E : plus[M, N, S] -> eq[R, S]
+plusUnique[plusZ, plusZ] = refl
+plusUnique[plusS[D], plusS[E]] = eqSucc[plusUnique[D, E]]
+
+-- 等しい証明を let で受けると、続きでは 2 つの索引が同じになる
+-- （M + N の答え R と S は同じなので、R + K = L から S + K = L が言える）
+replace :: D : plus[M, N, R], E : plus[M, N, S], F : plus[R, K, L] -> plus[S, K, L]
+replace[D, E, F] = let refl = plusUnique[D, E] in F
+
+-- 結合法則: (M + N) + K = L ならば、N + K = R と M + R = L となる R がある
+assoc :: D : plus[M, N, A], E : plus[A, K, L] -> R : nat, plus[N, K, R], plus[M, R, L]
+assoc[plusZ, E] = L, E, plusZ
+assoc[plusS[D], plusS[E]] = let R, F, G = assoc[D, E] in (R, F, plusS[G])
+
+-- 組を受けて使う: M + N と N + M を計算し、等しいことも示す
+both :: M : nat, N : nat -> R : nat, plus[M, N, R], plus[N, M, R]
+both[M, N] = let R, D = plusTotal[M, N] in (R, D, plusComm[N, D])
+
+?- plusTotal[2, 1]
+?- both[1, 2]
+?- let R, D = plusTotal[2, 3] in R
+?- plus[2, 1, R]

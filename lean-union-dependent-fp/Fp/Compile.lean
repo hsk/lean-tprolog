@@ -2,7 +2,8 @@ import Fp.Translate
 
 /-! # 等式を、述語の節に直す
 
-`n` 個の入力の関数は、出力を 1 つ足した述語にする。
+`n` 個の入力の関数は、出力を足した述語にする。出力が 2 つ以上（`-> M : nat, even[M]`）なら、関数は組を返す。
+組は計算の途中にだけあり、値にはならない（関数の結果、`let` の右、`case` の対象にだけ書ける）。
 
 - 入れ子の呼び出しは、内側から左から右の順に（値呼び）、本体のゴールにする
 - `let` は、式の値を変数に置き換える。式は 1 度だけ計算する
@@ -46,6 +47,9 @@ structure CS where
   names : Array String := #[]
   /-- 今の等式で使った名前。 -/
   taken : List String := []
+  /-- 今の等式で使える、入力の型にだけ出てくる索引（`D : plus[M, N, R]` の `R` など）。頭には現れないが、
+  検査器が型の中の同じ名前の変数とつなぎ、実行時にも暗黙の入力として渡る。 -/
+  impl : List Nat := []
   /-- 場合分けのために作った変数。 -/
   made : List Nat := []
   temps : List (String × Tree) := []
@@ -56,6 +60,7 @@ structure CS where
   aux : List (String × String) := []
   /-- 今の関数と、補助の関数がどの関数のものか。 -/
   cur : String × Nat := ("", 0)
+  curOuts : Nat := 1
   origin : List (String × (String × Nat)) := []
   /-- `case` の場合の場所と、どれかの入力が届いた番号。 -/
   arms : Array Pos := #[]
@@ -83,6 +88,26 @@ def newVar (name : String) : C Nat := do
   let x := go s.taken.length name
   set { s with names := s.names.push x, taken := x :: s.taken }
   return s.names.size
+
+/-! ## 組 -/
+
+def tupLabel : Label := .sym "#tup"
+
+def tup : List Term → Term
+  | [t] => t
+  | ts => .node none tupLabel ts
+
+def untup : Term → List Term
+  | .node _ (.sym "#tup") ts => ts
+  | t => [t]
+
+/-- 表示のために、組を `A, B` に戻す。 -/
+def showTup (t : Term) : Term :=
+  let rec go : List Term → Term
+    | [] => .node none (.sym "_") []
+    | [t] => t
+    | t :: ts => .node none (.mix "_,_") [t, go ts]
+  go (untup t)
 
 /-! ## 名前を番号にする -/
 
@@ -116,7 +141,13 @@ partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
   let bad {α} (p : Tree) (msg : String) : C α := failAt p.ann.start msg
   let arm (p e : Tree) : C (Term × Exp × Nat) := do
     noCallC ns p
-    let (p', b) ← pattern false [] p
+    let mut ps := []
+    let mut b := []
+    for q in UDep.commas p do
+      let (q', b') ← pattern false b q
+      ps := ps ++ [q']
+      b := b'
+    let p' := tup ps
     let e' ← expr (b ++ env) e
     let id := (← get).arms.size
     modify fun s => { s with arms := s.arms.push p.ann.start }
@@ -157,11 +188,22 @@ partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
       if n == "_" then bad t "等式の右に '_' は書けません"
       let some i := env.lookup n | bad t s!"右辺の変数 '{n}' が左辺にありません"
       return .var i
+    for c in cs do if (UDep.commas c).length > 1 then bad c tupleMsg
     let as ← cs.mapM (expr env)
     let call := (ns.fn? n cs.length).isSome
     unless call do
       if let some e := badUse ns n cs.length then bad t e
     return .app call n as t
+  | .node _ (.mix "_,_") _ =>
+    let ts := UDep.commas t
+    -- `let X = E in A, B` は `(let X = E in A), B` と読まれる
+    for (c, i) in ts.zipIdx do
+      if let .node _ (.sym "let_in_") [b, _] := c then
+        if let some (p, _) := binding? b then
+          if ((ts.drop (i + 1)).flatMap varsOf).any fun x => (varsOf p).contains x && (env.lookup x).isNone then
+            bad c "let の中で組を返す時は、括弧に入れます: let X = 式 in (A, B)"
+    for c in ts do if (UDep.commas c).length > 1 then bad c tupleMsg
+    return .app false "#tup" (← ts.mapM (expr env)) t
   | .node _ (.mix "__") _ => bad t "関数の適用は f[X, Y] と書きます"
   | .node _ (.mix p) _ => bad t s!"'{p}' は式の中に書けません"
   | _ => bad t "この形は式の中に書けません"
@@ -174,15 +216,15 @@ where
 
 /-- 述語としての名前。引数の数が違う同じ名前があれば、読み込みが `f/3` に付け替えている。 -/
 def predName (env : Env) (n : String) (k : Nat) : String :=
-  ((env.sigs.find? fun s => UDep.plainName s.name == n && s.ins.length == k && s.outs.length == 1).map (·.name)).getD n
+  ((env.sigs.find? fun s => UDep.plainName s.name == n && s.ins.length == k).map (·.name)).getD n
 
-def Ctx.head (c : Ctx) (out : Term) : Term := .node none (.sym c.name) (c.ins.map (resolve c.σ) ++ [out])
+def Ctx.head (c : Ctx) (outs : List Term) : Term := .node none (.sym c.name) (c.ins.map (resolve c.σ) ++ outs)
 
 /-- 節の変数の名前。この節に出てこない変数の名前は消す（検査器は、型の暗黙の変数と同じ名前をつなぐため）。
 場合分けで作った変数は、同じものを指すパターンの変数の名前で呼ぶ。 -/
-def clauseNames (σ : List (Nat × Term)) (ts : List Term) : C (List String) := do
+def clauseNames (σ : List (Nat × Term)) (ts : List Term) (more : List Nat := []) : C (List String) := do
   let s ← get
-  let vs := (ts.flatMap Term.vars).eraseDups
+  let vs := (more ++ ts.flatMap Term.vars).eraseDups
   let alias := (List.range s.names.size).filterMap fun p =>
     if s.made.contains p then none else match walk σ (.var p) with
       | .var y => if y != p && s.made.contains y then some (y, s.names[p]!) else none
@@ -190,18 +232,19 @@ def clauseNames (σ : List (Nat × Term)) (ts : List Term) : C (List String) := 
   return (List.range s.names.size).map fun i =>
     if vs.contains i then (alias.lookup i).getD s.names[i]! else ""
 
-/-- 今までのゴールの後の、型の状態。 -/
-def typing (c : Ctx) (goals : Bool) : C (List (UDep.ISig × St)) := do
+/-- 今までのゴールの後の、型の状態。`outs` は、結果を表す変数。 -/
+def typing (c : Ctx) (goals : Bool) (outs? : Option (List Nat) := none) : C (List (UDep.ISig × St)) := do
   let s ← get
-  let out := Term.var s.names.size
-  let head := c.head out
+  let ids := outs?.getD ((List.range s.curOuts).map (s.names.size + ·))
+  let outs := ids.map Term.var
+  let head := c.head outs
   let body := if goals then c.goals.map (resolve c.σ) else []
-  let names ← clauseNames c.σ (head :: body)
+  let names ← clauseNames c.σ (head :: body) s.impl
   let x : UDep.Ctx := { env := s.env, ops := (← read).ops, self := 0,
-                        c := { head, body, names := names ++ [""], line := c.line } }
+                        c := { head, body, names := names ++ (List.range s.curOuts).map (fun _ => ""), line := c.line } }
   let some p := UDep.sigOf s.env head | throw s!"{c.line} 行の節: '{c.name}' の型がありません"
   let ins := c.ins.map (resolve c.σ)
-  let hs ← UDep.checkHead x p ins [out]
+  let hs ← UDep.checkHead x p ins outs
   let mut res := []
   for ((ps, _), h) in hs do
     let mut cur : List (List Term × St) := [([], h)]
@@ -243,6 +286,12 @@ def splitOn (c : Ctx) (y : Nat) : C (Option (List Ctx)) := do
     return { c with σ := (y, .node none l (vs.map .var)) :: c.σ }
   return some cs
 
+/-- `σ` は値 `v` とパターンの単一化。変数が 1 対 1 に対応するだけなら、パターンは `v` のすべてを受ける。 -/
+def takesAll (σ : List (Nat × Term)) (v : Term) : Bool :=
+  let reps := v.vars.eraseDups.map fun y => walk σ (.var y)
+  let vs := reps.filterMap fun | .var z => some z | _ => none
+  vs.length == reps.length && vs.eraseDups.length == vs.length
+
 /-- 節 `c` の値 `v` から、前の場合 `p` が受けるものを除く。`v` の変数は、頭の入力の変数。 -/
 partial def subtract (err : String → C Unit) (v p : Term) (c : Ctx) : C (List Ctx) := do
   let some σ' := unify? c.σ v p | return [c]
@@ -254,16 +303,18 @@ partial def subtract (err : String → C Unit) (v p : Term) (c : Ctx) : C (List 
     | some cs => return (← cs.mapM (subtract err v p)).flatten
     | none => err "型の変数の値は、場合に分けられません"; return []
   | none =>
-    -- 変数が 1 対 1 に対応するなら、`p` がすべてを受ける
-    let reps := ys.map fun y => match walk σ' (.var y) with | .var z => z | _ => y
-    unless reps.eraseDups.length == ys.length do
+    unless takesAll σ' (resolve c.σ v) do
       err "前の場合に同じ変数が 2 度あり、残りの場合を分けられません"
     return []
 
 /-! ## 節を作る -/
 
 def emit (c : Ctx) (out : Term) : C Unit := do
-  let head := c.head (resolve c.σ out)
+  let outs := untup (resolve c.σ out)
+  let want := (← get).curOuts
+  unless outs.length == want do
+    throw s!"{c.line} 行の節: 結果は {want} 個ですが、{outs.length} 個あります"
+  let head := c.head outs
   let body := c.goals.map (resolve c.σ)
   let names ← clauseNames c.σ (head :: body)
   modify fun s => { s with out := { head, body, names, line := c.line } :: s.out }
@@ -280,31 +331,33 @@ partial def constsToVars (m : List (String × Nat)) : Term → Term
   | t => t
 
 /-- 補助の関数の型。入力は、型 `packs` の入力と `keep` の変数で、変数の型は `tys` から取る。 -/
-def auxSig (name : String) (packs : List Term) (keep : List Nat) (tys : List (Nat × Term)) (res : Term) (pos : Pos) : C Sig := do
+def auxSig (name : String) (packs : List Term) (keep : List Nat) (tys : List (Nat × Term)) (res : List (Nat × Term))
+    (known : Nat) (pos : Pos) : C Sig := do
   let s ← get
   let ins := keep.filterMap fun x => (tys.lookup x).map (x, ·)
-  let ts := packs ++ ins.map (·.2) ++ [res]
-  let vs := (keep ++ ts.flatMap Term.vars).eraseDups
+  let ts := packs ++ ins.map (·.2) ++ res.map (·.2)
+  let vs := (keep ++ res.map (·.1) ++ ts.flatMap Term.vars).eraseDups
   let consts := (ts.flatMap tyConsts).eraseDups
   let cm := consts.zipIdx.map fun (n, i) => (n, vs.length + i)
   let ren (t : Term) := (t.sub fun v => .var ((vs.idxOf? v).getD 0)) |> constsToVars cm
-  let names := vs.map (fun v => match s.names[v]? with
-    | some n => n
-    | none => s!"I{v}'") ++ consts
+  -- `known` 以上の番号は、型付けの中で作られた変数
+  let names := vs.map (fun v => if v < known then s.names[v]! else s!"I{v}'") ++ consts
   let sig : Sig := { name, nvars := names.length, names,
                      ins := packs.map (fun T => { binder := none, ty := ren T }) ++
                        ins.map fun (x, T) => { binder := vs.idxOf? x, ty := ren T },
-                     outs := [{ binder := none, ty := ren res }] }
+                     -- 名前は、ほかの出力の型に出てくる時だけ
+                     outs := res.map fun (x, T) =>
+                       { binder := if res.any (·.2.vars.contains x) then vs.idxOf? x else none, ty := ren T } }
   match UDep.prepareSig s.env sig with
   | .ok q => return q
   | .error e => failAt pos s!"場合分けの補助の関数の型が作れません: {e}"
 
 /-- 型の中に出てくるために、落とせない変数を足す。 -/
-def closeKeep (scope : List Nat) (tys : List (Nat × Term)) (res : Term) (keep : List Nat) : List Nat := Id.run do
+def closeKeep (scope : List Nat) (tys : List (Nat × Term)) (res : List (Nat × Term)) (keep : List Nat) : List Nat := Id.run do
   let mut keep := keep
   for _ in List.range (scope.length + 1) do
     let inTys := keep.flatMap fun x => ((tys.lookup x).map Term.vars).getD []
-    let need := inTys ++ res.vars
+    let need := inTys ++ (res.flatMap (·.2.vars)).filter (!(res.map (·.1)).contains ·)
     let lost := need.filter fun v => !keep.contains v && !scope.contains v && !inTys.contains v
     keep := scope.filter fun x => keep.contains x || need.contains x ||
       ((tys.lookup x).map (·.vars.any lost.contains)).getD false
@@ -317,7 +370,7 @@ def setSig (env : Env) (q : Sig) : Env :=
 /-- 頭の入力 `cond[C, A, B]` を、変数に分けずに補助の関数に渡すための型 `case1T ::= cond[e, e, e]`。
 渡した先でも `A` や `B` は入力の真部分項なので、そこからの再帰が小さくなると分かる。
 タグのない union なので、元の値がそのままこの型に入る。型が値に依存する所では作らない。 -/
-def packs (name : String) (ins : List Term) (tys : List (Nat × Term)) (res : Term) : C (List (Term × Term)) := do
+def packs (name : String) (ins : List Term) (tys : List (Nat × Term)) (res : List (Nat × Term)) : C (List (Term × Term)) := do
   let env := (← get).env
   let mut out := []
   for (t, i) in ins.zipIdx do
@@ -325,7 +378,7 @@ def packs (name : String) (ins : List Term) (tys : List (Nat × Term)) (res : Te
     let vs := t.vars
     let others := (ins.zipIdx.filter (·.2 != i)).flatMap (·.1.vars)
     -- 型に出てくる変数は、名前が要る
-    let inTypes := res.vars ++ tys.flatMap (·.2.vars)
+    let inTypes := res.flatMap (·.2.vars) ++ tys.flatMap (·.2.vars)
     if vs.isEmpty || vs.eraseDups.length != vs.length || (env.ktor? n).isSome || vs.any (others ++ inTypes).contains then continue
     if vs.any fun v => (tys.lookup v).isNone then continue
     let body := t.sub fun v => (tys.lookup v).getD (.var v)
@@ -347,14 +400,31 @@ partial def eval (e : Exp) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit :=
   | .var x => k c (.var x)
   | .letE x e body => eval e c fun c v => eval body { c with σ := (x, v) :: c.σ } k
   | .app call n es src => evalArgs es [] c fun c vs => do
+    if vs.any fun v => (untup (resolve c.σ v)).length > 1 then failAt src.ann.start tupleMsg
     if !call then k c (.node (some src.ann) (.sym n) vs) else
-    let s ← get
-    let t := s!"{(← read).ns.pre}{s.nextTemp}"
-    set { s with nextTemp := s.nextTemp + 1, temps := (t, src) :: s.temps }
-    let x ← newVar t
-    let g := Term.node (some src.ann) (.sym (predName s.env n vs.length)) (vs ++ [.var x])
-    k { c with goals := c.goals ++ [g] } (.var x)
+    let some f := (← read).ns.fn? n vs.length | failAt src.ann.start s!"関数 '{n}' がありません"
+    let xs ← (List.range f.outs).mapM fun _ => do
+      let s ← get
+      let t := s!"{(← read).ns.pre}{s.nextTemp}"
+      set { s with nextTemp := s.nextTemp + 1, temps := (t, src) :: s.temps }
+      let x ← newVar t
+      -- 組は `let M, D = ..` で受けるので、受けた変数の名前で呼ぶ
+      if f.outs > 1 then modify fun s => { s with made := x :: s.made }
+      return x
+    let g := Term.node (some src.ann) (.sym (predName (← get).env n vs.length)) (vs ++ xs.map .var)
+    k { c with goals := c.goals ++ [g] } (tup (xs.map .var))
   | .caseE what pos e arms => eval e c fun c v => do
+    if let (p, body, id) :: _ := arms then
+      let n := (untup (resolve c.σ v)).length
+      let pos' := (← get).arms[id]!
+      for (p, _, id) in arms do
+        let m := (untup p).length
+        if m > 1 && m != n then failAt (← get).arms[id]! s!"{m} 個の組で受けますが、値は {n} 個です"
+      -- 初めの場合がどの値も受けるなら（`let M, D = ..`）、分けなくてよい
+      if let some σ' := unify? c.σ v p then
+        if takesAll σ' (resolve c.σ v) then
+          modify fun s => { s with reached := id :: s.reached }
+          return ← eval body { c with σ := σ', line := if what == "let" then c.line else pos'.line } k
     let headVars := ((c.ins.map (resolve c.σ)).map UDep.stripAnn).flatMap Term.vars
     if (resolve c.σ v).vars.all headVars.contains then branches v arms [] c k
     else viaAux what pos v arms c k
@@ -382,7 +452,7 @@ partial def branches (v : Term) (arms : List (Term × Exp × Nat)) (before : Lis
         let ty := (match resolve c.σ v with
           | .var y => sts.head?.bind fun (_, st) => (UDep.typeOf? st y).map (resolve st.σ)
           | _ => none).map fun T => s!"値の型は {UDep.showTy r.ops names T} です"
-        failAt pos s!"この場合の形 {Prolog.show' r.ops p names} が、値の型に合いません。{ty.getD ""}"
+        failAt pos s!"この場合の形 {Prolog.show' r.ops (showTup p) names} が、値の型に合いません。{ty.getD ""}"
     unless cs.isEmpty do modify fun s => { s with reached := id :: s.reached }
     for c' in cs do eval e c' k
   branches v rest (before ++ [p]) c k
@@ -390,24 +460,27 @@ partial def branches (v : Term) (arms : List (Term × Exp × Nat)) (before : Lis
 /-- 途中の結果での場合分け。補助の関数を作り、その頭で分ける。 -/
 partial def viaAux (what : String) (pos : Pos) (v : Term) (arms : List (Term × Exp × Nat)) (c : Ctx)
     (k : Ctx → Term → C Unit) : C Unit := do
-  let sts ← typing c true
+  let n := (← get).curOuts
+  let outIds ← (List.range n).mapM fun _ => newVar "Out"
+  let known := (← get).names.size
+  let sts ← typing c true outIds
   let goals := c.goals.map (resolve c.σ)
-  let outs := goals.filterMap fun | .node _ _ as => as.getLast? | _ => none
-  let scope := (((c.ins.map (resolve c.σ)).map UDep.stripAnn ++ outs).flatMap Term.vars).eraseDups
+  let scope := (((c.ins.map (resolve c.σ)).map UDep.stripAnn ++ goals).flatMap Term.vars ++ (← get).impl).eraseDups
   -- 頭の型の付け方がいくつもあれば、型はその union
   let union (ts : List Term) := UDep.mkUnion (ts.foldl (fun acc t => if acc.any (·.same t) then acc else acc ++ [t]) [])
   let tys := scope.filterMap fun x =>
     match sts.filterMap fun (_, st) => (UDep.typeOf? st x).map (resolve st.σ) with
     | [] => none
     | ts => some (x, union ts)
-  let res := union (sts.filterMap fun (ps, st) => ps.outs.head?.map fun a => resolve st.σ a.ty)
+  let res := outIds.zipIdx.map fun (x, i) =>
+    (x, union (sts.filterMap fun (ps, st) => ps.outs[i]?.map fun a => resolve st.σ a.ty))
   let scope := scope.filter fun x => (tys.lookup x).isSome
   let s ← get
   let name := s!"{(← read).ns.aux}{s.aux.length + 1}"
   let ps ← if (← read).packed.contains s.cur then packs name ((c.ins.map (resolve c.σ)).map UDep.stripAnn) tys res else pure []
   let inPack := ps.flatMap (·.1.vars)
   let scope := scope.filter (!inPack.contains ·)
-  let sig ← auxSig name (ps.map (·.2)) scope tys res pos
+  let sig ← auxSig name (ps.map (·.2)) scope tys res known pos
   let s ← get
   let before := s.out
   set { s with aux := (name, s!"{pos.line} 行の {what}") :: s.aux,
@@ -423,7 +496,7 @@ partial def viaAux (what : String) (pos : Pos) (v : Term) (arms : List (Term × 
         | _ => false
     then none else some x
   let keep := closeKeep scope tys res used
-  let sig ← auxSig name (ps.map (·.2)) keep tys res pos
+  let sig ← auxSig name (ps.map (·.2)) keep tys res known pos
   let drop (t : Term) : Term := match t with
     | .node sp l as => .node sp l ((as.zipIdx.filter fun (_, j) => j < ps.length || match scope[j - ps.length]? with
         | some x => keep.contains x
@@ -431,15 +504,15 @@ partial def viaAux (what : String) (pos : Pos) (v : Term) (arms : List (Term × 
     | t => t
   modify fun s => { s with env := setSig s.env sig,
                            out := made.map (fun d => if mine d then { d with head := drop d.head } else d) ++ before }
-  let r ← newVar "Res"
-  let c := { c with goals := c.goals ++ [.node none (.sym name) (ps.map (·.1) ++ keep.map .var ++ [.var r])] }
-  emit c (.var r)
+  let rs ← (List.range n).mapM fun _ => newVar "Res"
+  let c := { c with goals := c.goals ++ [.node none (.sym name) (ps.map (·.1) ++ keep.map .var ++ rs.map .var)] }
+  emit c (tup (rs.map .var))
 
 end
 
 /-- 1 つの関数の等式を、節に直す。 -/
 def function (f : Fn) (eqs : List Eqn) : C Unit := do
-  modify fun s => { s with names := #[], made := [], taken := [], cur := (f.name, f.arity) }
+  modify fun s => { s with names := #[], impl := [], made := [], taken := [], cur := (f.name, f.arity), curOuts := f.outs }
   let env := (← get).env
   let name := predName env f.name f.arity
   let mut before : List (Term × Nat) := []
@@ -452,12 +525,16 @@ def function (f : Fn) (eqs : List Eqn) : C Unit := do
       let (t, b) ← pattern true bound p
       ins := ins ++ [t]
       bound := b
-    let rhs ← expr bound e.rhs
+    let q := env.sigs.find? (·.name == name)
+    let hidden ← ((q.map fun q => q.impl.map (q.names.getD · "_")).getD []).filterMapM fun n => do
+      if isVarName n && (bound.lookup n).isNone then return some (n, ← newVar n) else return none
+    modify fun s => { s with impl := hidden.map (·.2) }
+    let rhs ← expr (bound ++ hidden) e.rhs
     -- 判断の注釈 `(S : step[C, C2])` を、規則ごとの頭に展開する。`body` は、どう置き換えたかを知るため
-    let out ← newVar "Out"
+    let outs ← (List.range f.outs).mapM fun _ => newVar "Out"
     let n := (← get).names.size
     let vs := (List.range n)
-    let ds ← UDep.expandAnn env { head := .node none (.sym name) (ins ++ [.var out]), body := vs.map .var,
+    let ds ← UDep.expandAnn env { head := .node none (.sym name) (ins ++ outs.map .var), body := vs.map .var,
                                   names := (← get).names.toList, line := e.pos.line }
     let mut some? := false
     let mut mine := []
@@ -468,7 +545,7 @@ def function (f : Fn) (eqs : List Eqn) : C Unit := do
       let ren (t : Term) := t.sub fun v => if v < n then .var v else .var (ws.getD (v - n) v)
       let .node _ _ as := ren d.head | continue
       let σ := (vs.zip (d.body.map ren)).filter fun (v, t) => !t.same (.var v)
-      let c : Ctx := { name, ins := as.dropLast, σ, line := e.pos.line }
+      let c : Ctx := { name, ins := as.take f.arity, σ, line := e.pos.line }
       let tuple := Term.node none (.sym name) (c.ins.map UDep.stripAnn)
       let mut cs := [c]
       for (p, line) in before do

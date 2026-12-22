@@ -143,6 +143,43 @@ f :: e -> nat
 f[n[N]] = N
 f[if A then B else C] = f[B]
 ?- f[if n[1] then n[2] else n[3]]", ["2"]),
+  ("組を返し、受ける", "divmod2 :: nat -> nat, nat
+divmod2[z] = 0, 0
+divmod2[s[N]] = let Q, R = divmod2[N] in case R of z => (Q, 1) | K => (s[Q], 0)
+back :: nat -> nat
+back[N] = let Q, R = divmod2[N] in Q + Q + R
+?- divmod2[7]
+?- back[7]
+?- let Q, R = divmod2[7] in R + Q
+?- let _, R = divmod2[6] in R", ["3, 1", "7", "4", "0"]),
+  ("組の一部だけを使う", "p :: nat -> nat, nat
+p[N] = N + 1, N
+f :: nat -> nat
+f[N] = case p[N] of (s[s[A]], B) => A | (A, B) => B + 5
+g :: nat -> nat, nat
+g[N] = p[N]
+?- f[0]
+?- f[3]
+?- g[1]", ["5", "2", "2, 1"]),
+  ("2 つの値を一度に分ける", "min :: nat, nat -> nat
+min[M, N] = case (M, N) of (z, B) => 0 | (A, z) => 0 | (s[A], s[B]) => s[min[A, B]]
+?- min[3, 2]", ["2"]),
+  ("入力の型の索引を使う", "type ev[nat]
+
+---------------- evZ
+ev[z]
+
+ev[N]
+---------------- evS
+ev[s[s[N]]]
+
+idx :: D : ev[N] -> nat
+idx[D] = N
+idx2 :: D : ev[N], M : nat -> nat
+idx2[D, M] = case M + M of z => N | K => K + N
+?- idx[evS[evS[evZ]]]
+?- idx2[evS[evZ], 0]
+?- idx2[evS[evZ], 1]", ["4", "2", "4"]),
   -- 節が付け方ごとに増える union でも、見える値は 1 つ
   ("同じ判断の union", "type le[nat, nat]
 
@@ -165,6 +202,25 @@ leTotal[s[M], s[N]] = leSS[leTotal[M, N]]
 
 /-- 断る例と、エラーに入っているはずの文。 -/
 def bad : List (String × String × String) := [
+  ("組の数が足りない", "f :: nat -> nat, nat
+f[N] = N", "20 行の等式: 結果は 2 個ですが、1 個あります"),
+  ("組を引数にする", "f :: nat -> nat, nat
+f[N] = N, N
+g :: nat -> nat
+g[N] = s[f[N]]", "組はここには書けません"),
+  ("組を受ける数", "f :: nat -> nat, nat
+f[N] = N, N
+g :: nat -> nat
+g[N] = let A, B, C = f[N] in A", "3 個の組で受けますが、値は 2 個です"),
+  ("let の中の組の括弧", "f :: nat -> nat, nat
+f[N] = let A = N + 1 in A, A", "括弧に入れます"),
+  ("証明が違う組", "type even[nat]
+
+---------------- evZ
+even[z]
+
+f :: N : nat -> M : nat, even[M]
+f[N] = N, evZ", "型に合いません"),
   ("届かない等式", "f :: nat -> nat
 f[N] = 1
 f[z] = 2", "21:1: 'f' のこの等式には、どの入力も届きません"),
@@ -302,6 +358,7 @@ partial def refEval (es : List Eqn) (b : List (String × V)) (t : Mixfix.Tree) :
     | .node _ (.sym "false") [] => refEval es b y
     -- `if` を構成子として宣言した例
     | c => return .node () l [c, ← refEval es b x, ← refEval es b y]
+  | .mix "_,_", _ => return .node () l (← cs.mapM (refEval es b))
   | .sym n, _ =>
     if isVarName n && cs.isEmpty then b.lookup n else
     let vs ← cs.mapM (refEval es b)
@@ -339,10 +396,10 @@ def compare (text : String) (files : List (String × String)) (l : Loaded) : Nat
     let inputs := q.ins.map fun a => (UDep.Sem.enum env 13 (a.ty.sub fun _ => nat)).take 12
     let tuples := (inputs.foldr (fun xs acc => xs.flatMap fun x => acc.map (x :: ·)) [[]]).take 150
     for ts in tuples do
-      let goal := Term.node none (.sym q.name) (ts ++ [.var 0])
-      let .ok g := UDep.elabQuery env { goal, names := ["R"] } | continue
+      let goal := Term.node none (.sym q.name) (ts ++ (List.range f.outs).map .var)
+      let .ok g := UDep.elabQuery env { goal, names := (List.range f.outs).map (s!"R{·}") } | continue
       let got := ((PrologMercury.runBest l.program g).answers.map fun (_, vs) =>
-        (vs.head?.map (UDep.hide env)).bind toV)
+        toV (showTup (tup ((vs.take f.outs).map (UDep.hide env)))))
       let want := (ts.mapM toV).bind fun vs => refEval.apply sp.eqns (sp.eqns.filter fun e => e.fn.name == f.name && e.fn.arity == f.arity) vs
       n := n + 1
       unless want.isSome && !got.isEmpty && got.all (fun v => v.map (·.dump) == want.map (·.dump)) do
@@ -394,16 +451,22 @@ def main : IO UInt32 := do
       unless eval slow l == ["6", "stuck", "7"] do
         fails := fails + 1; IO.println s!"✗ calc.mf: {eval slow l}"
   | .error es => fails := fails + 1; IO.println s!"✗ calc.mf: {es}"
+  for (f, want) in [("arith", ["3, plusS[plusS[plusZ]]", "3, plusS[plusZ], plusS[plusS[plusZ]]", "5", "plus[2, 1, R]"]),
+      ("union", ["odS[evS[odS[evZ]]]", "leS[leZ]", "4, evS[odS[evS[odS[evZ]]]]", "2, odS[evS[odS[evS[odS[evZ]]]]]"])] do
+    match load (← IO.FS.readFile s!"examples/{f}.mf") files with
+    | .ok l => for slow in [false, true] do
+        unless eval slow l == want do fails := fails + 1; IO.println s!"✗ {f}.mf: {eval slow l}"
+    | .error es => fails := fails + 1; IO.println s!"✗ {f}.mf: {es}"
   match load (← IO.FS.readFile "examples/even.mf") files with
   | .ok l => unless eval false l == ["odS[evS[odS[evZ]]]", "even[4]", "odS[evS[odS[evZ]]]", "odS[evS[odS[evZ]]]", "2"] do
       fails := fails + 1; IO.println s!"✗ even.mf: {eval false l}"
   | .error es => fails := fails + 1; IO.println s!"✗ even.mf: {es}"
-  for f in ["nat", "even", "calc"] do
+  for f in ["nat", "even", "calc", "arith", "union"] do
     let text ← IO.FS.readFile s!"examples/{f}.mf"
     if let .ok l := load text files then
       let (n, diff) := compare text files l
       compared := compared + n
       unless diff.isEmpty do fails := fails + 1; IO.println s!"✗ {f}.mf: 等式の意味と違う: {diff.take 3}"
   IO.println s!"素朴な評価器と比べた入力: {compared} 個"
-  IO.println s!"{good.length + bad.length + 4} 件中 {fails} 件失敗"
+  IO.println s!"{good.length + bad.length + 6} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

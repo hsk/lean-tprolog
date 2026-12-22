@@ -1,0 +1,70 @@
+-- タグのない union と判断を、関数で使う（../lean-union-dependent/examples/union.mf を関数で書いたもの）
+#use fp
+
+nat ::= z | s[nat]
+evenV ::= z | s[oddV]
+oddV ::= s[evenV]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[z]
+
+odd[N]
+---------------- evS
+even[s[N]]
+
+even[N]
+---------------- odS
+odd[s[N]]
+
+evenOrOdd :: N : nat -> even[N] | odd[N]
+evenOrOdd[z] = evZ
+evenOrOdd[s[M]] = case evenOrOdd[M] of evZ => odS[evZ]
+                                     | evS[D] => odS[evS[D]]
+                                     | odS[D] => evS[odS[D]]
+
+type le[nat, nat]
+
+---------------- leZ
+le[z, N]
+
+le[M, N]
+---------------- leS
+le[s[M], s[N]]
+
+-- 同じ判断の union。どちらの型の値かは、構成子を見ても分からない
+leSS :: D : le[M, N] | le[N, M] -> le[s[M], s[N]] | le[s[N], s[M]]
+leSS[leZ] = leS[leZ]
+leSS[leS[E]] = leS[leS[E]]
+
+leTotal :: M : nat, N : nat -> le[M, N] | le[N, M]
+leTotal[z, N] = leZ
+leTotal[s[M], z] = leZ
+leTotal[s[M], s[N]] = leSS[leTotal[M, N]]
+
+-- 値の型の細分から、判断を導く
+evenVEven :: N : evenV -> even[N]
+evenVEven[z] = evZ
+evenVEven[s[s[N]]] = evS[odS[evenVEven[N]]]
+
+double :: N : nat -> evenV
+double[z] = z
+double[s[N]] = s[s[double[N]]]
+
+doubleEven :: N : nat -> M : nat, even[M]
+doubleEven[N] = let M = double[N] in (M, evenVEven[M])
+
+-- 偶数なら半分、奇数なら 1 引いてから半分。余りの証明も返す
+half :: N : nat -> H : nat, even[N] | odd[N]
+half[z] = z, evZ
+half[s[z]] = z, odS[evZ]
+half[s[s[N]]] = let H, D = half[N] in case D of evZ => (s[H], evS[odS[evZ]])
+                                              | evS[E] => (s[H], evS[odS[evS[E]]])
+                                              | odS[E] => (s[H], odS[evS[odS[E]]])
+
+?- evenOrOdd[3]
+?- leTotal[2, 1]
+?- doubleEven[2]
+?- half[5]
