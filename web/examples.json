@@ -1,0 +1,17 @@
+[
+  {"group": "はじめに", "id": "calc", "title": "足し算の言語", "tool": "lprolog", "file": "docs/tutorial/calc.mf", "note": "2 つの規則だけの計算機。`:-` の行が実行される。数を変えて試せる。"},
+  {"group": "はじめに", "id": "add1", "title": "横線の規則と、失敗の説明", "tool": "lprolog", "file": "docs/tutorial/add1.mf", "note": "横線の上が前提、下が結論。最後の問い合わせは成り立たないので、どの前提で止まったかが出る。"},
+  {"group": "はじめに", "id": "add2", "title": "規則だけの足し算", "tool": "lprolog", "file": "docs/tutorial/add2.mf", "note": "足し算は関係なので、足して 2 になる組み合わせも全部出せる。"},
+  {"group": "型と評価の規則", "id": "stlc", "title": "単純型付きラムダ計算", "tool": "lprolog", "file": "lean-prolog/examples/stlc.mf", "note": "型検査の規則が、そのまま型推論にもなる。"},
+  {"group": "型と評価の規則", "id": "ml4", "title": "ML の評価（CoPL の EvalML4）", "tool": "lprolog", "file": "lean-prolog/examples/ml4.mf", "note": "関数、再帰、リスト、パターンマッチのある言語の評価規則。"},
+  {"group": "union 型", "id": "add3", "title": "型を付ける", "tool": "lunion", "file": "docs/tutorial/add3.mf", "note": "`::=` が型の定義、`::` が述語の型。"},
+  {"group": "union 型", "id": "add3-bad", "title": "型のまちがい", "tool": "lunion", "file": "docs/tutorial/add3-bad.mf", "note": "型の合わない規則は、実行する前に断られる。下線の場所を押すと、そこへ移る。"},
+  {"group": "union 型", "id": "union-stlc", "title": "型の付いた、ラムダ計算の型検査と評価", "tool": "lunion", "file": "lean-union/examples/stlc.mf", "note": "規則で使う項や環境にも型が付く。"},
+  {"group": "union 型", "id": "list", "title": "型の引数と多相", "tool": "lpoly", "file": "lean-union-poly/examples/list.mf", "note": "`list[a]` や `tree[a]` のような型の引数。"},
+  {"group": "証明", "id": "add4", "title": "n + 0 = n", "tool": "ldep", "file": "docs/tutorial/add4.mf", "note": "場合分けと帰納法の証明を検査する。"},
+  {"group": "証明", "id": "add4-bad", "title": "場合の足りない証明", "tool": "ldep", "file": "docs/tutorial/add4-bad.mf", "note": "足りない場合を教えてくれる。"},
+  {"group": "証明", "id": "union", "title": "証明をプログラムとして書く", "tool": "ludep", "file": "lean-union-dependent/examples/union.mf", "note": "述語の型が命題、節が証明。「偶数か奇数」のような「または」も包みなしで書ける。"},
+  {"group": "証明", "id": "safety", "title": "型の安全性（TAPL 8 章）", "tool": "ludep", "file": "lean-union-dependent/examples/safety.mf", "note": "型の保存と進行の証明。小さな核が確かめる。"},
+  {"group": "速く動かす", "id": "fib", "title": "フィボナッチ数", "tool": "ludep", "file": "lean-union-dependent/examples/fib.mf", "note": "型とモードから、速い手続きを作って実行する。手元の版なら `--native` でさらに C に翻訳できる。"},
+  {"group": "速く動かす", "id": "copl-ml4", "title": "ML の評価、本の記法で", "tool": "ludep", "file": "lean-union-dependent/examples/copl/infix/ml4.mf", "note": "教科書に近い記法で書いた EvalML4 の全問題。答えと導出が出る。"}
+]

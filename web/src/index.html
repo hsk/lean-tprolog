@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lean-tprolog を試す</title>
+<meta name="description" content="規則の図をそのまま書いて動かす言語。ブラウザの中だけで動く。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 8h12M5 4h6M6 12h4' stroke='%23b4532a' stroke-width='1.6'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>lean-tprolog</h1>
+  <p>規則の図を、そのまま書いて動かす。</p>
+  <a href="https://github.com/hsk/lean-tprolog">GitHub</a>
+</header>
+<main>
+  <section class="edit" aria-label="プログラム">
+    <div class="bar">
+      <label>例 <select id="example"></select></label>
+      <label>コマンド <select id="tool"></select></label>
+    </div>
+    <p id="note"></p>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="プログラム"></textarea>
+    <div class="bar keys" id="keys" role="group" aria-label="記号を入れる"></div>
+  </section>
+  <section class="result" aria-label="結果">
+    <div class="bar">
+      <button id="run" disabled>実行</button>
+      <button id="stop" hidden>止める</button>
+      <span id="status" role="status">読み込んでいます…</span>
+      <button id="share" class="quiet">リンクをコピー</button>
+    </div>
+    <pre id="out" tabindex="0"></pre>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -36,6 +36,11 @@ E1 + E2 ⇓ I
 横線の上が前提、下が結論。演算子（`⇓`）は自分で宣言する。成り立たない時は、どの規則のどの前提で止まったかが出る。
 同じ規則に型を付け、定理を証明することもできる。
 
+## ブラウザで試す
+
+入れなくても、ブラウザの中だけで動く版がある（[web/](web/)）。`lprolog` から `ludep` まで、手元の版と同じものを WebAssembly にした。
+作り方と、GitHub Pages に置く手順は [web/README.md](web/README.md)。
+
 ## 動かす
 
 [elan](https://github.com/leanprover/elan)（Lean の版の管理）を入れておく。Lean 本体は、初めてのビルドで決まった版が入る。
