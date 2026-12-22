@@ -46,11 +46,21 @@ cd lean-tprolog/lean-prolog
 lake exe lprolog ../docs/tutorial/add1.mf
 ```
 
-別のフォルダにある自分のファイルは、できた実行ファイルを直接呼ぶ。
+普段使うなら、一番上で `./install.sh` を実行する。コマンド（`lprolog` `lunion` `lpoly` `ldep` `ludep`）へのリンクを `~/.local/bin` に置くので、どこでも `lprolog my.mf` で動く。
+
+```
+eval[I, I] :- integer[I]
+eval[E1 + E2, I] :- eval[E1, I1], eval[E2, I2], I is I1 + I2
+
+:- eval[1 + 2 + 3 + 4, I], writeln[I]
+```
 
 ```sh
-/どこか/lean-tprolog/lean-prolog/.lake/build/bin/lprolog my.mf
+$ lprolog calc.mf
+10
 ```
+
+`:- ゴール` は黙って 1 回実行する指示、`?- ゴール` は答えを表示する問い合わせ。
 
 状態: 0.1.0 の準備中。研究用の試作で、構文はこれから変わる。使えるコマンド、証明したもの、制限の一覧は [CHANGELOG.md](CHANGELOG.md)。
 

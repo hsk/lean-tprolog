@@ -15,6 +15,9 @@
 | `ludep` | lean-union-dependent | 依存型と union。証明を述語として書き、小さな核が確かめる。`--native` で問い合わせを C に翻訳して実行 |
 | `mixfix`、`mixfix-check` | lean-mixfix、lean-mixfix-schema | 演算子を宣言できる木の読み書き、`::=` による木の検査と変換 |
 
+`./install.sh` で、上の 5 つの `l…` のコマンドをどこからでも使える。
+`lprolog` では `#use prolog` を省ける。`:- ゴール` は黙って 1 回実行する指示。
+
 ### Lean で証明したもの
 
 - 構文: 式の構文解析の健全性と完全性、表示して読み直すと元に戻ること
