@@ -142,7 +142,8 @@ def main():
         if not c.exists():
             c.parent.mkdir(parents=True, exist_ok=True)
             tmp = c.with_suffix(".tmp")
-            run([prefix / "bin/lean", "-c", tmp, p.relative_to(std)], cwd=std)
+            run([prefix / "bin/lean", "-c", tmp, p.relative_to(std)], cwd=std,
+                env={**os.environ, "LEAN_NUM_THREADS": "1"})
             tmp.rename(c)
         return c
     std_c = pmap(gen, lib.items())
