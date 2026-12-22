@@ -118,22 +118,55 @@ def strName? (s : String) : Option String :=
       some (if c == '\n' || c == '\t' || c == '"' || c == '\\' then x :: strPad :: rest else x :: rest)
   (go s.toList).map fun cs => String.ofList (strOpen :: cs ++ [strClose])
 
+/-- 文字列の中身を、エスケープして `"…"` にする。 -/
+def quoted (text : List Char) : List Char :=
+  ['"'] ++ text.flatMap (fun ch =>
+    if ch == '"' then ['\\', '"'] else if ch == '\\' then ['\\', '\\']
+    else if ch == '\n' then ['\\', 'n'] else if ch == '\t' then ['\\', 't'] else [ch]) ++ ['"']
+
+/-- `pretty` の本体。文字列の語を見つけるたびに `quoted` に替える。 -/
+def prettyGo : Nat → List Char → List Char
+  | 0, cs => cs
+  | _, [] => []
+  | fuel + 1, c :: cs =>
+    if c == strOpen then
+      quoted ((cs.takeWhile (· != strClose)).filterMap decChar) ++
+        prettyGo fuel ((cs.dropWhile (· != strClose)).drop 1)
+    else c :: prettyGo fuel cs
+
+/-- `prettyGo` の末尾再帰の版。`acc` は、できた文字の逆順。 -/
+def prettyLoop : Nat → List Char → List Char → List Char
+  | 0, cs, acc => acc.reverse ++ cs
+  | _, [], acc => acc.reverse
+  | fuel + 1, c :: cs, acc =>
+    if c == strOpen then
+      prettyLoop fuel ((cs.dropWhile (· != strClose)).drop 1)
+        ((quoted ((cs.takeWhile (· != strClose)).filterMap decChar)).reverse ++ acc)
+    else prettyLoop fuel cs (c :: acc)
+
+def prettyFast (fuel : Nat) (cs : List Char) : List Char := prettyLoop fuel cs []
+
+theorem prettyLoop_eq : ∀ (fuel : Nat) (cs acc : List Char),
+    prettyLoop fuel cs acc = acc.reverse ++ prettyGo fuel cs := by
+  intro fuel
+  induction fuel with
+  | zero => intro cs acc; simp [prettyLoop, prettyGo]
+  | succ n ih =>
+    intro cs acc
+    cases cs with
+    | nil => simp [prettyLoop, prettyGo]
+    | cons c cs =>
+      by_cases h : (c == strOpen) = true
+      · simp [prettyLoop, prettyGo, h, ih]
+      · simp [prettyLoop, prettyGo, h, ih]
+
+/-- 実行には末尾再帰の版を使う（長い出力でもスタックが伸びない）。 -/
+@[csimp] theorem prettyGo_eq_fast : @prettyGo = @prettyFast := by
+  funext fuel cs; simp [prettyFast, prettyLoop_eq]
+
 /-- 表示用: 文字列の語を `"…"` に戻す。 -/
 def pretty (s : String) : String :=
-  String.ofList (go s.length s.toList)
-where
-  go : Nat → List Char → List Char
-    | 0, cs => cs
-    | _, [] => []
-    | fuel + 1, c :: cs =>
-      if c == strOpen then
-        let body := cs.takeWhile (· != strClose)
-        let rest := (cs.dropWhile (· != strClose)).drop 1
-        let text := body.filterMap decChar
-        ['"'] ++ text.flatMap (fun ch =>
-          if ch == '"' then ['\\', '"'] else if ch == '\\' then ['\\', '\\']
-          else if ch == '\n' then ['\\', 'n'] else if ch == '\t' then ['\\', 't'] else [ch]) ++ ['"'] ++ go fuel rest
-      else c :: go fuel cs
+  String.ofList (prettyGo s.length s.toList)
 
 /-! ## 数 -/
 

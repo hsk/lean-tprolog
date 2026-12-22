@@ -72,6 +72,7 @@ partial def sizeUpTo (lim : Nat) (t : Term) (n : Nat := 0) : Nat :=
   if n > lim then n else
   match t with
   | .var _ => n + 1
+  | .node _ _ [a] => sizeUpTo lim a (n + 1)
   | .node _ _ as => as.foldl (fun n a => sizeUpTo lim a n) (n + 1)
 
 def Claim.verdict (env : Env) (c : Claim) (lim : Nat := 1000000) : Verdict :=

@@ -454,15 +454,25 @@ partial def propagate (env : Env) (fuel : Nat := 20) : M Unit := do
   propagate env (fuel - 1)
 
 /-- 暗黙の引数を隠す（構成子の名前から（暗黙の引数の数、引数の数）を引く表で）。 -/
-partial def hideWith (m : Std.HashMap String (Nat × Nat)) : Term → Term
-  | .node sp l@(.sym n) as =>
-    -- 隠す引数は変換しない（先に捨てる）
-    let as := match m[n]? with
-      | some (i, k) => if as.length == i + k then as.drop i else as
-      | none => as
-    .node sp l (as.map (hideWith m))
-  | .node sp l as => .node sp l (as.map (hideWith m))
-  | t => t
+partial def hideWith (m : Std.HashMap String (Nat × Nat)) (t : Term) : Term :=
+  go [] t
+where
+  /-- `path` は、通ってきた引数 1 つの節点。`s[s[…]]` の並びは再帰しないで下りる。 -/
+  go (path : List (Option Mixfix.Span × Mixfix.Label)) : Term → Term
+    | .node sp l as =>
+      -- 隠す引数は変換しない（先に捨てる）
+      let as := match l with
+        | .sym n => match m[n]? with
+          | some (i, k) => if as.length == i + k then as.drop i else as
+          | none => as
+        | _ => as
+      match as with
+      | [a] => go ((sp, l) :: path) a
+      | as => up (.node sp l (as.map (go []))) path
+    | t => up t path
+  up (t : Term) : List (Option Mixfix.Span × Mixfix.Label) → Term
+    | [] => t
+    | (sp, l) :: path => up (.node sp l [t]) path
 
 /-- 暗黙の引数を隠して表示するための変換。 -/
 def hide (env : Env) : Term → Term :=

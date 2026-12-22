@@ -187,16 +187,32 @@ end
 partial def toTerm (P : Prog) : V → Term
   | .mk f as => .node none (P.names[f]!.1) (as.toList.map (toTerm P))
 
-/-- 共有したまま項にする（同じ値の節点は 1 度だけ変換する。値は DAG で、展開すると大きくなる）。 -/
+/-- 共有したまま項にする（同じ値の節点は 1 度だけ変換する。値は DAG で、展開すると大きくなる）。
+引数が 1 つの節点の並び（`s[s[…]]`）は、再帰しないで下りる（大きい自然数でもスタックが伸びない）。 -/
 unsafe def toTermsShared (P : Prog) (vs : Array V) : List Term :=
   let rec go (v : V) : StateM (Std.HashMap USize Term) Term := do
-    let k := ptrAddrUnsafe v
-    if let some t := (← get)[k]? then return t
-    let .mk f as := v
-    let mut xs := #[]
-    for a in as do xs := xs.push (← go a)
-    let t : Term := .node none (P.names[f]!.1) xs.toList
-    modify (·.insert k t)
+    let mut v := v
+    let mut path : Array (USize × Nat) := #[]
+    let mut found := (← get)[ptrAddrUnsafe v]?
+    while found.isNone do
+      let .mk f as := v
+      if h : as.size = 1 then
+        path := path.push (ptrAddrUnsafe v, f)
+        v := as[0]
+        found := (← get)[ptrAddrUnsafe v]?
+      else break
+    let mut t ← match found with
+      | some t => pure t
+      | none => do
+        let .mk f as := v
+        let mut xs := #[]
+        for a in as do xs := xs.push (← go a)
+        let t : Term := .node none (P.names[f]!.1) xs.toList
+        modify (·.insert (ptrAddrUnsafe v) t)
+        pure t
+    for (k, f) in path.reverse do
+      t := .node none (P.names[f]!.1) [t]
+      modify (·.insert k t)
     return t
   (vs.toList.mapM go).run' {}
 
