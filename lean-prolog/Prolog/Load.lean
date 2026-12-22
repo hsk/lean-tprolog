@@ -16,6 +16,8 @@ structure Query where
   goal : Term
   /-- 変数の名前。添字が変数の番号。 -/
   names : List String
+  /-- `:- G` と書いた指示。黙って 1 回だけ実行する。 -/
+  directive : Bool := false
 
 /-- `true` が入力。 -/
 abbrev Modes := List ((Label × Nat) × List Bool)
@@ -26,6 +28,8 @@ structure Source where
   queries : List Query := []
   /-- `det` と宣言した述語。 -/
   dets : List (Label × Nat) := []
+  /-- このファイルで使える演算子（表示に使う）。 -/
+  ops : Ops := []
 
 def isVarName (s : String) : Bool :=
   match s.toList with
@@ -74,7 +78,10 @@ def commas : Tree → List Tree
 def addItem (src : Source) : Tree → Except Error Source
   | .node _ (.mix "?-_") [g] => do
     let (goal, names) := toTerm [] g
-    return { src with queries := src.queries ++ [⟨goal, names⟩] }
+    return { src with queries := src.queries ++ [{ goal, names }] }
+  | .node _ (.mix ":-_") [g] => do
+    let (goal, names) := toTerm [] g
+    return { src with queries := src.queries ++ [{ goal, names, directive := true }] }
   | .node sp (.mix "_::_") [head, ms] => do
     let modes ← (commas ms).mapM fun
       | .node _ (.sym "in") [] => .ok true
@@ -182,9 +189,23 @@ maplist[_, [], []]
 maplist[F, [X | Xs], [Y | Ys]] :- call[F, X, Y], maplist[F, Xs, Ys]
 "
 
+/-- 1 列目から始まる `:- G`（指示）を、同じ長さの `?- G` に直す。戻り値の 2 つ目は、直した行の番号。
+`:-` は節の区切りなので、構文解析器は先頭の `:-` を読まない。位置を変えないように、読む前に直す。 -/
+def markDirectives (text : String) : String × List Nat :=
+  let ls := text.splitOn "\n"
+  let isD (l : String) := l.startsWith ":-"
+  ("\n".intercalate (ls.map fun l => if isD l then "?" ++ String.ofList (l.toList.drop 1) else l),
+    (ls.zipIdx 1).filterMap fun (l, i) => if isD l then some i else none)
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
-  let (_, trees) ← (readProgram text [] (fun n => List.lookup n files)).mapError (useHint "prolog" text)
-  let src ← trees.foldlM addItem {}
+  let find := fun n => List.lookup n files
+  -- `#use` が 1 つもなければ、`#use prolog` があるとみなす
+  let base ← if (usedNamesText text).isEmpty then (·.1) <$> readProgram "#use prolog\n" [] find else pure []
+  let (text, directives) := markDirectives text
+  let (ops, trees) ← readProgram text base find
+  let src ← trees.foldlM (init := { ops }) fun src t => addItem src <| match t with
+    | .node sp (.mix "?-_") [g] => if directives.contains sp.start.line then .node sp (.mix ":-_") [g] else t
+    | t => t
   let (_, lib) ← readProgram prelude' [] (fun n => List.lookup n files)
   let lib ← lib.foldlM addItem {}
   -- 組み込みの節は、位置を持たない
@@ -195,7 +216,7 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
 def load (path : String) : IO Source := do
   let text ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
-  let files ← collectUsed [dir, "lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ text)
+  let files ← collectUsed [dir, "lib", "../lean-prolog/lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ text)
   match parseSource text files with
   | .ok s => return s
   | .error e => throw (IO.userError s!"{path}:{e}")

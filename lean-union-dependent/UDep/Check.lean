@@ -696,6 +696,6 @@ def elabQuery (env : Env) (q : Prolog.Query) : Except String Prolog.Query := do
     let goal := match gs.map ren with
       | [] => .node none (.sym "true") []
       | g :: rest => rest.foldl (fun a b => .node none (.mix "_,_") [a, b]) g
-    return ⟨goal, names⟩
+    return { goal, names }
 
 end UDep

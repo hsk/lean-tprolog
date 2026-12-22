@@ -27,6 +27,8 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 ?- add[succ[zero], zero, R]
 ```
 
+- `#use` が 1 つもなければ、`#use prolog` があるとみなす
+- `?- G` は問い合わせ（答えを表示する）。1 列目からの `:- G` は指示（1 回だけ実行し、`write` の出力だけを出す。今は `lprolog` だけ）
 - 節は横線、`:-`、`where` のどれでもよい。事実はそのまま書く
 - 大文字（ギリシャ大文字を含む）で始まる名前は変数。`_` は無名変数
 - 項は名前、数（`12`）、文字列（`"a b\n"`。`atomChars` と `atomLength` が使える。[examples/string.mf](examples/string.mf)）、`f[a, b]`、宣言した演算子、リスト `[a, b]` `[H | T]` `[]`

@@ -10,20 +10,20 @@ def lib : IO (List (String × String)) := do
 def run (body : String) : IO (Except String (List (List String))) := do
   let files ← lib
   let text := "#use prolog\n" ++ body
-  match parseSource text files, readProgram text [] (fun n => List.lookup n files) with
-  | .ok src, .ok (ops, _) =>
+  match parseSource text files with
+  | .ok src =>
+    let ops := src.ops
     for c in src.program do
       if let .error e := checkClause src.modes c then return .error e
     if let e :: _ := checkDet src.modes src.dets src.program then return .error e
     let mut db := src.program
     let mut out := []
     for q in src.queries do
-      let r := runQuery db q
+      let r := runQuery db q (limit := if q.directive then 1 else 10)
       db := r.db
-      out := out ++ [answerLines ops q r]
+      out := out ++ [answerLines ops q r (quiet := q.directive)]
     return .ok out
-  | .error e, _ => return .error (toString e)
-  | _, .error e => return .error (toString e)
+  | .error e => return .error (toString e)
 
 def cases : List (String × String × List (List String)) := [
   ("単一化", "eq[X, X]\n?- eq[f[A, b], f[a, B]]", [["A = a, B = b"]]),
@@ -79,6 +79,7 @@ def cases : List (String × String × List (List String)) := [
   ("writeln", "?- writeln[abc], writeln[f[1]]", [["abc", "f[1]", "はい"]]),
   ("文字から文字列", "?- atomChars[A, [h, \" \", i]]", [["A = \"h i\""]]),
   ("数と名前", "p[12]\n?- p[X], integer[X]\n?- atom[abc], \\+ atom[12]", [["X = 12"], ["はい"]]),
+  ("指示は 1 回だけ実行し、答えを出さない", "p[1]\np[2]\n:- p[X], writeln[X]\n?- p[2]", [["1"], ["はい"]]),
   ("atom_chars 逆", "?- atomChars[A, [a, b]]", [["A = ab"]])]
 
 /-- エラーになるはずのもの。出力のどこかに `needle` が出る。 -/
@@ -112,6 +113,12 @@ def main : IO UInt32 := do
       IO.println s!"失敗: {name}: {text}"
   -- 失敗の説明
   let files ← lib
+  -- `#use` のないファイルは、`#use prolog` があるとみなす（位置は変わらない）
+  match parseSource "p[X] :- X is 1 + 2\n:- p[X]" files with
+  | .ok src =>
+    unless src.queries.map (·.directive) == [true] && src.queries.all (fun q => (runQuery src.program q).answers.length == 1) do
+      failures := failures + 1; IO.println "失敗: #use の省略"
+  | .error e => failures := failures + 1; IO.println s!"失敗: #use の省略: {e}"
   let typing := "#use prolog\n#op 5 none _⊢_:_\n#op 15 right _=>_\n\ninteger[I]\n------ T-Int\nG ⊢ I : int\n\nG ⊢ E1 : (S => T)   G ⊢ E2 : S\n------ T-App\nG ⊢ app[E1, E2] : T\n\n?- empty ⊢ app[1, 2] : T\n?- empty ⊢ foo[1] : T"
   match parseSource typing files, readProgram typing [] (fun n => List.lookup n files) with
   | .ok src, .ok (ops, _) =>

@@ -86,7 +86,7 @@ def addItem (raw : Raw) (t : Tree) : Except Error Raw := do
     return { raw with src := { src with env := { env with sigs := env.sigs ++ [{ name := n, nvars := names.length, names, ins, outs }] } } }
   | .node _ (.mix "?-_") [g] =>
     let (goal, names) := toTerm [] g
-    return { raw with src := { src with queries := src.queries ++ [⟨goal, names⟩] } }
+    return { raw with src := { src with queries := src.queries ++ [{ goal, names }] } }
   | .node sp (.rule "") cs =>
     let some h := cs.getLast? | return raw
     let (head, names) := toTerm [] h

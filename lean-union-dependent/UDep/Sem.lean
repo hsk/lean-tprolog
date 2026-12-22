@@ -209,7 +209,7 @@ def testValid (env : Env) (P : Prolog.Program) (ops : Mixfix.Ops) (p : Sig) (dep
     let outs := (List.range p.outs.length).map Term.var
     let goal := Term.node none (.sym p.name) (xs ++ outs)
     let names := (List.range p.outs.length).map fun i => s!"Y{i}"
-    let r := Prolog.runQuery P ⟨goal, names⟩ 1 100000
+    let r := Prolog.runQuery P { goal, names } 1 100000
     let shown := ", ".intercalate (xs.map fun x => Prolog.show' ops (hide env x))
     match r.answers.head? with
     | none => bad := bad ++ [s!"{p.name}[{shown}]: 答えがない"]

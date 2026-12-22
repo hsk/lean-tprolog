@@ -33,7 +33,7 @@ run lean-mixfix ok lean-mixfix lake build Mixfix mixfix test fuzz stdtest specch
 run lean-mixfix-schema ok lean-mixfix-schema lake build MixfixSchema MixfixTransform mixfix-check test speccheck SchemaProofs
 run lean-prolog ok lean-prolog lake build Prolog lprolog test PrologProofs
 run lean-prolog-fast ok lean-prolog-fast lake build PrologFast test
-run lean-prolog-fast-mercury ok lean-prolog-fast-mercury lake build
+run lean-prolog-fast-mercury ok lean-prolog-fast-mercury lake build PrologMercury lprolog
 run lean-union ok lean-union lake build Union lunion test UnionProofs
 run lean-union-poly ok lean-union-poly lake build Poly lpoly test PolyProofs
 run lean-union-poly-prover ok lean-union-poly-prover lake build Dep ldep test DepProofs
@@ -60,7 +60,7 @@ bin=.lake/build/bin
     echo "$d/test ok $d $bin/test"
   done
   t=../docs/tutorial
-  for f in add1 add2 hello; do echo "tutorial/$f ok lean-prolog $bin/lprolog $t/$f.mf"; done
+  for f in add1 add2 hello calc; do echo "tutorial/$f ok lean-prolog $bin/lprolog $t/$f.mf"; done
   # ほかのフォルダから呼んでも `lib` が見つかること
   echo "どこからでも/lprolog ok docs/tutorial ../../lean-prolog/$bin/lprolog add1.mf"
   echo "どこからでも/lunion ok docs/tutorial ../../lean-union/$bin/lunion add3.mf"

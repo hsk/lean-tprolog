@@ -189,7 +189,30 @@ lake exe ldep ../docs/tutorial/add4-bad.mf
 
 ## 5. 普通のプログラムとして使う
 
-`writeln[X]` で出力できる。`main` の述語を書いて、`?- main` で呼ぶ。`-q` を付けると、`?- …` の行や `はい`、変数の値を出さず、`write` と `writeln` の出力だけが出る。
+`?-` の代わりに `:-` で書くと、指示になる。1 回だけ実行し、`write` と `writeln` の出力だけを出す（問い合わせや答えの行は出ない）。
+
+[calc.mf](calc.mf)
+
+```
+eval[I, I] :- integer[I]
+eval[E1 + E2, I] :- eval[E1, I1], eval[E2, I2], I is I1 + I2
+
+:- eval[1 + 2 + 3 + 4, I], writeln[I]
+```
+
+```sh
+lprolog calc.mf
+```
+
+```
+10
+```
+
+- `lprolog` では、`#use` を 1 つも書かなければ `#use prolog` があるとみなす。
+- `:-` は 1 列目から書く。失敗した時は、わけが標準エラーに出て、終了コードが 1 になる。
+- `lprolog` をどこでも打てるようにするには、リポジトリの一番上で `./install.sh` を 1 度実行する。
+
+`?-` を黙らせることもできる。`main` の述語を書いて、`?- main` で呼ぶ。`-q` を付けると、`?- …` の行や `はい`、変数の値を出さず、`write` と `writeln` の出力だけが出る。
 
 [hello.mf](hello.mf)
 
