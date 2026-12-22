@@ -84,6 +84,7 @@
   - 答えの再検査（2026-12-22）: 実行系は証明していないので、`ludep` は出た答えを `memB` で確かめ直す（`UDep/Answer.lean`）。通った導出の判断は規則だけから導ける（`verdict_derivable`）。変数が残る答えと、共有を展開すると大きい答えは確かめない。共有したまま確かめるなら、番号を付けた表（hash consing）の上の検査器が要る
   - 判断の細分（判断どうしの包含の宣言）は、必要な例を見つけてから（2026-12-19 に決めた）。正規形の例（`examples/normal.mf`、`canonArr`: 空の文脈で関数型の正規形は lam）は、値の型の細分 `nf`、`ne` を索引に使えば細分なしで通った。項がタグなしの値なので、LFR が判断の細分でしていたことの多くは値の型の細分で済む
   - 進め方（2026-12-19 の希望）: 不恰好でも先に完成形にし、使って不満点を出して直す。作りを分解して理解したい。1 版目は git の f9fdf8d。
+- `lean-union-dependent-fun/`: 計画だけ（2026-12-23）。mixfix と、union のある依存型を持つ関数型言語。等式で書いた関数を lean-union-dependent の述語に翻訳し、今の核と実行系を使う。核は答えが 1 つに決まることを確かめない（節が重なっても通す）ので、重なりの検査を別に作る。関数を返す・データに入れるのは段 5 で決める。
 - git で管理している（GitHub の非公開リポジトリ hsk/lean-tprolog）。
 - `lean-mixfix` の演算子の表は、連想配列で引く（`Ops.index`）。証明は先頭から探す `Ops.lookup` について書き、2 つが等しいこと（`index_eq`）で実装につなぐ。式の構文解析は std で約 2 倍速くなった（固定のパーサの 4.4 倍 → 2.4 倍）。
 - 確かめ方（`lean-mixfix`）: `lake test`、`lake exe stdtest`、`lake exe fuzz`、`lake exe speccheck`（2 分ほど）、`lake exe bench`、`lake build Proofs`。
