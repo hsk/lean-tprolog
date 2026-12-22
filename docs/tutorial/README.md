@@ -278,6 +278,18 @@ lake exe lpoly -q ../docs/tutorial/hello-typed.mf
 - 引数のない述語には型を書けないので、`main[start]` のように、ダミーの値を 1 つ受ける形にする。
 - `lpoly` では、`writeln` は最初から使える（どんな型の値でも出せる）。
 
+## 6. 速く動かす
+
+型の付いた規則は、C に翻訳して動かせる。`calc.mf` に型を付けたもの（[calc.mf](../../lean-union-dependent/examples/calc.mf)）と、フィボナッチ数（[fib.mf](../../lean-union-dependent/examples/fib.mf)）が `lean-union-dependent` にある。
+
+```sh
+cd lean-union-dependent
+lake exe ludep --native examples/calc.mf
+lake exe ludep --native examples/fib.mf
+```
+
+1 度目は C のコンパイルに 1 秒ほどかかる。説明は [lean-union-dependent/README.md](../../lean-union-dependent/README.md) の「数」。
+
 ## 次に読むもの
 
 - 規則の書き方と構文: [lean-mixfix/README.md](../../lean-mixfix/README.md)

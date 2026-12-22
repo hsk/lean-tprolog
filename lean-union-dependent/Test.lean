@@ -332,8 +332,25 @@ def main : IO UInt32 := do
     | .error e =>
       -- 読み込みで断るのも、言葉が合えばよい
       unless (s!"{e}".splitOn word).length > 1 do fails := fails + 1; IO.println s!"✗ {name}: 読めない {e}"
+  -- 数: `3` は `s[s[s[z]]]` の略記。答えも数で出す。型の定義に数があれば、数は構成子の名前
+  let answers (body : String) : List String :=
+    match UDep.parseSource ("#use udep\n" ++ body) files with
+    | .error e => [toString e]
+    | .ok src =>
+      let r := checkAll src
+      r.errors ++ src.queries.flatMap fun q => match elabQuery src.env q with
+        | .error e => [toString e]
+        | .ok q' => (PrologMercury.runBest (src.rules ++ r.program) q').answers.flatMap
+            fun (_, vals) => vals.map fun v => show' src.ops (src.showNums (hide src.env v))
+  let half := "nat ::= z | s[nat]\ntype half[nat, nat]\n\n------ h0\nhalf[0, 0]\n\nhalf[N, M]\n------ hS\nhalf[s[s[N]], s[M]]\n\n"
+  for (name, body, want) in [
+      ("数で書いて数で出す", half ++ "?- half[6, N, _]", ["3"]),
+      ("数がなければ、そのまま出す", "nat ::= z | s[nat]\ntype p[nat, nat]\n\n------ pI\np[N, N]\n\n?- p[s[z], N, _]", ["s[z]"]),
+      ("数が構成子の名前", "nat ::= z | s[nat]\nbit ::= 0 | 1\ntype flip[bit, bit]\n\n------ f0\nflip[0, 1]\n\n?- flip[0, B, _]", ["1"])] do
+    let got := (answers body).take 1
+    unless got == want do fails := fails + 1; IO.println s!"✗ {name}: {got}"
   -- 例のファイルは全部通る
-  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/kay.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf", "examples/copl/ml1.mf", "examples/copl/ml2.mf", "examples/copl/ml3.mf", "examples/copl/ml4.mf", "examples/copl/ml5.mf", "examples/copl/contml1.mf", "examples/copl/lazyml3.mf", "examples/copl/typingml4.mf", "examples/copl/polytypingml4.mf", "examples/copl/ml4safety.mf", "examples/copl/contequiv.mf", "examples/copl/ml4det.mf"] ++ ["examples/copl/infix/compare.mf", "examples/copl/infix/contequiv.mf", "examples/copl/infix/contml1.mf", "examples/copl/infix/lazyml3.mf", "examples/copl/infix/ml1.mf", "examples/copl/infix/ml2.mf", "examples/copl/infix/ml3.mf", "examples/copl/infix/ml4.mf", "examples/copl/infix/ml4det.mf", "examples/copl/infix/ml4safety.mf", "examples/copl/infix/ml5.mf", "examples/copl/infix/nat.mf", "examples/copl/infix/natexp.mf", "examples/copl/infix/polytypingml4.mf", "examples/copl/infix/typingml4.mf"] do
+  for path in ["examples/nat.mf", "examples/arith.mf", "examples/logic.mf", "examples/list.mf", "examples/union.mf", "examples/mutual.mf", "examples/maplist.mf", "examples/forall.mf", "examples/normal.mf", "examples/safety.mf", "examples/kay.mf", "examples/calc.mf", "examples/fib.mf", "examples/copl/nat.mf", "examples/copl/compare.mf", "examples/copl/natexp.mf", "examples/copl/ml1.mf", "examples/copl/ml2.mf", "examples/copl/ml3.mf", "examples/copl/ml4.mf", "examples/copl/ml5.mf", "examples/copl/contml1.mf", "examples/copl/lazyml3.mf", "examples/copl/typingml4.mf", "examples/copl/polytypingml4.mf", "examples/copl/ml4safety.mf", "examples/copl/contequiv.mf", "examples/copl/ml4det.mf"] ++ ["examples/copl/infix/compare.mf", "examples/copl/infix/contequiv.mf", "examples/copl/infix/contml1.mf", "examples/copl/infix/lazyml3.mf", "examples/copl/infix/ml1.mf", "examples/copl/infix/ml2.mf", "examples/copl/infix/ml3.mf", "examples/copl/infix/ml4.mf", "examples/copl/infix/ml4det.mf", "examples/copl/infix/ml4safety.mf", "examples/copl/infix/ml5.mf", "examples/copl/infix/nat.mf", "examples/copl/infix/natexp.mf", "examples/copl/infix/polytypingml4.mf", "examples/copl/infix/typingml4.mf"] do
     let text ← IO.FS.readFile path
     let files := files ++ (← UDep.collectFiles ((System.FilePath.mk path).parent.getD ".") ["lib", "../lean-mixfix/lib"] text)
     match UDep.parseSource text files with

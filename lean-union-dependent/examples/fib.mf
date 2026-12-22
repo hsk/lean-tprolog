@@ -1,0 +1,27 @@
+-- 数を機械の整数で計算する例。ludep --native examples/fib.mf
+#use udep
+
+nat ::= z | s[nat]
+
+type plus[nat, nat, nat]
+type fib[nat, nat]
+
+---------------- plusZ
+plus[z, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[s[M], N, s[R]]
+
+---------------- fib0
+fib[0, 0]
+
+---------------- fib1
+fib[1, 1]
+
+fib[N, A]   fib[s[N], B]   plus[A, B, R]
+---------------- fibS
+fib[s[s[N]], R]
+
+-- 20 や 25 に変えて試すとよい
+?- fib[15, R, _]

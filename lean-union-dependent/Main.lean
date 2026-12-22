@@ -67,7 +67,7 @@ def main (args : List String) : IO UInt32 := do
       return 1
     let mut verdicts : List (Bool × Sem.Verdict) := []
     for (q, i) in src.queries.zipIdx do
-      if !quiet then IO.println s!"?- {show' src.ops (UDep.plainNames q.goal) q.names}"
+      if !quiet then IO.println s!"?- {show' src.ops (src.showNums (UDep.plainNames q.goal)) q.names}"
       match elabs[i]! with
       | .error e => IO.println s!"  エラー: {e}"
       | .ok q' =>
@@ -81,10 +81,10 @@ def main (args : List String) : IO UInt32 := do
             for (c, v) in Sem.checkAnswer src.env q' vals do
               verdicts := (c.judg, v) :: verdicts
               if v == .bad then
-                IO.eprintln s!"{path}: 実行系の誤り: 答え {show' src.ops (hide src.env c.term)} が {show' src.ops c.type} に入りません"
+                IO.eprintln s!"{path}: 実行系の誤り: 答え {show' src.ops (src.showNums (hide src.env c.term))} が {show' src.ops c.type} に入りません"
         -- 暗黙の引数を隠して表示する
         let res := { res with events := res.events.map fun
-          | .answer g vals u => .answer g (vals.map (hide src.env)) u
+          | .answer g vals u => .answer g (vals.map (src.showNums <| hide src.env ·)) u
           | e => e }
         for line in answerLines src.ops q' res quiet do
           IO.println (if quiet then line else s!"  {line}")

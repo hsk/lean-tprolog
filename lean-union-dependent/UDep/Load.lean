@@ -26,6 +26,8 @@ structure Source where
   ops : Ops := []
   /-- 規則から作った Prolog の節。 -/
   rules : Prolog.Program := []
+  /-- 数（`10`）で書いた時の、`z` と `s` の名前。答えも数で表示する。 -/
+  nums : Option (String × String) := none
 
 def commas : Tree → List Tree
   | .node _ (.mix "_,_") [a, b] => a :: commas b
@@ -428,12 +430,59 @@ partial def collectFiles (dir : System.FilePath) (dirs : List System.FilePath) (
       todo := todo ++ importNames t
   return files
 
+/-! ## 数
+
+`nat ::= z | s[nat]` の形の型があれば、`3` は `s[s[s[z]]]` の略記。読み込みで開くので、検査器と核は数を知らない。 -/
+
+partial def hasNum : Tree → Bool
+  | .node _ (.sym n) [] => isNumber n
+  | .node _ _ cs => cs.any hasNum
+
+/-- 最初に出てくる `nat ::= z | s[nat]` の形の型の、`z` と `s` の名前。
+値の型の定義に数が出てくれば（`bit ::= 0 | 1`）、数は構成子の名前なので `none`。 -/
+def numNames (trees : List Tree) : Option (String × String) :=
+  let defs := trees.filterMap fun
+    | .node _ (.mix "_::=_") [l, r] => some (l, bars r)
+    | _ => none
+  if defs.any (·.2.any hasNum) then none else
+  defs.findSome? fun
+    | (.node _ (.sym d) [], [.node _ (.sym z) [], .node _ (.sym s) [.node _ (.sym d') []]])
+    | (.node _ (.sym d) [], [.node _ (.sym s) [.node _ (.sym d') []], .node _ (.sym z) []]) =>
+      if d == d' && z != d then some (z, s) else none
+    | _ => none
+
+/-- 数を `s[…s[z]]` に開く。 -/
+partial def expandNums (z s : String) : Tree → Tree
+  | t@(.node sp (.sym n) []) =>
+    if isNumber n then (n.toNat!).fold (fun _ _ t => .node sp (.sym s) [t]) (.node sp (.sym z) []) else t
+  | .node sp l cs => .node sp l (cs.map (expandNums z s))
+
+/-- 表示用: 閉じた `s[…s[z]]` を数に戻す。 -/
+partial def showNums (z s : String) (t : Term) : Term :=
+  let rec count (k : Nat) : Term → Option Nat
+    | .node _ (.sym n) [] => if n == z then some k else none
+    | .node _ (.sym n) [t] => if n == s then count (k + 1) t else none
+    | _ => none
+  match count 0 t, t with
+  | some k, _ => Prolog.int k
+  | none, .node sp l as => .node sp l (as.map (showNums z s))
+  | none, t => t
+
+def Source.showNums (src : Source) (t : Term) : Term :=
+  match src.nums with
+  | some (z, s) => UDep.showNums z s t
+  | none => t
+
 def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
   let (_, ops0, trees0) ← readImports files (importNames text) [] [] []
   -- `#import` で取り込んだファイルが `#use` していることもある
   let hint := if (importNames text).isEmpty then useHint "udep" text else id
   let (ops, trees) ← (readProgram (hideImports text) ops0 (fun n => List.lookup n files)).mapError hint
   let trees := (trees0 ++ trees).map symOps
+  let nums := if trees.any hasNum then numNames trees else none
+  let trees := match nums with
+    | some (z, s) => trees.map (expandNums z s)
+    | none => trees
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env
   -- 値の型の選択肢（構成子の形か、型の名前）
@@ -465,6 +514,6 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
   let sigs ← (sigs.mapM (prepareSig env)).mapError fun e => (⟨⟨0, 0⟩, e⟩ : Error)
   env := { env with sigs }
   let rules := env.ktors.map ruleClause
-  return { raw.src with env, ops, rules, clauses, queries }
+  return { raw.src with env, ops, rules, clauses, queries, nums }
 
 end UDep

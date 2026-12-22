@@ -1,0 +1,30 @@
+-- 足し算だけの言語。docs/tutorial/calc.mf に型を付けたもの。
+-- 速く動かす: ludep --native examples/calc.mf
+#use udep
+#op 65 left _+_
+
+nat ::= z | s[nat]
+exp ::= nat | exp + exp          -- 自然数はそのまま式（タグのない union）
+
+type plus[nat, nat, nat]
+type eval[exp, nat]
+
+---------------- plusZ
+plus[z, N, N]
+
+plus[M, N, R]
+---------------- plusS
+plus[s[M], N, s[R]]
+
+---------------- evZ
+eval[z, z]
+
+---------------- evS
+eval[s[N], s[N]]
+
+eval[E1, N1]   eval[E2, N2]   plus[N1, N2, N]
+---------------- evPlus
+eval[E1 + E2, N]
+
+-- 最後の `_` は導出（証明の木）。`_` なら作らない
+?- eval[1 + 2 + 3 + 4, N, _]
