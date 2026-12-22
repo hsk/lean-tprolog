@@ -1,14 +1,9 @@
 import UDep
 
-/-! # 等式で書いた関数を、述語の節に直す
+/-! # 読んだ木を、型や述語の宣言、等式、問い合わせに分ける
 
-`n` 個の入力の関数は、出力を 1 つ足した述語にする。入れ子の呼び出しは、内側から左から右の順に
-（値呼び）、本体のゴールにする。
-
-    s[M] + N = s[M + N]    →    s[M] + N ⇒ s[R] :- M + N ⇒ R    （`_+_` は引数が 3 個の述語）
-
-直すのは読んだ木の段階で、型は見ない。型は lean-union-dependent の検査器と核が、直した後の節で調べる。
-この翻訳が等式の意味を保つことは、まだ証明していない。 -/
+等式を述語の節に直すのは `Fp/Compile.lean`。ここでは名前を集め、書けない所にある関数の呼び出しを断り、
+問い合わせの式を、呼び出しのゴールの列に直す。 -/
 namespace Fp
 open Mixfix
 open Prolog (isVarName)
@@ -22,6 +17,7 @@ structure Fn where
 structure Eqn where
   fn : Fn
   lhs : Tree
+  rhs : Tree
   pos : Pos
 
 inductive QKind where
@@ -31,16 +27,6 @@ inductive QKind where
   | expr (value : Tree)
   /-- 関数の呼び出しのない式。計算することがない。 -/
   | value
-
-structure Translated where
-  trees : List Tree := []
-  fns : List Fn := []
-  eqns : List Eqn := []
-  /-- 途中の結果に付けた変数と、元の式。エラーの表示で元の式に戻す。 -/
-  temps : List (String × Tree) := []
-  queries : List (Tree × QKind) := []
-  /-- `:-` の節もある（エラーの言葉を選ぶのに使う）。 -/
-  hasClauses : Bool := false
 
 /-- 宣言から分かる名前。 -/
 structure Names where
@@ -53,6 +39,8 @@ structure Names where
   preds : List (String × Nat) := []
   /-- 途中の結果の変数の頭。ソースに出てこないもの。 -/
   pre : String := "Tmp"
+  /-- 補助の関数の名前の頭。ソースに出てこないもの。 -/
+  aux : String := "case"
 
 def Names.fn? (ns : Names) (n : String) (k : Nat) : Option Fn :=
   ns.fns.find? fun f => f.name == n && f.arity == k
@@ -84,9 +72,13 @@ def freshPrefix (used : List String) : Nat → String → String
   | 0, p => p
   | k + 1, p => if used.any (fun s => (s.splitOn p).length > 1) then freshPrefix used k (p ++ "x") else p
 
+/-- 式の書き方（`lib/fp.mf`）。同じ形を構成子や関数として宣言すれば、そちらになる。 -/
+def keywords : List String := ["let_in_", "if_then_else_", "case_of_", "_=>_"]
+
 def collect (trees : List Tree) : Except Error Names := do
   let clauses := trees.filterMap clauseHead
-  let mut ns : Names := { pre := freshPrefix (trees.flatMap syms) 50 "Tmp" }
+  let used := trees.flatMap syms |>.filter (!keywords.contains ·)
+  let mut ns : Names := { pre := freshPrefix used 50 "Tmp", aux := freshPrefix used 50 "case" }
   for t in trees do
     match t with
     | .node _ (.mix "_::=_") [.node _ (.sym n) _, rhs] =>
@@ -130,16 +122,37 @@ def badUse (ns : Names) (n : String) (k : Nat) : Option String :=
   | none =>
     if ns.preds.any (·.1 == n) then some s!"'{n}' は述語です。式の中では使えません" else none
 
-/-- 式を、ゴールの列と、呼び出しを変数に置き換えた式にする。 -/
-partial def flat (ns : Names) (t : Tree) : T (List Tree × Tree) := do
+/-- 式の書き方の語か（宣言で上書きされていないか）。 -/
+def Names.isKeyword (ns : Names) (n : String) (k : Nat) : Bool :=
+  keywords.contains n && !ns.ctors.contains (n, k) && (ns.fn? n k).isNone
+
+/-- `X = E` の両側。 -/
+def binding? : Tree → Option (Tree × Tree)
+  | .node _ (.mix "_=_") [x, e] => some (x, e)
+  | _ => none
+
+/-- 問い合わせの式を、ゴールの列と、呼び出しを変数に置き換えた式にする。`env` は `let` の変数の値。 -/
+partial def flat (ns : Names) (env : List (String × Tree)) (t : Tree) : T (List Tree × Tree) := do
   match t with
   | .node sp (.sym n) cs =>
-    if isVarName n && !cs.isEmpty then
-      fail t s!"変数 '{n}' を関数として呼ぶことは、まだできません（段 4）"
+    if ns.isKeyword n cs.length then
+      match n, cs with
+      | "let_in_", [b, body] =>
+        let some (.node _ (.sym x) [], e) := binding? b | fail b "問い合わせの let は、let X = 式 in 式 の形にします"
+        unless isVarName x do fail b "問い合わせの let は、let X = 式 in 式 の形にします"
+        let (gs, v) ← flat ns env e
+        let (gs', w) ← flat ns ((x, v) :: env) body
+        return (gs ++ gs', w)
+      | _, _ => fail t "if と case は、問い合わせの中にはまだ書けません（関数にして呼びます）"
+    if isVarName n then
+      if !cs.isEmpty then fail t s!"変数 '{n}' を関数として呼ぶことは、まだできません（段 4）"
+      let some v := env.lookup n | fail t "式の問い合わせに変数は書けません"
+      return ([], v)
+    if n == "_" && cs.isEmpty && (env.lookup "_").isNone then fail t "式の問い合わせに変数は書けません"
     let mut goals := []
     let mut as := []
     for c in cs do
-      let (gs, a) ← flat ns c
+      let (gs, a) ← flat ns env c
       goals := goals ++ gs
       as := as ++ [a]
     if (ns.fn? n cs.length).isSome then
@@ -150,9 +163,12 @@ partial def flat (ns : Names) (t : Tree) : T (List Tree × Tree) := do
       return (goals ++ [.node sp (.sym n) (as ++ [v])], v)
     if let some e := badUse ns n cs.length then fail t e
     return (goals, .node sp (.sym n) as)
-  | .node _ (.mix "__") _ => fail t "関数の適用は f[X, Y] と書きます"
-  | .node _ (.mix p) _ => fail t s!"'{p}' は式の中に書けません"
-  | .node _ (.rule _) _ => fail t "横線の規則は式の中に書けません"
+  | _ => badForm t
+where
+  badForm {α} (t : Tree) : T α := match t with
+    | .node _ (.mix "__") _ => fail t "関数の適用は f[X, Y] と書きます"
+    | .node _ (.mix p) _ => fail t s!"'{p}' は式の中に書けません"
+    | _ => fail t "この形は式の中に書けません"
 
 /-- 関数の呼び出しがあれば、その木。 -/
 partial def findCall (ns : Names) : Tree → Option Tree
@@ -163,12 +179,9 @@ def noCall (ns : Names) (place : String) (t : Tree) : T Unit := do
   if let some c := findCall ns t then
     if let .node _ (.sym n) _ := c then fail c s!"{place}では、関数 '{n}' を呼べません"
 
-partial def varsOf : Tree → List String
-  | .node _ (.sym n) cs => (if isVarName n || n == "_" then [n] else []) ++ cs.flatMap varsOf
-  | .node _ _ cs => cs.flatMap varsOf
-
-def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T (Eqn × Tree) := do
-  let .node hsp (.sym n) ps := lhs | fail lhs "等式の左は、関数の形にします"
+/-- 等式の左辺を調べて、どの関数の等式かを決める。 -/
+def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T Eqn := do
+  let .node _ (.sym n) ps := lhs | fail lhs "等式の左は、関数の形にします"
   let some fn := ns.fn? n ps.length
     | if let some f := ns.fns.find? (·.name == n) then
         fail lhs s!"関数 '{n}' の入力は {f.arity} 個ですが、左辺に {ps.length} 個あります"
@@ -177,18 +190,18 @@ def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T (Eqn × Tree) := do
         fail lhs s!"'{n}' の型が関数の形ではありません（出力は 1 つにします。`:-` の節とは混ぜられません）"
       else fail lhs s!"関数 '{n}' の型の宣言がありません"
   for p in ps do noCall ns "等式の左のパターンの中" p
-  let bound := ps.flatMap varsOf
-  for x in varsOf rhs do
-    if x == "_" then fail rhs "等式の右に '_' は書けません"
-    unless bound.contains x do fail rhs s!"右辺の変数 '{x}' が左辺にありません"
-  let (goals, r) ← flat ns rhs
-  return ({ fn, lhs, pos := sp.start }, .node sp (.rule "") (goals ++ [.node hsp (.sym n) (ps ++ [r])]))
+  return { fn, lhs, rhs, pos := sp.start }
+
+partial def varsOf : Tree → List String
+  | .node _ (.sym n) cs => (if isVarName n || n == "_" then [n] else []) ++ cs.flatMap varsOf
+  | .node _ _ cs => cs.flatMap varsOf
 
 /-- 問い合わせのゴール。引数の中の関数の呼び出しは、前のゴールにする。 -/
 def goalOf (ns : Names) (t : Tree) : T (Option (List Tree)) := do
   let app (sp : Span) (n : String) (as : List Tree) : T (Option (List Tree)) := do
     unless ns.types.contains n || ns.preds.contains (n, as.length) do return none
-    let rs ← as.mapM (flat ns)
+    -- ゴールの変数は、答えとして求める変数
+    let rs ← as.mapM fun a => flat ns ((varsOf a).map fun x => (x, .node a.ann (.sym x) [])) a
     return some (rs.flatMap (·.1) ++ [.node sp (.sym n) (rs.map (·.2))])
   match t with
   | .node sp (.sym n) as => app sp n as
@@ -207,22 +220,31 @@ def query (ns : Names) (sp : Span) (q : Tree) : T (List Tree × QKind) := do
   let gs ← parts.mapM (goalOf ns)
   if gs.all (·.isSome) then return (wrap (gs.flatMap fun g => g.getD []), .goal)
   unless parts.length == 1 do fail q "式の問い合わせは 1 つずつ書きます"
-  unless (varsOf q).isEmpty do fail q "式の問い合わせに変数は書けません"
-  let (goals, v) ← flat ns q
+  let (goals, v) ← flat ns [] q
   return (wrap goals, if goals.isEmpty then .value else .expr v)
 
-def translate (trees : List Tree) : Except Error Translated := do
+structure Split where
+  names : Names := {}
+  /-- 等式でないもの。問い合わせはゴールに直してある。 -/
+  trees : List Tree := []
+  eqns : List Eqn := []
+  /-- 途中の結果に付けた変数と、元の式。 -/
+  temps : List (String × Tree) := []
+  queries : List (Tree × QKind) := []
+  /-- `:-` の節もある（エラーの言葉を選ぶのに使う）。 -/
+  hasClauses : Bool := false
+
+def split (trees : List Tree) : Except Error Split := do
   let trees := trees.map fun
     | .node sp (.mix "_::_") [n, ty] => .node sp (.mix "_::_") [sigName n, ty]
     | t => t
   let ns ← collect trees
-  let m : T Translated := do
-    let mut out : Translated := { fns := ns.fns }
+  let m : T Split := do
+    let mut out : Split := { names := ns }
     for t in trees do
       match t with
       | .node sp (.mix "_=_") [l, r] =>
-        let (e, c) ← equation ns sp l r
-        out := { out with trees := c :: out.trees, eqns := e :: out.eqns }
+        out := { out with eqns := (← equation ns sp l r) :: out.eqns }
       | .node sp (.mix "?-_") [q] =>
         let (ts, k) ← query ns sp q
         out := { out with trees := ts ++ out.trees, queries := (q, k) :: out.queries }

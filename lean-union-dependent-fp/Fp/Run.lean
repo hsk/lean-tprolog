@@ -1,4 +1,4 @@
-import Fp.Overlap
+import Fp.Compile
 import PrologMercury
 
 /-! # 読み込みから実行まで -/
@@ -8,22 +8,27 @@ open Prolog (Term toTerm)
 
 structure Loaded where
   src : UDep.Source
-  tr : Translated
+  queryKinds : List (Tree × QKind)
+  /-- 場合分けのために作った補助の関数。 -/
+  aux : List (String × String)
   report : UDep.Report
   /-- 実行する節（規則と、検査器が補った節）。 -/
   program : Prolog.Program
 
-/-- エラーの文を、等式の言葉に直す。途中の結果の変数は、元の式に戻す。 -/
-def reword (src : UDep.Source) (tr : Translated) (msg : String) : String := Id.run do
+/-- エラーの文を、等式の言葉に直す。途中の結果の変数は元の式に、補助の関数の名前は場所に戻す。 -/
+def reword (ops : Ops) (nums : Option (String × String)) (sp : Split) (temps : List (String × Tree))
+    (aux : List (String × String)) (lines : List Nat) (msg : String) : String := Id.run do
   let mut m := msg
   -- 新しい順に並んでいるので、`Tmp1` より先に `Tmp12` を置き換える
-  for (x, t) in tr.temps do
+  for (x, t) in temps do
     let (u, names) := toTerm [] t
-    let s := Prolog.show' src.ops (src.showNums u) names
+    let u := (nums.map fun (z, s) => UDep.showNums z s u).getD u
+    let s := Prolog.show' ops u names
     let isOp := match t with | .node _ (.sym n) _ => n.contains '_' | _ => false
     m := m.replace x (if isOp then s!"({s})" else s)
-  if tr.hasClauses then
-    for e in tr.eqns do m := m.replace s!"{e.pos.line} 行の節" s!"{e.pos.line} 行の等式"
+  for (x, place) in aux do m := m.replace x place
+  if sp.hasClauses then
+    for l in lines do m := m.replace s!"{l} 行の節" s!"{l} 行の等式"
     return m
   return (m.replace "述語" "関数").replace "節" "等式"
 
@@ -31,31 +36,33 @@ def reword (src : UDep.Source) (tr : Translated) (msg : String) : String := Id.r
 def load (text : String) (files : List (String × String)) : Except (List String) Loaded := do
   let one {α} (r : Except Error α) : Except (List String) α := r.mapError fun e => [toString e]
   let (ops, trees, nums) ← one (UDep.readTrees text files "fp")
-  let tr ← one (translate trees)
-  let src ← match UDep.buildSource ops tr.trees nums with
+  let sp ← one (split trees)
+  let src0 ← match UDep.buildSource ops sp.trees nums with
     | .ok s => pure s
-    | .error e => throw [reword { ops, nums } tr (toString e)]
-  let over := (overlaps tr.eqns).map fun (a, b, t, names) =>
-    s!"{b.pos}: '{a.fn.name}' の等式が、{a.pos.line} 行の等式と重なります。{Prolog.show' ops (src.showNums t) names} に両方が当てはまります"
-  unless over.isEmpty do throw over
+    | .error e => throw [reword ops nums sp sp.temps [] [] (toString e)]
+  let c ← match compile ops nums sp src0 with
+    | .ok c => pure c
+    | .error e => throw [reword ops nums sp sp.temps [] (sp.eqns.map (·.pos.line)) e]
+  let src := c.src
+  let word := reword ops nums sp c.temps c.aux c.lines
   let report := UDep.checkAll src
-  unless report.errors.isEmpty do throw (report.errors.map (reword src tr))
+  unless report.errors.isEmpty do throw (report.errors.map word)
   let program := src.rules ++ report.program
   let (gs, bad, _, why) := UDep.Sem.genProgInfo src.env program
   unless bad.isEmpty do
     throw <| bad.flatMap fun n =>
-      s!"{UDep.plainName n}: 検査器は通しましたが、核が確かめる証明書が作れません" ::
-        ((why.lookup n).getD []).eraseDups.map fun w => "    " ++ reword src tr w
+      word s!"{UDep.plainName n}: 検査器は通しましたが、核が確かめる証明書が作れません" ::
+        ((why.lookup n).getD []).eraseDups.map fun w => "    " ++ word w
   unless UDep.Sem.progB src.env program {} gs do throw ["核が証明書を通しません"]
   unless UDep.Sem.wfB src.env && UDep.Sem.rulesB src.env do
     throw ["規則の形が、答えの再検査の前提を満たしません"]
-  return { src, tr, report, program }
+  return { src, queryKinds := sp.queries, aux := c.aux, report, program }
 
 /-- 問い合わせと、読み込みでの問い合わせ（計算することがなければ `none`）。 -/
 def Loaded.queries (l : Loaded) : List (Tree × QKind × Option Prolog.Query) := Id.run do
   let mut qs := l.src.queries
   let mut out := []
-  for (t, k) in l.tr.queries do
+  for (t, k) in l.queryKinds do
     match k, qs with
     | .value, _ => out := (t, k, none) :: out
     | _, q :: rest => out := (t, k, some q) :: out; qs := rest
@@ -86,12 +93,22 @@ def Loaded.showTree (l : Loaded) (t : Tree) : String :=
   let (u, names) := toTerm [] t
   l.show u names
 
-/-- 翻訳した節。演算子の関数も、述語としては引数が 1 つ多いので `_+_[M, N, R]` の形で出る。 -/
-def Loaded.clauses (l : Loaded) : List String :=
-  l.src.clauses.map fun c =>
-    let goal (t : Term) : String := match t with
-      | .node _ (.sym n) as => s!"{UDep.plainName n}[{", ".intercalate (as.map (l.show · c.names))}]"
-      | t => l.show t c.names
-    if c.body.isEmpty then goal c.head else s!"{goal c.head} :- {", ".intercalate (c.body.map goal)}"
+/-- 翻訳した節。演算子の関数も、述語としては引数が 1 つ多いので `_+_[M, N, R]` の形で出る。
+補助の関数は、型も出す。 -/
+def Loaded.clauses (l : Loaded) : List String := Id.run do
+  let goal (names : List String) (t : Term) : String := match t with
+    | .node _ (.sym n) as => s!"{UDep.plainName n}[{", ".intercalate (as.map (l.show · names))}]"
+    | t => l.show t names
+  let mut out := []
+  let mut last := ""
+  for c in l.src.clauses do
+    let n := (UDep.symName c.head).getD ""
+    if n != last && (l.aux.lookup n).isSome then
+      if let some q := l.src.env.sigs.find? (·.name == n) then
+        out := s!"{n} :: {UDep.showSig l.src.ops q}" :: out
+    last := n
+    let h := goal c.names c.head
+    out := (if c.body.isEmpty then h else s!"{h} :- {", ".intercalate (c.body.map (goal c.names))}") :: out
+  return out.reverse
 
 end Fp

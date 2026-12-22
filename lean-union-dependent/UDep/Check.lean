@@ -309,16 +309,13 @@ def toClause (names : List String) (head : Term) (body : List Term) : Prolog.Cla
   let nm := order.map fun v => names.getD v "_"
   ({ name := "", head := ren head, body := body.map ren, nvars := order.length }, nm)
 
-/-- 節が型に合うかを調べ、暗黙の引数を補った節を返す。 -/
-def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except String (List Prolog.Clause) := do
-  let x : Ctx := { env, ops, c, self }
-  let some p := sigOf env c.head | throw s!"{x.label}: 型のない述語の節です: {x.show {} c.head}"
-  let .node sp l args := c.head | throw s!"{x.label}: 頭が述語ではありません"
-  let ins := args.take p.ins.length
-  let outs := args.drop p.ins.length
+/-- 節の頭に型を付ける。付け方ごとの、写した述語の型、補った入力、状態を返す。 -/
+def checkHead (x : Ctx) (p : Sig) (ins outs : List Term) : Except String (List ((ISig × List Term) × St)) :=
+  let env := x.env
+  let c := x.c
   let st0 : St := { next := c.names.length }
   -- 頭の入力: すべての変数を決めてよい
-  let heads ← stepV [st0] (fun _ => do
+  stepV [st0] (fun _ => do
       let ps ← instSig p (rigid := true)
       -- 型の中の暗黙の名前を、節で同じ名前の変数として使える
       for (i, t) in p.impl.zip ps.impl do
@@ -332,6 +329,15 @@ def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except Stri
       freeze
       return (ps, ins'))
     (fun _ => s!"{x.label}: 入力の形が型に合いません")
+
+/-- 節が型に合うかを調べ、暗黙の引数を補った節を返す。 -/
+def checkClause (env : Env) (ops : Ops) (self : Nat) (c : PClause) : Except String (List Prolog.Clause) := do
+  let x : Ctx := { env, ops, c, self }
+  let some p := sigOf env c.head | throw s!"{x.label}: 型のない述語の節です: {x.show {} c.head}"
+  let .node sp l args := c.head | throw s!"{x.label}: 頭が述語ではありません"
+  let ins := args.take p.ins.length
+  let outs := args.drop p.ins.length
+  let heads ← checkHead x p ins outs
   -- 頭の型の付け方のすべてで、本体と出力を調べる。付け方ごとに、補った節を作る
   let mut clauses : List Prolog.Clause := []
   for ((ps, ins'), h) in heads do

@@ -27,6 +27,8 @@ def main (args : List String) : IO UInt32 := do
         return 1
     unless has "-q" do
       for (p, q) in l.report.proved.zip l.report.provedSigs do
+        -- 場合分けの補助の関数は見せない（`--show` で見える）
+        if (l.aux.lookup q.name).isSome then continue
         IO.println s!"核が確かめた: {p}"
         -- 判断が出てくる型は、論理式としても読む
         let fams := l.src.env.fams.map (·.name)

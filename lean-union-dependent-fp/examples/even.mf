@@ -26,5 +26,24 @@ evenOrOdd :: N : nat -> even[N] | odd[N]
 evenOrOdd[z] = evZ
 evenOrOdd[s[M]] = flip[evenOrOdd[M]]
 
+-- case を使えば、補助の関数 flip は要らない
+evenOrOdd2 :: N : nat -> even[N] | odd[N]
+evenOrOdd2[z] = evZ
+evenOrOdd2[s[M]] = case evenOrOdd2[M] of evZ => odS[evZ]
+                                       | evS[D] => odS[evS[D]]
+                                       | odS[D] => evS[odS[D]]
+
+-- 判断の値も、上から順に試せる
+next :: D : even[N] | odd[N] -> even[s[N]] | odd[s[N]]
+next[odS[D]] = evS[odS[D]]
+next[D] = odS[D]
+
+half :: N : nat, D : even[N] -> nat
+half[N, evZ] = 0
+half[s[s[N]], evS[odS[D]]] = s[half[N, D]]
+
 ?- evenOrOdd[3]
 ?- even[4]
+?- evenOrOdd2[3]
+?- next[evenOrOdd[2]]
+?- half[4, evS[odS[evS[odS[evZ]]]]]

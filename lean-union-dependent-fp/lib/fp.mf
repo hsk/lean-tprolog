@@ -2,3 +2,7 @@
 -- 型、判断、規則、述語の書き方は udep と同じ（../lean-union-dependent/lib/udep.mf）。
 #use udep
 #op 2 none _=_                 -- 等式   s[M] + N = s[M + N]
+#op 12 right _=>_              -- 場合   case E of z => A | s[N] => B
+#op 13 case _ of _:10          -- 最後の穴は `|` より後ろも読む
+#op 13 if _ then _ else _:13
+#op 13 let _ in _:13           -- let X = E in B（`X = E` は穴の中の等式）

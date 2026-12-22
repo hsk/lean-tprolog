@@ -1,0 +1,50 @@
+-- 小さい式の言語の評価器。let、if、case と、上から順に試す等式
+#use fp
+#op 65 left _+_
+#op 50 none _<_
+
+nat ::= z | s[nat]
+bool ::= true | false
+v ::= nat | bool | stuck
+e ::= n[nat] | b[bool] | add[e, e] | less[e, e] | cond[e, e, e] | twice[e]
+
+_+_ :: nat, nat -> nat
+z + N = N
+s[M] + N = s[M + N]
+
+_<_ :: nat, nat -> bool
+M < z = false
+z < s[N] = true
+s[M] < s[N] = M < N
+
+-- 数どうしでなければ stuck
+plusV :: v, v -> v
+plusV[true, W] = stuck
+plusV[false, W] = stuck
+plusV[stuck, W] = stuck
+plusV[M, true] = stuck
+plusV[M, false] = stuck
+plusV[M, stuck] = stuck
+plusV[M, N] = M + N
+
+lessV :: v, v -> v
+lessV[z, z] = false
+lessV[z, s[N]] = true
+lessV[s[M], z] = false
+lessV[s[M], s[N]] = lessV[M, N]
+lessV[V, W] = stuck
+
+eval :: e -> v
+eval[n[N]] = N
+eval[b[B]] = B
+eval[add[A, B]] = plusV[eval[A], eval[B]]
+eval[less[A, B]] = lessV[eval[A], eval[B]]
+eval[cond[C, A, B]] = case eval[C] of true => eval[A] | false => eval[B] | V => stuck
+eval[twice[A]] = let V = eval[A] in plusV[V, V]
+
+max :: nat, nat -> nat
+max[M, N] = if M < N then N else M
+
+?- eval[cond[less[n[1], n[2]], twice[add[n[1], n[2]]], n[0]]]
+?- eval[add[n[1], b[true]]]
+?- max[3, 5] + max[2, 1]
