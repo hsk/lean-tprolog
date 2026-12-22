@@ -1,15 +1,49 @@
-# lean-union-dependent-fp: mixfix と、union のある依存型を持つ関数型言語（計画）
+# lean-union-dependent-fp: mixfix と、union のある依存型を持つ関数型言語
 
-状態: 計画だけ。コードはまだない（2026-12-23）。下の構文は案で、まだ読み込めない。
+状態: 段 1（1 階の関数）ができた（2026-12-23）。続きの計画は下の「段」。
+
+```sh
+lake build
+lake test
+lake exe lfp examples/nat.mf           # このフォルダで実行する
+lake exe lfp --show examples/nat.mf    # 翻訳した述語も表示する
+lake exe lfp --native examples/nat.mf  # C に翻訳して計算する
+```
 
 [lean-union-dependent](../lean-union-dependent/) の型（タグのない union、依存型、部分型）を使って、**等式で関数を書く**言語を作る。演算子は [lean-mixfix](../lean-mixfix/) で宣言する。
 
-## 目標
+## 今できること（段 1）
+
+[examples/nat.mf](examples/nat.mf)（自然数とリスト）と [examples/even.mf](examples/even.mf)（証明になる関数）。
+
+```
+_+_ :: nat, nat -> nat
+z + N = N
+s[M] + N = s[M + N]
+
+?- 1 + 2 * 3        →  = 7
+```
+
+- 等式、入れ子の呼び出し、演算子の名前の関数（`if _ then _ else _ :: bool, A, A -> A` も）、相互再帰、多相、タグのない union、判断を返す関数。
+- 問い合わせ `?- 式` は値を表示する。判断の問い合わせ（`?- even[4]`）は `ludep` と同じ。
+- 重なる等式、足りない場合、止まらない再帰、型の誤りは、等式の行と元の式で断る。
+
+| ファイル | 役割 |
+| --- | --- |
+| [Fp/Translate.lean](Fp/Translate.lean) | 等式を述語の節に直す（木から木へ。型は見ない） |
+| [Fp/Overlap.lean](Fp/Overlap.lean) | 左辺どうしの単一化で、重なりを断る |
+| [Fp/Run.lean](Fp/Run.lean) | 検査器、証明書、核、実行をつなぐ。エラーを等式の言葉に直す |
+
+重なりの検査は型を見ないので、型を考えれば重ならない等式も断ることがある。実行時にも、見える値が 1 つであることを確かめる。
+
+まだ: 入力のない関数（定数）、型・規則・述語の節の中での関数の呼び出し、述語を式の中で使うこと。
+
+## 目標（`fun` は段 4）
 
 ```
 #use fp
 #op 65 left _+_
-#op 65 right _++_
+#op 60 right _++_
 
 nat ::= z | s[nat]
 list[T] ::= nil | cons[T, list[T]]
@@ -96,9 +130,9 @@ evenOrOdd[s[M]] = flip[evenOrOdd[M]]
 
 | 段 | 作るもの | 終わりの条件 |
 | --- | --- | --- |
-| 1 | 1 階の関数。等式、入れ子の呼び出し、mixfix の名前。重なる等式はエラー | `+`、`++`、`size` が核を通り、`isZero` を断る。手で書いた述語と答えが同じ |
+| 1（済み） | 1 階の関数。等式、入れ子の呼び出し、mixfix の名前。重なる等式はエラー | `+`、`++`、`size` が核を通り、`isZero` を断る。手で書いた述語と答えが同じ |
 | 2 | `let`、`if`、`case`。上から順に試す等式 | 上の `isZero` の答えが 1 つになる。小さい式の評価器が書ける |
-| 3 | 依存型。判断を返す関数、「ある」の結果（値と証明の組） | lean-union-dependent の `nat.mf`、`union.mf` の述語を関数で書き直し、核を通す |
+| 3 | 依存型。判断を返す関数（1 つだけ返すものは段 1 で動いた）、「ある」の結果（値と証明の組） | lean-union-dependent の `nat.mf`、`union.mf` の述語を関数で書き直し、核を通す |
 | 4 | 高階の関数と `fun`（引数として渡すだけ） | `map`、`addAll`、`mapTwice` |
 | 5 | 関数を返す、データに入れる（案 A か B を選ぶ） | カリー化した関数と、関数のリスト |
 | 6 | 翻訳の正しさ。等式の意味を Lean で定義し、翻訳した述語と一致することを示す | 1 階の範囲で、関数の値が `V` ⇔ 述語が `V` を導く |
@@ -106,15 +140,6 @@ evenOrOdd[s[M]] = flip[evenOrOdd[M]]
 `partial` は、要る例が出た段で足す（段 2 の評価器が最初の候補）。C での実行（`--native`）は段 1 から試し、答えの比較に使う。
 
 段 1〜4 は、今の核を変えずにできる見込み。段 5 と 6 は研究で、できるかどうかも含めて調べる。
-
-### 最初の一歩（段 1）
-
-1. `lib/fp.mf`: `=` を等式の区切りとして宣言する。標準の `_=_` は単一化で、強さも違うので分ける。
-2. `Fp/Read.lean`: 型の宣言と等式を読む。
-3. `Fp/Translate.lean`: 述語への翻訳。
-4. `Fp/Overlap.lean`: 左辺どうしが単一化できたら断る。
-5. `lfp 例.mf`: 読む、翻訳、検査、核、実行。`--show` で翻訳した述語を表示する。
-6. `Test.lean`: 上の終わりの条件。
 
 ## 既定にしたこと（変えられる）
 

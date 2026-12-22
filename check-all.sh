@@ -39,6 +39,7 @@ run lean-union-poly ok lean-union-poly lake build Poly lpoly test PolyProofs
 run lean-union-poly-prover ok lean-union-poly-prover lake build Dep ldep test DepProofs
 run lean-twelf ok lean-twelf lake build Twelf ltwelf test
 run lean-union-dependent ok lean-union-dependent lake build UDep ludep test mercbench mercgen UDepProofs
+run lean-union-dependent-fp ok lean-union-dependent-fp lake build Fp lfp test
 run lean-union-dependent-fast-mercury ok lean-union-dependent-fast-mercury lake build
 
 # ビルドした実行ファイルを直接走らせるので、同時に走らせてよい
@@ -56,7 +57,7 @@ bin=.lake/build/bin
     done
   fi
   for d in lean-mixfix lean-mixfix-schema lean-prolog lean-prolog-fast lean-union \
-           lean-union-poly lean-union-poly-prover lean-twelf lean-union-dependent; do
+           lean-union-poly lean-union-poly-prover lean-twelf lean-union-dependent lean-union-dependent-fp; do
     echo "$d/test ok $d $bin/test"
   done
   t=../docs/tutorial
@@ -68,6 +69,7 @@ bin=.lake/build/bin
   echo "どこからでも/ldep ok docs/tutorial ../../lean-union-poly-prover/$bin/ldep add4.mf"
   echo "どこからでも/ltwelf ok . lean-twelf/$bin/ltwelf lean-twelf/examples/nat.mf"
   echo "どこからでも/ludep ok . lean-union-dependent/$bin/ludep lean-union-dependent/examples/copl/ml1.mf"
+  echo "どこからでも/lfp ok . lean-union-dependent-fp/$bin/lfp lean-union-dependent-fp/examples/nat.mf"
   echo "どこからでも/mixfix ok . lean-mixfix/$bin/mixfix lean-mixfix/examples/operand.mf"
   echo "tutorial/add3 ok lean-union $bin/lunion $t/add3.mf"
   echo "tutorial/add3-bad ng lean-union $bin/lunion $t/add3-bad.mf"

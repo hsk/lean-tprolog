@@ -1,0 +1,4 @@
+-- 等式で書く関数型言語の宣言。`#use fp` で読む。
+-- 型、判断、規則、述語の書き方は udep と同じ（../lean-union-dependent/lib/udep.mf）。
+#use udep
+#op 2 none _=_                 -- 等式   s[M] + N = s[M + N]

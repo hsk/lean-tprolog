@@ -473,16 +473,22 @@ def Source.showNums (src : Source) (t : Term) : Term :=
   | some (z, s) => UDep.showNums z s t
   | none => t
 
-def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
+/-- 取り込みをつなぎ、数を開いた木の列まで読む。`use` は、`#use` を忘れた時に勧める名前。 -/
+def readTrees (text : String) (files : List (String × String)) (use : String := "udep") :
+    Except Error (Ops × List Tree × Option (String × String)) := do
   let (_, ops0, trees0) ← readImports files (importNames text) [] [] []
   -- `#import` で取り込んだファイルが `#use` していることもある
-  let hint := if (importNames text).isEmpty then useHint "udep" text else id
+  let hint := if (importNames text).isEmpty then useHint use text else id
   let (ops, trees) ← (readProgram (hideImports text) ops0 (fun n => List.lookup n files)).mapError hint
   let trees := (trees0 ++ trees).map symOps
   let nums := if trees.any hasNum then numNames trees else none
   let trees := match nums with
     | some (z, s) => trees.map (expandNums z s)
     | none => trees
+  return (ops, trees, nums)
+
+/-- 読んだ木の列から、型、規則、節を組み立てる。 -/
+def buildSource (ops : Ops) (trees : List Tree) (nums : Option (String × String)) : Except Error Source := do
   let raw ← trees.foldlM addItem {}
   let mut env := raw.src.env
   -- 値の型の選択肢（構成子の形か、型の名前）
@@ -515,5 +521,9 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
   env := { env with sigs }
   let rules := env.ktors.map ruleClause
   return { raw.src with env, ops, rules, clauses, queries, nums }
+
+def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
+  let (ops, trees, nums) ← readTrees text files
+  buildSource ops trees nums
 
 end UDep

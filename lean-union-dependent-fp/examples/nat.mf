@@ -1,0 +1,40 @@
+-- 自然数とリスト。等式で書いた関数
+#use fp
+#op 65 left _+_
+#op 70 left _*_
+#op 60 right _++_
+
+nat ::= z | s[nat]
+list[T] ::= nil | cons[T, list[T]]
+
+_+_ :: nat, nat -> nat
+z + N = N
+s[M] + N = s[M + N]
+
+_*_ :: nat, nat -> nat
+z * N = z
+s[M] * N = N + M * N
+
+_++_ :: list[A], list[A] -> list[A]
+nil ++ K = K
+cons[X, L] ++ K = cons[X, L ++ K]
+
+rev :: list[A] -> list[A]
+rev[nil] = nil
+rev[cons[X, L]] = rev[L] ++ cons[X, nil]
+
+fact :: nat -> nat
+fact[z] = 1
+fact[s[N]] = s[N] * fact[N]
+
+-- タグのない union は、包まずに構成子で場合分けする
+size :: nat | list[nat] -> nat
+size[z] = z
+size[s[N]] = s[N]
+size[nil] = z
+size[cons[X, L]] = s[size[L]]
+
+?- 1 + 2 * 3
+?- rev[cons[1, cons[2, cons[3, nil]]]]
+?- fact[4]
+?- size[5] + size[cons[7, cons[8, nil]]]

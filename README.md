@@ -51,7 +51,7 @@ cd lean-tprolog/lean-prolog
 lake exe lprolog ../docs/tutorial/add1.mf
 ```
 
-普段使うなら、一番上で `./install.sh` を実行する。コマンド（`lprolog` `lunion` `lpoly` `ldep` `ludep`）へのリンクを `~/.local/bin` に置くので、どこでも `lprolog my.mf` で動く。
+普段使うなら、一番上で `./install.sh` を実行する。コマンド（`lprolog` `lunion` `lpoly` `ldep` `ludep` `lfp`）へのリンクを `~/.local/bin` に置くので、どこでも `lprolog my.mf` で動く。
 
 ```
 eval[I, I] :- integer[I]
@@ -102,7 +102,7 @@ union 型と依存型を持つ論理型言語を、段階的に作る。
 [lean-twelf](lean-twelf/) は、5 段目の土台にした試作（タグ付きの依存型）。
 [lean-union-poly](lean-union-poly/) は、3 段目に型の引数（`list[a]`）と多相を足したもの。
 
-[lean-union-dependent-fp](lean-union-dependent-fp/) は、5 段目の型を使う関数型言語の計画（コードはまだない）。
+[lean-union-dependent-fp](lean-union-dependent-fp/) は、5 段目の型を使う関数型言語（`lfp`）。等式で書いた関数を述語に翻訳する。1 階の関数まで動く。
 
 `-fast` の付くフォルダは、その段の高速化を調べる所。
 

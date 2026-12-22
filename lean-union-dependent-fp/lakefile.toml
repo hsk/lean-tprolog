@@ -1,0 +1,18 @@
+name = "union-dependent-fp"
+defaultTargets = ["Fp", "lfp"]
+testDriver = "test"
+
+[[require]]
+name = "union-dependent"
+path = "../lean-union-dependent"
+
+[[lean_lib]]
+name = "Fp"
+
+[[lean_exe]]
+name = "lfp"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

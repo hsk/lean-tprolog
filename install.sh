@@ -11,7 +11,8 @@ mkdir -p "$bin"
 bin=$(cd "$bin" && pwd)
 # lprolog は速い実行系の版（答えは lean-prolog の版と同じ）
 for x in lean-prolog-fast-mercury:lprolog lean-union:lunion lean-union-poly:lpoly \
-         lean-union-poly-prover:ldep lean-union-dependent:ludep; do
+         lean-union-poly-prover:ldep lean-union-dependent:ludep \
+         lean-union-dependent-fp:lfp; do
   dir=${x%%:*} name=${x##*:}
   to=$root/$dir/.lake/build/bin/$name
   # ほかのものと同じ名前なら、上書きしない

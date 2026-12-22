@@ -1,0 +1,30 @@
+-- 型が値に依存する関数は、証明になる
+#use fp
+
+nat ::= z | s[nat]
+
+type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[z]
+
+odd[N]
+---------------- evS
+even[s[N]]
+
+even[N]
+---------------- odS
+odd[s[N]]
+
+flip :: D : even[N] | odd[N] -> even[s[N]] | odd[s[N]]
+flip[evZ] = odS[evZ]
+flip[evS[D]] = odS[evS[D]]
+flip[odS[D]] = evS[odS[D]]
+
+evenOrOdd :: N : nat -> even[N] | odd[N]
+evenOrOdd[z] = evZ
+evenOrOdd[s[M]] = flip[evenOrOdd[M]]
+
+?- evenOrOdd[3]
+?- even[4]
