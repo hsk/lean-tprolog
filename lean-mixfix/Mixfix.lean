@@ -4,3 +4,4 @@ import Mixfix.Ops
 import Mixfix.Parser
 import Mixfix.Printer
 import Mixfix.Literal
+import Mixfix.Files

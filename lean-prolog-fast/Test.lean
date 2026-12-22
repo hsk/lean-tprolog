@@ -7,7 +7,7 @@ lean-prolog の例の問い合わせを、素直な版（`Prolog.solve`）と速
 答えが同じ順に同じであることを比べる。変数の番号は違ってよい（出てきた順に振り直して比べる）。
 素直な版がエラーになる問い合わせと、速い版でまだ使えない組み込みを使う問い合わせは飛ばす。
 -/
-open Prolog
+open Prolog Mixfix
 
 def loadProlog (path : String) : IO Source := do
   let text ← IO.FS.readFile path

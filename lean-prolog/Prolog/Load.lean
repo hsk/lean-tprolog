@@ -155,20 +155,6 @@ def checkClause (m : Modes) (c : Clause) : Except String Unit := do
 
 /-! ## 読み込み -/
 
-/-- `#use` で使うファイルを、`dirs` の順に探して集める。 -/
-partial def collectUsed (dirs : List System.FilePath) (found : List (String × String))
-    (src : String) : IO (List (String × String)) := do
-  let mut found := found
-  for name in usedNamesText src do
-    if found.any (·.1 == name) then continue
-    for dir in dirs do
-      let path := dir / s!"{name}.mf"
-      if ← path.pathExists then
-        let text ← IO.FS.readFile path
-        found ← collectUsed dirs ((name, text) :: found) text
-        break
-  return found
-
 /-- 最初から使える述語。同じ名前と引数の数の節をファイルに書けば、そちらだけが使われる。 -/
 def prelude' : String :=
   "#use prolog

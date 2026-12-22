@@ -18,7 +18,7 @@ cd ../lean-union && lake build
 cd ../lean-union-poly-prover && lake build
 ```
 
-実行は、それぞれのフォルダで行う（`lib` を、実行したフォルダから探すため）。
+`lake exe` は、それぞれのフォルダで行う。できた実行ファイル（`lean-prolog/.lake/build/bin/lprolog` など）は、どのフォルダからでも呼べる。
 
 ## 1. 書いて動かす
 

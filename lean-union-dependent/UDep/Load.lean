@@ -413,7 +413,7 @@ partial def readImports (files : List (String × String)) (names : List String)
 `#import` のファイルは `import:名前` で引く。 -/
 partial def collectFiles (dir : System.FilePath) (dirs : List System.FilePath) (text : String) :
     IO (List (String × String)) := do
-  let mut files ← Prolog.collectUsed dirs [] ("#use udep\n" ++ text)
+  let mut files ← collectUsed dirs [] ("#use udep\n" ++ text)
   let mut todo := importNames text
   while !todo.isEmpty do
     let n := todo.head!
@@ -423,7 +423,7 @@ partial def collectFiles (dir : System.FilePath) (dirs : List System.FilePath) (
     if ← path.pathExists then
       let t ← IO.FS.readFile path
       files := ("import:" ++ n, t) :: files
-      for (k, v) in ← Prolog.collectUsed dirs [] t do
+      for (k, v) in ← collectUsed dirs [] t do
         unless files.any (·.1 == k) do files := (k, v) :: files
       todo := todo ++ importNames t
   return files

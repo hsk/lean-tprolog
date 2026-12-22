@@ -61,6 +61,14 @@ bin=.lake/build/bin
   done
   t=../docs/tutorial
   for f in add1 add2 hello; do echo "tutorial/$f ok lean-prolog $bin/lprolog $t/$f.mf"; done
+  # ほかのフォルダから呼んでも `lib` が見つかること
+  echo "どこからでも/lprolog ok docs/tutorial ../../lean-prolog/$bin/lprolog add1.mf"
+  echo "どこからでも/lunion ok docs/tutorial ../../lean-union/$bin/lunion add3.mf"
+  echo "どこからでも/lpoly ok docs/tutorial ../../lean-union-poly/$bin/lpoly hello-typed.mf"
+  echo "どこからでも/ldep ok docs/tutorial ../../lean-union-poly-prover/$bin/ldep add4.mf"
+  echo "どこからでも/ltwelf ok . lean-twelf/$bin/ltwelf lean-twelf/examples/nat.mf"
+  echo "どこからでも/ludep ok . lean-union-dependent/$bin/ludep lean-union-dependent/examples/copl/ml1.mf"
+  echo "どこからでも/mixfix ok . lean-mixfix/$bin/mixfix lean-mixfix/examples/operand.mf"
   echo "tutorial/add3 ok lean-union $bin/lunion $t/add3.mf"
   echo "tutorial/add3-bad ng lean-union $bin/lunion $t/add3-bad.mf"
   echo "tutorial/hello-typed ok lean-union-poly $bin/lpoly $t/hello-typed.mf"
