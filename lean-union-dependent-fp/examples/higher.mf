@@ -1,0 +1,77 @@
+-- 高階の関数: 関数を入力で受け取り、名前、部分適用、fun で渡す
+#use fp
+#op 65 left _+_
+#op 50 none _<_
+
+nat ::= z | s[nat]
+list[T] ::= nil | cons[T, list[T]]
+bool ::= true | false
+
+_+_ :: nat, nat -> nat
+z + N = N
+s[M] + N = s[M + N]
+
+_<_ :: nat, nat -> bool
+M < z = false
+z < s[N] = true
+s[M] < s[N] = M < N
+
+map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+
+filter :: F : (A -> bool), L : list[A] -> list[A]
+filter[F, nil] = nil
+filter[F, cons[X, L]] = if F[X] then cons[X, filter[F, L]] else filter[F, L]
+
+foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil] = Z
+foldr[F, Z, cons[X, L]] = F[X, foldr[F, Z, L]]
+
+-- fun は、外の変数 N を使える
+addAll :: N : nat, L : list[nat] -> list[nat]
+addAll[N, L] = map[fun X => X + N, L]
+
+-- `N + _` は fun X => N + X と同じ。演算子そのものは `_+_`
+addAll2 :: N : nat, L : list[nat] -> list[nat]
+addAll2[N, L] = map[N + _, L]
+
+sum :: L : list[nat] -> nat
+sum[L] = foldr[_+_, 0, L]
+
+append :: L : list[A], K : list[A] -> list[A]
+append[L, K] = foldr[fun X R => cons[X, R], K, L]
+
+-- 初めの値が nil なので、R の型は結果の型 list[A] から決まる
+rev :: L : list[A] -> list[A]
+rev[L] = foldr[fun X R => append[R, cons[X, nil]], nil, L]
+
+-- 受け取った関数を、ほかの関数に渡す
+mapTwice :: F : (A -> A), L : list[A] -> list[A]
+mapTwice[F, L] = map[F, map[F, L]]
+
+-- fun の中の fun、let で名前を付けた fun
+table :: L : list[nat], K : list[nat] -> list[list[nat]]
+table[L, K] = map[fun X => map[fun Y => X + Y, K], L]
+
+compose :: G : (B -> C), F : (A -> B), X : A -> C
+compose[G, F, X] = G[F[X]]
+
+twice :: N : nat -> nat
+twice[N] = let F = fun X => X + N in compose[F, fun X => F[X] + 1, N]
+
+-- 場合分けのある fun。結果の型は union になる
+kinds :: L : list[nat] -> list[(bool | nat)]
+kinds[L] = map[fun X => (case X of z => true | s[N] => N), L]
+
+?- addAll[1, cons[1, cons[2, nil]]]
+?- addAll2[3, cons[1, cons[2, nil]]]
+?- sum[cons[1, cons[2, cons[3, nil]]]]
+?- append[cons[1, nil], cons[2, nil]]
+?- mapTwice[s, cons[1, nil]]
+?- table[cons[1, cons[2, nil]], cons[10, nil]]
+?- twice[2]
+?- kinds[cons[0, cons[3, nil]]]
+?- filter[fun X => X < 3, cons[1, cons[5, cons[2, nil]]]]
+?- if 1 < 2 then map[map[s], cons[cons[1, nil], nil]] else nil
+?- rev[cons[1, cons[2, cons[3, nil]]]]

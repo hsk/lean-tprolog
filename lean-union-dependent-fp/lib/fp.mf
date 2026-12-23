@@ -5,4 +5,5 @@
 #op 12 right _=>_              -- 場合   case E of z => A | s[N] => B
 #op 13 case _ of _:10          -- 最後の穴は `|` より後ろも読む
 #op 13 if _ then _ else _:13
+#op 13 fun _:12                -- fun X Y => E（`X Y => E` は穴の中の場合）
 #op 13 let _ in _:13           -- let X = E in B（`X = E` は穴の中の等式）

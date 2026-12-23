@@ -27,10 +27,30 @@ inductive Exp where
   | var (x : Nat)
   /-- 構成子か、関数の呼び出し（`call`）。`src` は元の式。 -/
   | app (call : Bool) (name : String) (args : List Exp) (src : Tree)
+  /-- 関数を表す変数の呼び出し `F[X]`。 -/
+  | apply (f : Nat) (args : List Exp) (src : Tree)
+  /-- 入力の先頭だけを渡した、関数か構成子（`inc`、`plus[N]`）。 -/
+  | part (name : String) (args : List Exp) (src : Tree)
+  /-- `fun X Y => body`。入力ごとに、パターンと、書いてあれば型。`id` は場合の通し番号。 -/
+  | lam (ps : List (Term × Option Term)) (body : Exp) (id : Nat) (src : Tree)
+  /-- 計算の済んだ値。 -/
+  | val (t : Term)
   | letE (x : Nat) (e body : Exp)
   /-- `what` は `case` か `if`。場合ごとに、パターン、式、通し番号（書いた場所を表す）。 -/
   | caseE (what : String) (pos : Pos) (e : Exp) (arms : List (Term × Exp × Nat))
   deriving Inhabited
+
+/-- 関数の値。計算の途中にだけあり、項の中では `#fun` に番号を付けた名前で表す（`CS.funs`）。関数を受け取る
+入力に渡す所で、述語の名前、部分適用、`fun` から作った補助の関数のどれかに直す。 -/
+inductive FunV where
+  /-- 入力の先頭を渡した、関数か構成子。 -/
+  | part (name : String) (args : List Term) (src : Tree)
+  /-- 入力の先頭を渡した、関数を表す変数。`rest` は残りの入力の数。 -/
+  | var (f : Nat) (args : List Term) (rest : Nat) (src : Tree)
+  | lam (ps : List (Term × Option Term)) (body : Exp) (id : Nat) (src : Tree)
+
+def FunV.src : FunV → Tree
+  | .part _ _ s | .var _ _ _ s | .lam _ _ _ s => s
 
 /-- 作っている途中の節。項は `σ` で置き換えて読む。 -/
 structure Ctx where
@@ -61,6 +81,11 @@ structure CS where
   /-- 今の関数と、補助の関数がどの関数のものか。 -/
   cur : String × Nat := ("", 0)
   curOuts : Nat := 1
+  /-- 今作っている述語の出力の型を、まだ知らない（節ができてから推論する）。 -/
+  unknown : Bool := false
+  funs : Array FunV := #[]
+  /-- `fun` から作った関数の数。 -/
+  lams : Nat := 0
   origin : List (String × (String × Nat)) := []
   /-- `case` の場合の場所と、どれかの入力が届いた番号。 -/
   arms : Array Pos := #[]
@@ -122,6 +147,7 @@ partial def pattern (ann : Bool) (bound : List (String × Nat)) (t : Tree) : C (
         if let some i := bound.lookup n then return (.var i, bound)
         let i ← newVar n
         return (.var i, (n, i) :: bound)
+      if isVarName n then failAt sp.start s!"パターンの中では、関数 '{n}' を呼べません"
       if ns.isKeyword n cs.length then failAt sp.start "この形はパターンに書けません"
       if let some f := ns.fn? n cs.length then
         failAt sp.start s!"パターンの中では、関数 '{f.name}' を呼べません"
@@ -136,6 +162,19 @@ partial def pattern (ann : Bool) (bound : List (String × Nat)) (t : Tree) : C (
       bound := b
     return (.node (some sp) l as, bound)
 
+/-- `fun` の入力に書いた型。大文字の名前は、値の変数か、今の関数の型の変数。 -/
+partial def tyTerm (env : List (String × Nat)) : Tree → C Term
+  | .node sp (.sym n) [] => return match env.lookup n with
+    | some i => .var i
+    | none => .node (some sp) (.sym n) []
+  | .node sp (.mix "_->_") _ => failAt sp.start "fun の入力に、関数の型はまだ書けません"
+  | .node sp l cs => return .node (some sp) l (← cs.mapM (tyTerm env))
+
+/-- `X Y Z` の並び。 -/
+partial def spaced : Tree → List Tree
+  | .node _ (.mix "__") [a, b] => spaced a ++ [b]
+  | t => [t]
+
 partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
   let ns := (← read).ns
   let bad {α} (p : Tree) (msg : String) : C α := failAt p.ann.start msg
@@ -149,9 +188,7 @@ partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
       b := b'
     let p' := tup ps
     let e' ← expr (b ++ env) e
-    let id := (← get).arms.size
-    modify fun s => { s with arms := s.arms.push p.ann.start }
-    return (p', e', id)
+    return (p', e', ← newArm p.ann.start)
   match t with
   | .node sp (.sym n) cs =>
     if ns.isKeyword n cs.length then
@@ -182,18 +219,51 @@ partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
           | .node _ (.sym "_=>_") [p, e] => arm p e
           | a => bad a "case の場合は、パターン => 式 の形にします（場合の式の中の case は括弧に入れます）"
         return .caseE "case" sp.start e' as'
+      | "fun_", [.node _ (.sym "_=>_") [xs, e]] =>
+        let mut ps := []
+        let mut b := []
+        for x in spaced xs do
+          noCallC ns x
+          let (p, ty) ← match x with
+            | .node _ (.mix "_:_") [p, ty] => pure (p, some (← tyTerm env ty))
+            | p => pure (p, none)
+          let (p', b') ← pattern false b p
+          ps := ps ++ [(p', ty)]
+          b := b'
+        let id ← newArm xs.ann.start
+        return .lam ps (← expr (b ++ env) e) id t
+      | "fun_", _ => bad t "無名関数は、fun X => 式 か fun X Y => 式 の形にします"
       | _, _ => bad t "この形は式の中に書けません"
-    if isVarName n || n == "_" then
-      if !cs.isEmpty then bad t s!"変数 '{n}' を関数として呼ぶことは、まだできません（段 4）"
-      if n == "_" then bad t "等式の右に '_' は書けません"
-      let some i := env.lookup n | bad t s!"右辺の変数 '{n}' が左辺にありません"
-      return .var i
+    if n == "_" && cs.isEmpty then bad t "等式の右に '_' は書けません"
     for c in cs do if (UDep.commas c).length > 1 then bad c tupleMsg
-    let as ← cs.mapM (expr env)
+    -- `N + _` は、`_` を入力に取る関数
+    let mut holes := []
+    let mut as := []
+    for c in cs do
+      if isHole c then
+        let h ← newVar "X"
+        holes := holes ++ [h]
+        as := as ++ [.var h]
+      else as := as ++ [← expr env c]
     let call := (ns.fn? n cs.length).isSome
-    unless call do
-      if let some e := badUse ns n cs.length then bad t e
-    return .app call n as t
+    let whole ← if isVarName n then do
+        let some i := env.lookup n | bad t s!"右辺の変数 '{n}' が左辺にありません"
+        pure (if cs.isEmpty then .var i else .apply i as t)
+      else do
+        let rule := match (← get).env.ktor? n with
+          | some k => k.isRule && cs.length < k.args.length
+          | none => false
+        if ns.partialUse n cs.length || rule then
+          if !holes.isEmpty then bad t s!"'{n}' の入力の数が足りません"
+          return .part n as t
+        unless call do
+          if let some e := badUse ns n cs.length then bad t e
+        pure (.app call n as t)
+    if holes.isEmpty then return whole
+    -- `_` が後ろにだけ並ぶなら、補助の関数は要らない
+    let given := cs.length - holes.length
+    if !isVarName n && (cs.take given).all (!isHole ·) then return .part n (as.take given) t
+    return .lam (holes.map (.var ·, none)) whole (← newArm sp.start) t
   | .node _ (.mix "_,_") _ =>
     let ts := UDep.commas t
     -- `let X = E in A, B` は `(let X = E in A), B` と読まれる
@@ -208,6 +278,10 @@ partial def expr (env : List (String × Nat)) (t : Tree) : C Exp := do
   | .node _ (.mix p) _ => bad t s!"'{p}' は式の中に書けません"
   | _ => bad t "この形は式の中に書けません"
 where
+  newArm (p : Pos) : C Nat := do
+    let id := (← get).arms.size
+    modify fun s => { s with arms := s.arms.push p }
+    return id
   noCallC (ns : Names) (p : Tree) : C Unit := do
     if let some (.node sp (.sym n) _) := findCall ns p then
       failAt sp.start s!"パターンの中では、関数 '{n}' を呼べません"
@@ -232,18 +306,16 @@ def clauseNames (σ : List (Nat × Term)) (ts : List Term) (more : List Nat := [
   return (List.range s.names.size).map fun i =>
     if vs.contains i then (alias.lookup i).getD s.names[i]! else ""
 
-/-- 今までのゴールの後の、型の状態。`outs` は、結果を表す変数。 -/
-def typing (c : Ctx) (goals : Bool) (outs? : Option (List Nat) := none) : C (List (UDep.ISig × St)) := do
-  let s ← get
-  let ids := outs?.getD ((List.range s.curOuts).map (s.names.size + ·))
-  let outs := ids.map Term.var
-  let head := c.head outs
-  let body := if goals then c.goals.map (resolve c.σ) else []
-  let names ← clauseNames c.σ (head :: body) s.impl
-  let x : UDep.Ctx := { env := s.env, ops := (← read).ops, self := 0,
-                        c := { head, body, names := names ++ (List.range s.curOuts).map (fun _ => ""), line := c.line } }
-  let some p := UDep.sigOf s.env head | throw s!"{c.line} 行の節: '{c.name}' の型がありません"
-  let ins := c.ins.map (resolve c.σ)
+def ctxOf (c : UDep.PClause) : C UDep.Ctx := return { env := (← get).env, ops := (← read).ops, self := 0, c }
+
+/-- 節の本体の後の、型の状態。初めの `nIns` 個が入力。 -/
+def typingClause (d : UDep.PClause) (nIns : Nat) : C (List (UDep.ISig × St)) := do
+  let x ← ctxOf d
+  let some p := UDep.sigOf x.env d.head | throw s!"{d.line} 行の節: 型がありません"
+  let .node _ _ as := d.head | throw s!"{d.line} 行の節: 頭が関数ではありません"
+  let ins := as.take nIns
+  let outs := as.drop nIns
+  let body := d.body
   let hs ← UDep.checkHead x p ins outs
   let mut res := []
   for ((ps, _), h) in hs do
@@ -255,6 +327,15 @@ def typing (c : Ctx) (goals : Bool) (outs? : Option (List Nat) := none) : C (Lis
       used := u
     res := res ++ cur.map fun (_, st) => (ps, st)
   return res
+
+/-- 今までのゴールの後の、型の状態。`outs` は、結果を表す変数。 -/
+def typing (c : Ctx) (goals : Bool) (outs? : Option (List Nat) := none) : C (List (UDep.ISig × St)) := do
+  let s ← get
+  let ids := outs?.getD ((List.range s.curOuts).map (s.names.size + ·))
+  let head := c.head (ids.map Term.var)
+  let body := if goals then c.goals.map (resolve c.σ) else []
+  let names ← clauseNames c.σ (head :: body) s.impl
+  typingClause { head, body, names := names ++ (List.range s.curOuts).map (fun _ => ""), line := c.line } c.ins.length
 
 /-! ## 上から順に試す -/
 
@@ -307,6 +388,121 @@ partial def subtract (err : String → C Unit) (v p : Term) (c : Ctx) : C (List 
       err "前の場合に同じ変数が 2 度あり、残りの場合を分けられません"
     return []
 
+/-! ## 関数の値 -/
+
+/-- 関数の値を表す項。 -/
+def newFun (f : FunV) : C Term := do
+  let n := (← get).funs.size
+  modify fun s => { s with funs := s.funs.push f }
+  return .node none (.sym s!"#fun{n}") []
+
+def funOf (c : Ctx) (t : Term) : C (Option FunV) := do
+  match walk c.σ t with
+  | .node _ (.sym n) [] =>
+    let fs := (← get).funs
+    return if n.startsWith "#fun" then (n.drop 4).toNat?.bind (fs[·]?) else none
+  | _ => return none
+
+def noFun (c : Ctx) (t : Term) (msg : String) : C Unit := do
+  if let some f ← funOf c t then failAt f.src.ann.start msg
+
+def dataMsg : String := "関数を、データに入れることや場合に分けることは、まだできません（段 5）。渡せるのは、関数を受け取る入力だけです"
+
+/-- 式の中で決まる変数。 -/
+partial def Exp.binders : Exp → List Nat
+  | .var _ | .val _ => []
+  | .app _ _ as _ | .apply _ as _ | .part _ as _ => as.flatMap binders
+  | .lam ps e _ _ => ps.flatMap (·.1.vars) ++ e.binders
+  | .letE x a b => x :: (a.binders ++ b.binders)
+  | .caseE _ _ e arms => e.binders ++ arms.flatMap fun (p, e, _) => p.vars ++ e.binders
+
+partial def Exp.rename (f : Nat → Nat) : Exp → Exp
+  | .var x => .var (f x)
+  | .val t => .val (t.sub (.var <| f ·))
+  | .app c n as s => .app c n (as.map (rename f)) s
+  | .apply x as s => .apply (f x) (as.map (rename f)) s
+  | .part n as s => .part n (as.map (rename f)) s
+  | .lam ps e i s => .lam (ps.map fun (p, t) => (p.sub (.var <| f ·), t.map (·.sub (.var <| f ·)))) (e.rename f) i s
+  | .letE x a b => .letE (f x) (a.rename f) (b.rename f)
+  | .caseE w p e arms => .caseE w p (e.rename f) (arms.map fun (p, e, i) => (p.sub (.var <| f ·), e.rename f, i))
+
+/-- 同じ `fun` を 2 度使っても変数がぶつからないように、中で決まる変数を新しくする。 -/
+def freshLam (ps : List (Term × Option Term)) (body : Exp) : C (List (Term × Option Term) × Exp) := do
+  let old := (ps.flatMap (·.1.vars) ++ body.binders).eraseDups
+  let new ← old.mapM fun x => do newVar ((← get).names[x]!)
+  let m := old.zip new
+  let f (x : Nat) := (m.lookup x).getD x
+  return (ps.map fun (p, t) => (p.sub (.var <| f ·), t), body.rename f)
+
+/-- そのまま述語の値として渡せる形（変数か、述語の名前と先頭の入力）。だめなら、補助の関数が要る。 -/
+partial def direct? (c : Ctx) (t : Term) : C (Option Term) := do
+  match ← funOf c t with
+  | none => return some (resolve c.σ t)
+  | some (.part n as src) =>
+    unless (← read).ns.fns.any (·.name == n) do return none
+    let as' ← as.mapM (direct? c)
+    if as'.all (·.isSome) then return some (.node (some src.ann) (.sym n) (as'.filterMap id)) else return none
+  | some _ => return none
+
+/-- 呼ぶ相手。関数の名前か、関数を表す変数。 -/
+inductive Callee where
+  | fn (q : Sig)
+  | var (f : Nat)
+
+/-- まだ直していない関数の値が渡される入力の、型の候補（単一化の後の形）。すぐ渡せる入力の型と、`tail` なら
+今の関数の結果の型から決める。`known` 以上の番号は型付けの中の変数で、値の決まっていないものを一緒に返す。 -/
+def expected (c : Ctx) (callee : Callee) (what : String) (vs : List (Term × Option Term))
+    (anns : List (List (Option Term))) (tail : Bool) : C (List (List Term × List Nat)) := do
+  let env := (← get).env
+  let hint := tail && !(← get).unknown
+  let some (ps, st) := (← typing c true).head? | return []
+  let x ← ctxOf { head := .var 0, body := [], names := (← get).names.toList, line := c.line }
+  let types : UDep.M (List (Option Term × Term) × List (Option Term × Term)) := do
+    match callee with
+    | .fn q =>
+      let q ← UDep.instSig q
+      let f (a : Arg) := (a.binder.map Term.var, a.ty)
+      return (q.ins.map f, q.outs.map f)
+    | .var y =>
+      let s ← UDep.M.get
+      let some pt := (UDep.typeOf? s y).bind fun T => UDep.predTy? (resolve s.σ T) | UDep.M.fail
+      let pt := pt.freshen (← UDep.newVars pt.locals.length)
+      return (pt.ins, pt.outs)
+  let isVar : Term → Bool := fun | .var _ => true | _ => false
+  let prep : UDep.M (List (Option Term × Term) × List (Option Term × Term)) := do
+    let (ins, outs) ← types
+    for ((b, _), (_, d)) in ins.zip vs do
+      if let (some b, some d) := (b, d) then UDep.unify b d
+    return (ins, outs)
+  -- すぐ渡せる入力を、変数、構成子の順に調べる
+  let some ((ins, outs), st) := (prep st).head? | throw s!"{c.line} 行の節: {what} が呼べません"
+  let known := (ins.zip vs).filterMap fun ((_, T), (_, d)) => d.map (·, T)
+  let mut sts := [st]
+  for (d, T) in known.filter (isVar ·.1) ++ known.filter (!isVar ·.1) do
+    let next := sts.flatMap fun s => (UDep.check env .body (UDep.fuelOf d) d T s).map (·.2)
+    if next.isEmpty then throw (UDep.explain x s!"{what} の入力" d T (sts.headD st))
+    sts := next
+  -- `fun (X : nat) => ..` の型
+  let annotate : UDep.M Unit := do
+    for ((_, T), as) in ins.zip anns do
+      let s ← UDep.M.get
+      if let some pt := UDep.predTy? (resolve s.σ T) then
+        for ((_, U), a) in pt.ins.zip as do if let some a := a then UDep.unify U a
+  sts := sts.flatMap fun s => (annotate s).map (·.2)
+  if sts.isEmpty then throw s!"{c.line} 行の節: {what} に渡す fun の入力の型が、書いた型と合いません"
+  -- 結果の型が合うように決める。合わない時は、後で検査器が断る
+  if hint && outs.length == ps.outs.length then
+    let fit : UDep.M Unit := do
+      for ((b, T), a) in outs.zip ps.outs do
+        if let (some b, some b') := (b, a.binder) then UDep.unify b (.var b')
+        UDep.sub env 40 [] T a.ty
+    let fitted := sts.flatMap fun s => (fit s).map (·.2)
+    if !fitted.isEmpty then sts := fitted
+  let cands := (sts.take 50).map fun s =>
+    let Ts := ins.map fun (_, T) => resolve s.σ T
+    (Ts, (Ts.flatMap Term.vars).eraseDups.filter fun v => v ≥ s.flexFrom)
+  return (cands.foldl (fun acc c => if acc.any fun d => Term.same.sameList d.1 c.1 then acc else acc ++ [c]) []).take 8
+
 /-! ## 節を作る -/
 
 def emit (c : Ctx) (out : Term) : C Unit := do
@@ -314,6 +510,7 @@ def emit (c : Ctx) (out : Term) : C Unit := do
   let want := (← get).curOuts
   unless outs.length == want do
     throw s!"{c.line} 行の節: 結果は {want} 個ですが、{outs.length} 個あります"
+  for o in outs do noFun c o "関数を返すことは、まだできません（段 5）。入力を渡して値にします"
   let head := c.head outs
   let body := c.goals.map (resolve c.σ)
   let names ← clauseNames c.σ (head :: body)
@@ -336,7 +533,8 @@ def auxSig (name : String) (packs : List Term) (keep : List Nat) (tys : List (Na
   let s ← get
   let ins := keep.filterMap fun x => (tys.lookup x).map (x, ·)
   let ts := packs ++ ins.map (·.2) ++ res.map (·.2)
-  let vs := (keep ++ res.map (·.1) ++ ts.flatMap Term.vars).eraseDups
+  -- 使わない変数を型に残すと、述語として渡す時に、値が決まらない変数になる
+  let vs := (keep ++ ts.flatMap Term.vars).eraseDups
   let consts := (ts.flatMap tyConsts).eraseDups
   let cm := consts.zipIdx.map fun (n, i) => (n, vs.length + i)
   let ren (t : Term) := (t.sub fun v => .var ((vs.idxOf? v).getD 0)) |> constsToVars cm
@@ -392,28 +590,111 @@ def packs (name : String) (ins : List Term) (tys : List (Nat × Term)) (res : Li
     out := out ++ [(t, .node none (.sym d) (free.map .var ++ consts.map fun n => .node none (.sym n) []))]
   return out
 
+/-- 今までに計算した変数と、その型。`sts` は型の付け方。 -/
+def scopeTypes (c : Ctx) (sts : List (UDep.ISig × St)) : C (List Nat × List (Nat × Term)) := do
+  let goals := c.goals.map (resolve c.σ)
+  let scope := (((c.ins.map (resolve c.σ)).map UDep.stripAnn ++ goals).flatMap Term.vars ++ (← get).impl).eraseDups
+  let tys := scope.filterMap fun x =>
+    match sts.filterMap fun (_, st) => (UDep.typeOf? st x).map (resolve st.σ) with
+    | [] => none
+    | ts => some (x, unionOf ts)
+  return (scope.filter fun x => (tys.lookup x).isSome, tys)
+where
+  -- 頭の型の付け方がいくつもあれば、型はその union（関数の型は、付け方ごとに局所の変数の番号が違うだけ）
+  unionOf (ts : List Term) : Term := match ts.find? fun t => (UDep.predTy? t).isSome with
+    | some t => t
+    | none => UDep.mkUnion (ts.foldl (fun acc t => if acc.any (·.same t) then acc else acc ++ [t]) [])
+
+/-- 型付けの中で作られた変数（`known` 以上）を、ここの番号の変数にする。 -/
+def adopt (known : Nat) (ts : List Term) : C (List Term) := do
+  let vs := (ts.flatMap Term.vars).eraseDups.filter (· ≥ known)
+  let ws ← vs.mapM fun _ => newVar "I"
+  let m := vs.zip ws
+  return ts.map (·.sub fun v => .var ((m.lookup v).getD v))
+
+/-- できた節から、述語 `name` の出力の型を推論する。節ごとの型の union。 -/
+def inferOuts (name : String) (nOuts : Nat) (pos : Pos) (what : String) : C (List Term) := do
+  let env := (← get).env
+  let ds := (← get).out.reverse.filter fun d => UDep.symName d.head == some name
+  -- 出力ごとに、値と、その型付けの状態と、型
+  let mut found : List (List (Term × St × Term)) := (List.range nOuts).map fun _ => []
+  for d in ds do
+    let .node _ _ as := d.head | continue
+    let nIns := as.length - nOuts
+    for (_, st) in ← typingClause d nIns do
+      let mut next := []
+      for (t, old) in (as.drop nIns).zip found do
+        let fits (e : Term × St) (T : Term) := !(UDep.check env .body (UDep.fuelOf e.1) e.1 T e.2).isEmpty
+        let st := { st with flexFrom := st.next }
+        let r := (do let vs ← UDep.newVars 1
+                     discard (UDep.check env .body (UDep.fuelOf t) t vs.head!)
+                     return vs.head! : UDep.M Term) st
+        let some (v, st') := r.head? | failAt pos s!"{what}の結果の型が決まりません"
+        let T := resolve st'.σ v
+        let closed (T : Term) := T.vars.all (· < d.names.length)
+        if old.any fun (_, _, U) => closed U && fits (t, st) U then next := next ++ [old]
+        else
+          let old := if closed T then old.filter fun (u, su, _) => !fits (u, su) T else old
+          -- `closed` でない型の変数の番号は、後の節の番号とぶつからないようにする
+          let [T] ← adopt d.names.length [T] | continue
+          next := next ++ [old ++ [(t, st, T)]]
+      found := next
+  return found.map fun es => UDep.mkUnion (es.foldl (fun acc (_, _, t) => if acc.any (·.same t) then acc else acc ++ [t]) [])
+
+/-- 作った補助の関数の、使わなかった入力を落として、型を決める。`fixed` は `scope` の後の、落とさない入力。
+呼ぶ時に渡す変数を返す。 -/
+def finishAux (name : String) (packs : List Term) (scope fixed : List Nat) (tys res : List (Nat × Term))
+    (known : Nat) (pos : Pos) (before : List UDep.PClause) : C (List Nat) := do
+  let made := (← get).out
+  let k := packs.length
+  let mine (d : UDep.PClause) := UDep.symName d.head == some name
+  let argsOf : Term → List Term | .node _ _ as => as | _ => []
+  let used := scope.zipIdx.filterMap fun (x, j) =>
+    if (made.filter mine).all fun d => match (argsOf d.head)[k + j]? with
+        | some (.var y) => ((d.head :: d.body).flatMap Term.vars).count y == 1
+        | _ => false
+    then none else some x
+  let params := fixed.filterMap fun x => (tys.lookup x).map (x, ·)
+  let keep := closeKeep scope tys (res ++ params) used
+  let sig ← auxSig name packs (keep ++ fixed) tys res known pos
+  let drop (t : Term) : Term := match t with
+    | .node sp l as => .node sp l ((as.zipIdx.filter fun (_, j) => j < k || match scope[j - k]? with
+        | some x => keep.contains x
+        | none => true).map (·.1))
+    | t => t
+  modify fun s => { s with env := setSig s.env sig,
+                           out := made.map (fun d => if mine d then { d with head := drop d.head } else d) ++ before }
+  return keep
+
 mutual
 
 /-- 式を計算するゴールを `c` に足し、値を `k` に渡す。場合分けの後の計算も `k` なので、場合の数だけ呼ばれる。 -/
-partial def eval (e : Exp) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit :=
+partial def eval (tail : Bool) (e : Exp) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit :=
   match e with
   | .var x => k c (.var x)
-  | .letE x e body => eval e c fun c v => eval body { c with σ := (x, v) :: c.σ } k
+  | .val t => k c t
+  | .letE x e body => eval false e c fun c v => eval tail body { c with σ := (x, v) :: c.σ } k
+  | .part n es src => evalArgs es [] c fun c vs => do k c (← newFun (.part n vs src))
+  | .lam ps body id src => do k c (← newFun (.lam ps body id src))
+  | .apply f es src => evalArgs es [] c fun c vs => do
+    if vs.any fun v => (untup (resolve c.σ v)).length > 1 then failAt src.ann.start tupleMsg
+    match walk c.σ (.var f) with
+    | .var y => applyVar tail y vs src c k
+    | t => match ← funOf c t with
+      | some g => applyFun tail g vs src c k
+      | none => failAt src.ann.start s!"'{(← get).names[f]!}' は関数ではありません"
   | .app call n es src => evalArgs es [] c fun c vs => do
     if vs.any fun v => (untup (resolve c.σ v)).length > 1 then failAt src.ann.start tupleMsg
-    if !call then k c (.node (some src.ann) (.sym n) vs) else
-    let some f := (← read).ns.fn? n vs.length | failAt src.ann.start s!"関数 '{n}' がありません"
-    let xs ← (List.range f.outs).mapM fun _ => do
-      let s ← get
-      let t := s!"{(← read).ns.pre}{s.nextTemp}"
-      set { s with nextTemp := s.nextTemp + 1, temps := (t, src) :: s.temps }
-      let x ← newVar t
-      -- 組は `let M, D = ..` で受けるので、受けた変数の名前で呼ぶ
-      if f.outs > 1 then modify fun s => { s with made := x :: s.made }
-      return x
-    let g := Term.node (some src.ann) (.sym (predName (← get).env n vs.length)) (vs ++ xs.map .var)
-    k { c with goals := c.goals ++ [g] } (tup (xs.map .var))
-  | .caseE what pos e arms => eval e c fun c v => do
+    if !call then
+      for v in vs do noFun c v dataMsg
+      k c (.node (some src.ann) (.sym n) vs)
+    else
+      let env := (← get).env
+      let some f := (← read).ns.fn? n vs.length | failAt src.ann.start s!"関数 '{n}' がありません"
+      let some q := env.sigs.find? (·.name == predName env n vs.length) | failAt src.ann.start s!"関数 '{n}' がありません"
+      callGoal tail (.fn q) n f.outs vs src c k
+  | .caseE what pos e arms => eval false e c fun c v => do
+    for u in untup (resolve c.σ v) do if what != "let" then noFun c u dataMsg
     if let (p, body, id) :: _ := arms then
       let n := (untup (resolve c.σ v)).length
       let pos' := (← get).arms[id]!
@@ -424,18 +705,162 @@ partial def eval (e : Exp) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit :=
       if let some σ' := unify? c.σ v p then
         if takesAll σ' (resolve c.σ v) then
           modify fun s => { s with reached := id :: s.reached }
-          return ← eval body { c with σ := σ', line := if what == "let" then c.line else pos'.line } k
+          return ← eval tail body { c with σ := σ', line := if what == "let" || what == "fun" then c.line else pos'.line } k
     let headVars := ((c.ins.map (resolve c.σ)).map UDep.stripAnn).flatMap Term.vars
-    if (resolve c.σ v).vars.all headVars.contains then branches v arms [] c k
-    else viaAux what pos v arms c k
+    if (resolve c.σ v).vars.all headVars.contains then branches tail v arms [] c k
+    else viaAux tail what pos v arms c k
+
+/-- 関数を表す変数を呼ぶ。入力が足りなければ、関数の値のまま。 -/
+partial def applyVar (tail : Bool) (f : Nat) (vs : List Term) (src : Tree) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit := do
+  let own := (← get).names[f]!
+  let name := match src with | .node _ (.sym n) _ => n | _ => own
+  let some pt := (← typing c true).head?.bind fun (_, st) =>
+      (UDep.typeOf? st f).bind fun T => UDep.predTy? (resolve st.σ T)
+    | failAt src.ann.start s!"'{name}' は関数ではありません"
+  if vs.length > pt.ins.length then
+    failAt src.ann.start s!"関数 '{name}' の入力は {pt.ins.length} 個ですが、{vs.length} 個あります"
+  if vs.length < pt.ins.length then k c (← newFun (.var f vs (pt.ins.length - vs.length) src))
+  else callGoal tail (.var f) name pt.outs.length vs src c k
+
+/-- 関数の値 `g` に、入力を渡す。 -/
+partial def applyFun (tail : Bool) (g : FunV) (vs : List Term) (src : Tree) (c : Ctx) (k : Ctx → Term → C Unit) : C Unit := do
+  match g with
+  | .var f as _ _ => applyVar tail f (as ++ vs) src c k
+  | .part n as _ =>
+    let all := as ++ vs
+    let ns := (← read).ns
+    if (ns.fn? n all.length).isSome then eval tail (.app true n (all.map .val) src) c k
+    else match ← ctorArity n with
+      | some m =>
+        if all.length == m then eval tail (.app false n (all.map .val) src) c k
+        else if all.length < m then k c (← newFun (.part n all src))
+        else failAt src.ann.start s!"'{n}' の入力は {m} 個ですが、{all.length} 個あります"
+      | none =>
+        if ns.partialUse n all.length then k c (← newFun (.part n all src))
+        else failAt src.ann.start s!"関数 '{n}' の入力の数が合いません（{all.length} 個あります）"
+  | .lam ps body id _ =>
+    unless ps.length == vs.length do
+      failAt src.ann.start s!"この関数の入力は {ps.length} 個ですが、{vs.length} 個あります"
+    let (ps, body) ← freshLam ps body
+    eval tail (.caseE "fun" src.ann.start (.val (tup vs)) [(tup (ps.map (·.1)), body, id)]) c k
+
+/-- 値の構成子か規則の、入力の数。 -/
+partial def ctorArity (n : String) : C (Option Nat) := do
+  match (← read).ns.ctors.find? (·.1 == n) with
+  | some (_, m) => return some m
+  | none => return ((← get).env.ktor? n).map (·.args.length)
+
+/-- 呼び出しのゴールを足し、結果の変数を `k` に渡す。 -/
+partial def callGoal (tail : Bool) (callee : Callee) (name : String) (nOuts : Nat) (vs : List Term) (src : Tree)
+    (c : Ctx) (k : Ctx → Term → C Unit) : C Unit := do
+    let vs ← passFuns tail callee name vs src c
+    let xs ← (List.range nOuts).mapM fun _ => do
+      let s ← get
+      let t := s!"{(← read).ns.pre}{s.nextTemp}"
+      set { s with nextTemp := s.nextTemp + 1, temps := (t, src) :: s.temps }
+      let x ← newVar t
+      -- 組は `let M, D = ..` で受けるので、受けた変数の名前で呼ぶ
+      if nOuts > 1 then modify fun s => { s with made := x :: s.made }
+      return x
+    let g := match callee with
+      | .fn q => Term.node (some src.ann) (.sym q.name) (vs ++ xs.map .var)
+      | .var f => Term.node (some src.ann) (.sym "call") (.var f :: vs ++ xs.map .var)
+    k { c with goals := c.goals ++ [g] } (tup (xs.map .var))
+
+/-- 入力の中の関数の値を、述語として渡せる形に直す。型の決まるものから順に、補助の関数を作る。 -/
+partial def passFuns (tail : Bool) (callee : Callee) (name : String) (vs : List Term) (src : Tree) (c : Ctx) : C (List Term) := do
+  let fs ← vs.mapM (funOf c)
+  if fs.all (·.isNone) then return vs
+  let ds ← vs.mapM (direct? c)
+  if ds.all (·.isSome) then return ds.filterMap id
+  let anns := fs.map fun | some (.lam ps ..) => ps.map (·.2) | _ => []
+  let cands ← expected c callee name (vs.zip ds) anns tail
+  let mut firstErr : Option String := none
+  for (Ts, flex) in cands do
+    let mut ready := none
+    for (((T, d), f), i) in ((Ts.zip ds).zip fs).zipIdx do
+      if d.isSome || ready.isSome then continue
+      let some f := f | continue
+      let some pt := UDep.predTy? T | failAt f.src.ann.start dataMsg
+      let locals := pt.locals.flatMap Term.vars
+      if (pt.ins.flatMap (·.2.vars)).all fun v => !flex.contains v || locals.contains v then
+        ready := some (f, pt, flex.filter (!locals.contains ·), i)
+    match ready with
+    | none =>
+      let pos := ((ds.zip fs).findSome? fun (d, f) => if d.isNone then f.map (·.src.ann.start) else none).getD src.ann.start
+      firstErr := firstErr <|> some s!"{pos}: fun の入力の型が決まりません。fun (X : nat) => .. のように型を書きます"
+    | some (f, pt, flex, i) =>
+      try
+        let t ← makeLam f pt flex c
+        return ← passFuns tail callee name (vs.set i t) src c
+      catch e => firstErr := firstErr <|> some e
+  throw (firstErr.getD s!"{src.ann.start}: '{name}' に渡す関数の型が決まりません")
+
+/-- 関数の値から、型 `pt` の補助の関数 `lam1[使う変数.., 入力..]` を作り、`lam1[使う変数..]` を返す。
+`flex` は、まだ決まっていない型の変数。結果の型にあれば、本体から推論する。 -/
+partial def makeLam (f : FunV) (pt : UDep.PredTy) (flex : List Nat) (c : Ctx) : C Term := do
+  let pos := f.src.ann.start
+  let n := pt.ins.length
+  let known := (← get).names.size
+  let unknown := (pt.outs.flatMap (·.2.vars)).any flex.contains
+  let (scope, tys) ← scopeTypes c (← typing c true)
+  -- 型付けの中の変数を、ここの番号にする（入力と結果の名前も）
+  let all ← adopt known (pt.ins.map (·.2) ++ pt.outs.map (·.2) ++ (pt.ins ++ pt.outs).filterMap (·.1) ++ tys.map (·.2))
+  let insT := all.take n
+  let outsT := (all.drop n).take pt.outs.length
+  let mut bs := (all.drop (n + pt.outs.length))
+  let mut binders : List (Option Term) := []
+  for (b, _) in pt.ins ++ pt.outs do
+    if b.isSome then binders := binders ++ [bs.head?]; bs := bs.drop 1
+    else binders := binders ++ [none]
+  let tys := (tys.map (·.1)).zip bs
+  let xs ← (List.range n).mapM fun _ => newVar "X"
+  modify fun s => { s with made := xs ++ s.made }
+  let rs ← pt.outs.mapM fun _ => newVar "Out"
+  let m := (binders.zip (xs ++ rs)).filterMap fun
+    | (some (.var v), x) => some (v, x)
+    | _ => none
+  let ren (t : Term) := t.sub fun v => .var ((m.lookup v).getD v)
+  let known := (← get).names.size
+  let tys := tys ++ xs.zip (insT.map ren)
+  let res := rs.zip (if unknown then outsT.map fun _ => .node none (.sym "top") [] else outsT.map ren)
+  let args := xs.map Exp.var
+  let (what, body) ← match f with
+    | .lam ps body id _ => do
+      unless ps.length == n do failAt pos s!"入力が {n} 個の関数を渡す所ですが、この fun の入力は {ps.length} 個です"
+      -- 中の変数は、この補助の関数の中でだけ決まるので、新しくしなくてよい
+      pure ("fun", Exp.caseE "fun" pos (.val (tup (xs.map .var))) [(tup (ps.map (·.1)), body, id)])
+    | .var y as _ src => pure ("関数", .apply y (as.map .val ++ args) src)
+    | .part g as src => do
+      let k := as.length + n
+      let call := ((← read).ns.fn? g k).isSome
+      let m ← ctorArity g
+      unless call || m == some k do failAt pos s!"入力が {n} 個の関数を渡す所ですが、'{g}' の残りの入力は {n} 個ではありません"
+      pure (s!"関数 '{g}'", .app call g (as.map .val ++ args) src)
+  let s ← get
+  let name := s!"{(← read).ns.lam}{s.lams + 1}"
+  let sig ← auxSig name [] (scope ++ xs) tys res known pos
+  let s ← get
+  let before := s.out
+  set { s with lams := s.lams + 1, aux := (name, s!"{pos.line} 行の {what}") :: s.aux, curOuts := pt.outs.length, unknown,
+               origin := (name, s.cur) :: s.origin, env := setSig s.env sig, out := [] }
+  eval true body { name, ins := (scope ++ xs).map .var, σ := c.σ, line := pos.line } emit
+  let res ← if unknown then do
+      let ts ← inferOuts name rs.length pos s!"{pos.line} 行の {what} "
+      pure (rs.zip ts)
+    else pure res
+  let now := (← get).names.size
+  let keep ← finishAux name [] scope xs tys res now pos before
+  modify fun t => { t with curOuts := s.curOuts, unknown := s.unknown }
+  return .node (some f.src.ann) (.sym name) (keep.map .var)
 
 partial def evalArgs (es : List Exp) (done : List Term) (c : Ctx) (k : Ctx → List Term → C Unit) : C Unit :=
   match es with
   | [] => k c done
-  | e :: es => eval e c fun c v => evalArgs es (done ++ [v]) c k
+  | e :: es => eval false e c fun c v => evalArgs es (done ++ [v]) c k
 
 /-- 頭の入力の変数だけでできた値 `v` を、場合ごとの節に分ける。`before` は前の場合のパターン。 -/
-partial def branches (v : Term) (arms : List (Term × Exp × Nat)) (before : List Term) (c : Ctx)
+partial def branches (tail : Bool) (v : Term) (arms : List (Term × Exp × Nat)) (before : List Term) (c : Ctx)
     (k : Ctx → Term → C Unit) : C Unit := do
   let (p, e, id) :: rest := arms | return
   if let some σ' := unify? c.σ v p then
@@ -454,27 +879,20 @@ partial def branches (v : Term) (arms : List (Term × Exp × Nat)) (before : Lis
           | _ => none).map fun T => s!"値の型は {UDep.showTy r.ops names T} です"
         failAt pos s!"この場合の形 {Prolog.show' r.ops (showTup p) names} が、値の型に合いません。{ty.getD ""}"
     unless cs.isEmpty do modify fun s => { s with reached := id :: s.reached }
-    for c' in cs do eval e c' k
-  branches v rest (before ++ [p]) c k
+    for c' in cs do eval tail e c' k
+  branches tail v rest (before ++ [p]) c k
 
 /-- 途中の結果での場合分け。補助の関数を作り、その頭で分ける。 -/
-partial def viaAux (what : String) (pos : Pos) (v : Term) (arms : List (Term × Exp × Nat)) (c : Ctx)
+partial def viaAux (tail : Bool) (what : String) (pos : Pos) (v : Term) (arms : List (Term × Exp × Nat)) (c : Ctx)
     (k : Ctx → Term → C Unit) : C Unit := do
   let n := (← get).curOuts
   let outIds ← (List.range n).mapM fun _ => newVar "Out"
+  let unknown := (← get).unknown
   let known := (← get).names.size
   let sts ← typing c true outIds
-  let goals := c.goals.map (resolve c.σ)
-  let scope := (((c.ins.map (resolve c.σ)).map UDep.stripAnn ++ goals).flatMap Term.vars ++ (← get).impl).eraseDups
-  -- 頭の型の付け方がいくつもあれば、型はその union
-  let union (ts : List Term) := UDep.mkUnion (ts.foldl (fun acc t => if acc.any (·.same t) then acc else acc ++ [t]) [])
-  let tys := scope.filterMap fun x =>
-    match sts.filterMap fun (_, st) => (UDep.typeOf? st x).map (resolve st.σ) with
-    | [] => none
-    | ts => some (x, union ts)
+  let (scope, tys) ← scopeTypes c sts
   let res := outIds.zipIdx.map fun (x, i) =>
-    (x, union (sts.filterMap fun (ps, st) => ps.outs[i]?.map fun a => resolve st.σ a.ty))
-  let scope := scope.filter fun x => (tys.lookup x).isSome
+    (x, scopeTypes.unionOf (sts.filterMap fun (ps, st) => ps.outs[i]?.map fun a => resolve st.σ a.ty))
   let s ← get
   let name := s!"{(← read).ns.aux}{s.aux.length + 1}"
   let ps ← if (← read).packed.contains s.cur then packs name ((c.ins.map (resolve c.σ)).map UDep.stripAnn) tys res else pure []
@@ -485,25 +903,15 @@ partial def viaAux (what : String) (pos : Pos) (v : Term) (arms : List (Term × 
   let before := s.out
   set { s with aux := (name, s!"{pos.line} 行の {what}") :: s.aux,
                origin := (name, s.cur) :: s.origin, env := setSig s.env sig, out := [] }
-  branches v arms [] { name, ins := ps.map (·.1) ++ scope.map .var, σ := c.σ, line := pos.line } k
-  -- 使わなかった入力を落とす
-  let made := (← get).out
-  let mine (d : UDep.PClause) := UDep.symName d.head == some name
-  let argsOf : Term → List Term | .node _ _ as => as | _ => []
-  let used := scope.zipIdx.filterMap fun (x, j) =>
-    if (made.filter mine).all fun d => match (argsOf d.head)[ps.length + j]? with
-        | some (.var y) => ((d.head :: d.body).flatMap Term.vars).count y == 1
-        | _ => false
-    then none else some x
-  let keep := closeKeep scope tys res used
-  let sig ← auxSig name (ps.map (·.2)) keep tys res known pos
-  let drop (t : Term) : Term := match t with
-    | .node sp l as => .node sp l ((as.zipIdx.filter fun (_, j) => j < ps.length || match scope[j - ps.length]? with
-        | some x => keep.contains x
-        | none => true).map (·.1))
-    | t => t
-  modify fun s => { s with env := setSig s.env sig,
-                           out := made.map (fun d => if mine d then { d with head := drop d.head } else d) ++ before }
+  branches tail v arms [] { name, ins := ps.map (·.1) ++ scope.map .var, σ := c.σ, line := pos.line } k
+  let res ← if unknown then do
+      let ts ← inferOuts name n pos s!"{pos.line} 行の {what} "
+      pure (outIds.zip ts)
+    else pure res
+  -- 推論の中で足した変数も、名前のある変数
+  let now := (← get).names.size
+  let known := if unknown then now else known
+  let keep ← finishAux name (ps.map (·.2)) scope [] tys res known pos before
   let rs ← (List.range n).mapM fun _ => newVar "Res"
   let c := { c with goals := c.goals ++ [.node none (.sym name) (ps.map (·.1) ++ keep.map .var ++ rs.map .var)] }
   emit c (tup (rs.map .var))
@@ -512,7 +920,17 @@ end
 
 /-- 1 つの関数の等式を、節に直す。 -/
 def function (f : Fn) (eqs : List Eqn) : C Unit := do
-  modify fun s => { s with names := #[], impl := [], made := [], taken := [], cur := (f.name, f.arity), curOuts := f.outs }
+  modify fun s => { s with names := #[], impl := [], made := [], taken := [], cur := (f.name, f.arity), curOuts := f.outs,
+                           unknown := f.isQuery }
+  if f.isQuery then
+    -- 問い合わせの式: 入力は値が 1 つだけの型、結果の型は後で推論する
+    let u := (← read).ns.query ++ "U"
+    let datas := (← get).env.datas
+    unless datas.any (·.name == u ++ "T") do
+      modify fun s => { s with env := { s.env with datas := datas ++
+        [{ name := u ++ "T", params := 0, alts := [.node none (.sym u) []] }] } }
+    let sig ← querySig f ((List.range f.outs).map fun _ => .node none (.sym "top") [])
+    modify fun s => { s with env := setSig s.env sig, aux := (f.name, s!"{f.pos.line} 行の問い合わせ") :: s.aux }
   let env := (← get).env
   let name := predName env f.name f.arity
   let mut before : List (Term × Nat) := []
@@ -560,11 +978,21 @@ def function (f : Fn) (eqs : List Eqn) : C Unit := do
           failAt e.pos s!"'{f.name}' の等式が、{line} 行の等式と重なります（{shown}）。{m}"
         cs := (← cs.mapM (subtract err tuple p)).flatten
       if !cs.isEmpty then some? := true
-      for c' in cs do eval rhs c' emit
+      for c' in cs do eval true rhs c' emit
       mine := mine ++ [(tuple, e.pos.line)]
     unless some? do
       failAt e.pos s!"'{f.name}' のこの等式には、どの入力も届きません（前の等式がすべて受けます）"
     before := before ++ mine
+  if f.isQuery then
+    let ts ← inferOuts name f.outs f.pos s!"{f.pos.line} 行の問い合わせ "
+    -- 決まらない所（`nil` の要素など）は、何でもよい型にする
+    let sig ← querySig f (ts.map (·.sub fun _ => .node none (.sym "top") []))
+    modify fun s => { s with env := setSig s.env sig }
+where
+  querySig (f : Fn) (ts : List Term) : C Sig := do
+    let u := (← read).ns.query ++ "UT"
+    let rs ← ts.mapM fun _ => newVar "Q"
+    auxSig f.name [.node none (.sym u) []] [] [] (rs.zip ts) (← get).names.size f.pos
 
 structure Compiled where
   src : UDep.Source

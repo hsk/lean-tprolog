@@ -180,6 +180,201 @@ idx2[D, M] = case M + M of z => N | K => K + N
 ?- idx[evS[evS[evZ]]]
 ?- idx2[evS[evZ], 0]
 ?- idx2[evS[evZ], 1]", ["4", "2", "4"]),
+  ("fun は外の変数を使える", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: nat, nat -> list[nat]
+f[M, N] = let K = M + N in map[fun X => X + K, cons[M, cons[N, nil]]]
+?- f[1, 2]", ["cons[4, cons[5, nil]]"]),
+  ("名前、部分適用、構成子、_ を渡す", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+?- map[2 + _, cons[1, nil]]
+?- map[s, cons[1, nil]]
+?- map[_ + 2, cons[1, nil]]
+?- map[cons[7, _], cons[cons[1, nil], nil]]
+?- map[cons[_, nil], cons[7, nil]]", ["cons[3, nil]", "cons[2, nil]", "cons[3, nil]", "cons[cons[7, cons[1, nil]], nil]", "cons[cons[7, nil], nil]"]),
+  ("入力の順を入れ替える fun", "foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil] = Z
+foldr[F, Z, cons[X, L]] = F[X, foldr[F, Z, L]]
+sub1 :: nat, nat -> nat
+sub1[z, N] = z
+sub1[s[M], z] = s[M]
+sub1[s[M], s[N]] = sub1[M, N]
+flip :: F : (A, B -> C), Y : B, X : A -> C
+flip[F, Y, X] = F[X, Y]
+?- flip[sub1, 1, 5]
+?- foldr[fun X Y => sub1[Y, X], 9, cons[1, cons[2, nil]]]
+?- flip[flip[sub1], 5, 1]
+?- let G = sub1[5] in G[2]
+ap2 :: F : (A, B -> C), X : A, Y : B -> C
+ap2[F, X, Y] = let G = F[X] in G[Y]
+?- ap2[sub1, 5, 2]
+?- ap2[fun X Y => sub1[Y, X], 2, 5]", ["4", "6", "4", "3", "3", "3"]),
+  ("結果の型に決まらない所がある問い合わせ", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+?- map[fun X => nil, cons[1, nil]]", ["cons[nil, nil]"]),
+  ("fun の入力の形で分ける", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: list[(nat | bool)] -> list[nat]
+f[L] = map[fun X => (case X of true => 1 | false => 0 | N => N + 5), L]
+?- f[cons[true, cons[3, cons[false, nil]]]]", ["cons[1, cons[8, cons[0, nil]]]"]),
+  ("fun の中の途中の結果の case", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: nat, list[nat] -> list[nat]
+f[N, L] = map[fun X => (case X + N of z => 9 | s[K] => K + N), L]
+?- f[0, cons[0, cons[2, nil]]]
+?- f[1, cons[0, cons[2, nil]]]", ["cons[9, cons[1, nil]]", "cons[1, cons[3, nil]]"]),
+  ("fun に受け取った関数を使う", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+mapAll :: F : (A -> B), L : list[list[A]] -> list[list[B]]
+mapAll[F, L] = map[map[F], L]
+two :: F : (A -> A), L : list[A] -> list[A]
+two[F, L] = map[fun X => F[F[X]], L]
+pre2 :: F : (A, A -> A), L : list[A], X : A -> list[A]
+pre2[F, L, X] = map[F[X], L]
+?- mapAll[fun X => X + 1, cons[cons[1, nil], cons[nil, nil]]]
+?- two[s, cons[1, nil]]
+?- pre2[_+_, cons[1, nil], 4]", ["cons[cons[2, nil], cons[nil, nil]]", "cons[3, nil]", "cons[5, nil]"]),
+  ("let で名前を付けた関数を 2 度使う", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: nat -> nat
+f[N] = let G = fun X => (let Y = X + N in Y + Y) in G[G[1]]
+g :: nat -> list[nat]
+g[N] = let G = N + _ in map[G, cons[G[0], nil]]
+?- f[1]
+?- g[3]", ["10", "cons[6, nil]"]),
+  ("fun の入力に型を書く", "foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil] = Z
+foldr[F, Z, cons[X, L]] = F[X, foldr[F, Z, L]]
+?- foldr[fun X (R : list[nat]) => R ++ cons[X, nil], nil, cons[1, cons[2, nil]]]", ["cons[2, cons[1, nil]]"]),
+  ("結果の型から fun の型を決める", "foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil] = Z
+foldr[F, Z, cons[X, L]] = F[X, foldr[F, Z, L]]
+rev :: list[A] -> list[A]
+rev[L] = foldr[fun X R => R ++ cons[X, nil], nil, L]
+?- rev[cons[1, cons[2, nil]]]", ["cons[2, cons[1, nil]]"]),
+  ("組を返す関数を受け取る", "f :: F : (nat -> nat, nat), N : nat -> nat
+f[F, N] = let A, B = F[N] in A + B
+?- f[fun X => (X, X + 1), 3]", ["7"]),
+  ("関数を受け取る関数を渡す", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+app :: G : ((A -> B), list[A] -> list[B]), F : (A -> B), L : list[A] -> list[B]
+app[G, F, L] = G[F, L]
+?- app[map, s, cons[1, nil]]
+?- app[map, fun X => X + 2, cons[1, nil]]", ["cons[2, nil]", "cons[3, nil]"]),
+  ("証明を返す fun", "type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[z]
+
+odd[N]
+---------------- evS
+even[s[N]]
+
+even[N]
+---------------- odS
+odd[s[N]]
+
+type parity[nat]
+
+even[N]
+---------------- isEven
+parity[N]
+
+odd[N]
+---------------- isOdd
+parity[N]
+
+type allP[list[nat]]
+
+---------------- allNil
+allP[nil]
+
+parity[X]   allP[L]
+---------------- allCons
+allP[cons[X, L]]
+
+flip :: D : parity[N] -> parity[s[N]]
+flip[isEven[D]] = isOdd[odS[D]]
+flip[isOdd[D]] = isEven[evS[D]]
+par :: N : nat -> parity[N]
+par[z] = isEven[evZ]
+par[s[N]] = flip[par[N]]
+all :: F : (N : nat -> parity[N]), L : list[nat] -> allP[L]
+all[F, nil] = allNil
+all[F, cons[X, L]] = allCons[F[X], all[F, L]]
+all1 :: L : list[nat] -> allP[L]
+all1[L] = all[fun N => par[N], L]
+all2 :: L : list[nat] -> allP[L]
+all2[L] = all[fun N => (case N of z => isEven[evZ] | s[M] => flip[par[M]]), L]
+?- all1[cons[1, nil]]
+?- all2[cons[1, nil]]
+?- all[par, cons[0, nil]]", ["allCons[isOdd[odS[evZ]], allNil]", "allCons[isOdd[odS[evZ]], allNil]", "allCons[isEven[evZ], allNil]"]),
+  ("規則と、暗黙の入力のある関数を渡す", "type even[nat]
+type odd[nat]
+
+---------------- evZ
+even[z]
+
+odd[N]
+---------------- evS
+even[s[N]]
+
+even[N]
+---------------- odS
+odd[s[N]]
+
+type parity[nat]
+
+even[N]
+---------------- isEven
+parity[N]
+
+odd[N]
+---------------- isOdd
+parity[N]
+
+type allP[list[nat]]
+
+---------------- allNil
+allP[nil]
+
+parity[X]   allP[L]
+---------------- allCons
+allP[cons[X, L]]
+
+flip :: D : parity[N] -> parity[s[N]]
+flip[isEven[D]] = isOdd[odS[D]]
+flip[isOdd[D]] = isEven[evS[D]]
+par :: N : nat -> parity[N]
+par[z] = isEven[evZ]
+par[s[N]] = flip[par[N]]
+all :: F : (N : nat -> parity[N]), L : list[nat] -> allP[L]
+all[F, nil] = allNil
+all[F, cons[X, L]] = allCons[F[X], all[F, L]]
+tw :: F : (parity[M] -> parity[s[M]]), D : parity[N] -> parity[s[s[N]]]
+tw[F, D] = F[F[D]]
+od :: F : (even[M] -> odd[s[M]]), D : even[N] -> odd[s[N]]
+od[F, D] = F[D]
+f :: D : parity[N] -> parity[s[s[N]]]
+f[D] = tw[fun E => flip[E], D]
+g :: D : even[N] -> odd[s[N]]
+g[D] = od[odS, D]
+?- tw[flip, isEven[evZ]]
+?- f[isEven[evZ]]
+?- g[evZ]", ["isEven[evS[odS[evZ]]]", "isEven[evS[odS[evZ]]]", "odS[evZ]"]),
+  ("問い合わせの if と case", "?- case 1 + 1 of z => 1 | N => N
+?- if true then 1 + 1 else nil
+?- case 0 + 0 of z => (1, 2) | N => (N, N)
+?- if true then nil ++ nil else nil", ["2", "2", "1, 2", "nil"]),
   -- 節が付け方ごとに増える union でも、見える値は 1 つ
   ("同じ判断の union", "type le[nat, nat]
 
@@ -243,7 +438,6 @@ f[N] = if N + 1 then 1 else 2", "この場合の形 true が、値の型に合�
 f[N] = (case N of z => 1 | s[K] => K) + K", "右辺の変数 'K' が左辺にありません"),
   ("止まらない case", "f :: nat -> nat
 f[N] = case N + 1 of z => 1 | K => f[K]", "小さくなる入力が見つかりません"),
-  ("問い合わせの case", "?- case 1 of z => 1 | N => N", "問い合わせの中にはまだ書けません"),
   ("足りない場合", "p :: nat -> nat
 p[s[N]] = N", "合う等式がありません"),
   ("止まらない", "loop :: nat -> nat
@@ -270,9 +464,54 @@ p[N] = p[N, N]", "入力は 1 個ですが、2 個あります"),
 s[N] = N", "構成子の名前なので"),
   ("関数を値として渡す", "p :: nat -> nat
 p[N] = N
-?- cons[p, nil]", "段 4"),
-  ("関数を受け取る", "ap :: F : (nat -> nat), N : nat -> nat
-ap[F, N] = F[N]", "段 4"),
+?- cons[p, nil]", "段 5"),
+  ("関数を返す型", "ap :: N : nat -> (nat -> nat)
+ap[N] = N + _", "関数を返すことは、まだできません（段 5）"),
+  ("関数を返す式", "ap :: N : nat -> nat
+ap[N] = N + _", "関数を返すことは、まだできません（段 5）"),
+  ("関数のリスト", "ap :: L : list[(nat -> nat)] -> nat
+ap[L] = 0", "段 5"),
+  ("関数を構成子に入れる", "ap :: N : nat -> list[nat]
+ap[N] = cons[fun X => X, nil]", "段 5"),
+  ("関数を場合に分ける", "ap :: N : nat -> nat
+ap[N] = case N + _ of X => 1", "段 5"),
+  ("関数でないものを呼ぶ", "ap :: N : nat -> nat
+ap[N] = N[1]", "'N' は関数ではありません"),
+  ("関数の入力の数", "ap :: F : (nat -> nat), N : nat -> nat
+ap[F, N] = F[N, N]", "入力は 1 個ですが、2 個あります"),
+  ("fun の入力の数", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+?- map[fun X Y => X, cons[1, nil]]", "この fun の入力は 2 個です"),
+  ("fun の本体の型", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: L : list[nat] -> list[nat]
+f[L] = map[fun X => cons[X, nil], L]", "型に合いません"),
+  ("fun の入力の足りない場合", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+?- map[fun s[X] => X, cons[1, nil]]", "22 行の fun"),
+  ("fun の入力の型が決まらない", "foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil] = Z
+foldr[F, Z, cons[X, L]] = F[X, foldr[F, Z, L]]
+?- foldr[fun X R => R ++ cons[X, nil], nil, cons[1, nil]]", "fun (X : nat) =>"),
+  ("fun の書いた型が違う", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+?- map[fun (X : bool) => X, cons[1, nil]]", "書いた型と合いません"),
+  ("fun の書き方", "?- fun 1", "fun X => 式"),
+  ("自分を fun の中で呼ぶ", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+t ::= node[list[t]]
+mirror :: t -> t
+mirror[node[L]] = node[map[fun X => mirror[X], L]]", "停止が確かめられません"),
+  ("型の合わない関数を渡す", "map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+f :: L : list[bool] -> list[nat]
+f[L] = map[s, L]", "型に合いません"),
   ("問い合わせの変数", "?- X + 1", "変数は書けません"),
   ("書かない適用", "?- s z", "f[X, Y] と書きます")]
 
@@ -327,56 +566,95 @@ size[cons[X, L], s[R]] :- size[L, R]
 
 /-! 等式の意味そのままの評価器: 上から順に、初めに合った等式を使う。翻訳を通さずに、翻訳した述語と比べる。 -/
 
-abbrev V := Mixfix.Hedge Unit
+/-- 値。関数は、環境と入力のパターンと式（`fun`）か、名前と先頭の入力。 -/
+inductive V where
+  | node (l : Mixfix.Label) (cs : List V)
+  | clo (env : List (String × V)) (ps : List Mixfix.Tree) (body : Mixfix.Tree)
+  | part (name : String) (args : List V)
+  deriving Inhabited
+
+partial def V.dump : V → String
+  | .node l cs => (Mixfix.Hedge.node () l [] : Mixfix.Hedge Unit).dump ++ "[" ++ ",".intercalate (cs.map dump) ++ "]"
+  | .clo .. => "<fun>"
+  | .part n as => s!"<{n}>[{",".intercalate (as.map dump)}]"
 
 partial def matchV (b : List (String × V)) : Mixfix.Tree → V → Option (List (String × V))
   | .node _ (.mix "_:_") [p, _], v => matchV b p v
-  | .node _ l ps, v@(.node _ l' vs) =>
-    match l, ps with
-    | .sym "_", [] => some b
-    | .sym n, [] =>
-      if isVarName n then match b.lookup n with
-        | some u => if u == v then some b else none
+  | .node _ (.sym "_") [], _ => some b
+  | .node _ l ps, v =>
+    let isVar := match l with | .sym n => isVarName n && ps.isEmpty | _ => false
+    match l, v with
+    | .sym n, _ =>
+      if isVar then match b.lookup n with
+        | some u => if u.dump == v.dump then some b else none
         | none => some ((n, v) :: b)
-      else if l == l' && vs.isEmpty then some b else none
-    | _, _ => if l == l' && ps.length == vs.length then (ps.zip vs).foldlM (fun b (p, v) => matchV b p v) b else none
+      else inside l ps v
+    | _, _ => inside l ps v
+where
+  inside (l : Mixfix.Label) (ps : List Mixfix.Tree) (v : V) : Option (List (String × V)) := match v with
+    | .node l' vs => if l == l' && ps.length == vs.length then (ps.zip vs).foldlM (fun b (p, v) => matchV b p v) b else none
+    | _ => none
 
-partial def refEval (es : List Eqn) (b : List (String × V)) (t : Mixfix.Tree) : Option V := do
-  let .node _ l cs := t
+/-- 関数の値（`fun`、入力の足りない名前、`_` のある式）の意味も、ここで別に書く。 -/
+partial def refEval (ns : Names) (es : List Eqn) (b : List (String × V)) (t : Mixfix.Tree) : Option V := do
+  let .node sp l cs := t
   match l, cs with
   | .sym "let_in_", [bind, body] =>
     let (x, e) ← binding? bind
-    refEval es (← matchV' b x (← refEval es b e)) body
+    refEval ns es (← matchV' b x (← refEval ns es b e)) body
   | .sym "case_of_", [e, as] =>
-    let v ← refEval es b e
+    let v ← refEval ns es b e
     (UDep.bars as).firstM fun
-      | .node _ (.sym "_=>_") [p, e] => do refEval es (← matchV' b p v) e
+      | .node _ (.sym "_=>_") [p, e] => do refEval ns es (← matchV' b p v) e
       | _ => none
+  | .sym "fun_", [.node _ _ [xs, e]] => return .clo b (spaced xs) e
   | .sym "if_then_else_", [c, x, y] =>
-    match ← refEval es b c with
-    | .node _ (.sym "true") [] => refEval es b x
-    | .node _ (.sym "false") [] => refEval es b y
+    if cs.any isHole then refHoles else
+    match ← refEval ns es b c with
+    | .node (.sym "true") [] => refEval ns es b x
+    | .node (.sym "false") [] => refEval ns es b y
     -- `if` を構成子として宣言した例
-    | c => return .node () l [c, ← refEval es b x, ← refEval es b y]
-  | .mix "_,_", _ => return .node () l (← cs.mapM (refEval es b))
+    | c => return .node l [c, ← refEval ns es b x, ← refEval ns es b y]
+  | .mix "_,_", _ => return .node l (← cs.mapM (refEval ns es b))
   | .sym n, _ =>
+    if cs.any isHole then refHoles else
     if isVarName n && cs.isEmpty then b.lookup n else
-    let vs ← cs.mapM (refEval es b)
-    match es.filter fun e => e.fn.name == n && e.fn.arity == vs.length with
-    | [] => return .node () l vs
-    | fs => apply fs vs
+    let vs ← cs.mapM (refEval ns es b)
+    if isVarName n then applyV (← b.lookup n) vs else call n vs
   | _, _ => none
 where
   -- 内側の名前が勝つ
   matchV' (b : List (String × V)) (p : Mixfix.Tree) (v : V) : Option (List (String × V)) :=
     (matchV [] p v).map (· ++ b)
+  -- `_` を順に、新しい名前の入力にする
+  refHoles : Option V := match t with
+    | .node sp l cs =>
+      let (cs', ps) := cs.foldl (fun (cs', ps) c =>
+        if isHole c then
+          let x : Mixfix.Tree := .node sp (.sym s!"Hole{ps.length}") []
+          (cs' ++ [x], ps ++ [x])
+        else (cs' ++ [c], ps)) (([], []) : List Mixfix.Tree × List Mixfix.Tree)
+      some (.clo b ps (.node sp l cs'))
+  call (n : String) (vs : List V) : Option V :=
+    match es.filter fun e => e.fn.name == n && e.fn.arity == vs.length with
+    | [] => if ns.partialUse n vs.length then some (.part n vs) else some (.node (.sym n) vs)
+    | fs => apply fs vs
+  applyV (f : V) (vs : List V) : Option V := match f with
+    | .part n as => call n (as ++ vs)
+    | .clo env ps e =>
+      if ps.length < vs.length then none else
+      -- 入力が足りなければ、残りを入力に取る関数
+      if vs.length < ps.length then
+        ((ps.zip vs).foldlM (fun b (p, v) => matchV b p v) []).map fun b' => .clo (b' ++ env) (ps.drop vs.length) e
+      else ((ps.zip vs).foldlM (fun b (p, v) => matchV b p v) []).bind fun b' => refEval ns es (b' ++ env) e
+    | .node .. => none
   apply (fs : List Eqn) (vs : List V) : Option V :=
     let r : Option (Option V) := fs.findSome? fun e => match e.lhs with
-      | .node _ _ ps => ((ps.zip vs).foldlM (fun b (p, v) => matchV b p v) []).map fun b => refEval es b e.rhs
+      | .node _ _ ps => ((ps.zip vs).foldlM (fun b (p, v) => matchV b p v) []).map fun b => refEval ns es b e.rhs
     r.join
 
 partial def toV : Term → Option V
-  | .node _ l as => do return .node () l (← as.mapM toV)
+  | .node _ l as => do return .node l (← as.mapM toV)
   | .var _ => none
 
 /-- 型に入る入力を並べて、素朴な評価器と翻訳した述語を比べる。調べた数と、違った例。 -/
@@ -389,6 +667,8 @@ def compare (text : String) (files : List (String × String)) (l : Loaded) : Nat
   for f in sp.names.fns do
     unless sp.eqns.any fun e => e.fn.name == f.name && e.fn.arity == f.arity do continue
     let some q := env.sigs.find? fun s => UDep.plainName s.name == f.name && s.ins.length == f.arity | continue
+    -- 関数を受け取る関数は、呼ぶ側の関数と問い合わせで比べる
+    if q.ins.any fun a => (UDep.predTy? a.ty).isSome then continue
     -- 判断を入力に取る関数は、並べられないので飛ばす
     unless q.impl.isEmpty do continue
     -- 型の変数は nat にする
@@ -400,7 +680,7 @@ def compare (text : String) (files : List (String × String)) (l : Loaded) : Nat
       let .ok g := UDep.elabQuery env { goal, names := (List.range f.outs).map (s!"R{·}") } | continue
       let got := ((PrologMercury.runBest l.program g).answers.map fun (_, vs) =>
         toV (showTup (tup ((vs.take f.outs).map (UDep.hide env)))))
-      let want := (ts.mapM toV).bind fun vs => refEval.apply sp.eqns (sp.eqns.filter fun e => e.fn.name == f.name && e.fn.arity == f.arity) vs
+      let want := (ts.mapM toV).bind fun vs => refEval.apply sp.names sp.eqns (sp.eqns.filter fun e => e.fn.name == f.name && e.fn.arity == f.arity) vs
       n := n + 1
       unless want.isSome && !got.isEmpty && got.all (fun v => v.map (·.dump) == want.map (·.dump)) do
         bad := s!"{l.show goal}: {got.map (·.map (·.dump))} / {want.map (·.dump)}" :: bad
@@ -452,7 +732,9 @@ def main : IO UInt32 := do
         fails := fails + 1; IO.println s!"✗ calc.mf: {eval slow l}"
   | .error es => fails := fails + 1; IO.println s!"✗ calc.mf: {es}"
   for (f, want) in [("arith", ["3, plusS[plusS[plusZ]]", "3, plusS[plusZ], plusS[plusS[plusZ]]", "5", "plus[2, 1, R]"]),
-      ("union", ["odS[evS[odS[evZ]]]", "leS[leZ]", "4, evS[odS[evS[odS[evZ]]]]", "2, odS[evS[odS[evS[odS[evZ]]]]]"])] do
+      ("union", ["odS[evS[odS[evZ]]]", "leS[leZ]", "4, evS[odS[evS[odS[evZ]]]]", "2, odS[evS[odS[evS[odS[evZ]]]]]"]),
+      ("higher", ["cons[2, cons[3, nil]]", "cons[4, cons[5, nil]]", "6", "cons[1, cons[2, nil]]", "cons[3, nil]",
+        "cons[cons[11, nil], cons[cons[12, nil], nil]]", "7", "cons[true, cons[2, nil]]", "cons[1, cons[2, nil]]", "cons[cons[2, nil], nil]", "cons[3, cons[2, cons[1, nil]]]"])] do
     match load (← IO.FS.readFile s!"examples/{f}.mf") files with
     | .ok l => for slow in [false, true] do
         unless eval slow l == want do fails := fails + 1; IO.println s!"✗ {f}.mf: {eval slow l}"
@@ -461,12 +743,12 @@ def main : IO UInt32 := do
   | .ok l => unless eval false l == ["odS[evS[odS[evZ]]]", "even[4]", "odS[evS[odS[evZ]]]", "odS[evS[odS[evZ]]]", "2"] do
       fails := fails + 1; IO.println s!"✗ even.mf: {eval false l}"
   | .error es => fails := fails + 1; IO.println s!"✗ even.mf: {es}"
-  for f in ["nat", "even", "calc", "arith", "union"] do
+  for f in ["nat", "even", "calc", "arith", "union", "higher"] do
     let text ← IO.FS.readFile s!"examples/{f}.mf"
     if let .ok l := load text files then
       let (n, diff) := compare text files l
       compared := compared + n
       unless diff.isEmpty do fails := fails + 1; IO.println s!"✗ {f}.mf: 等式の意味と違う: {diff.take 3}"
   IO.println s!"素朴な評価器と比べた入力: {compared} 個"
-  IO.println s!"{good.length + bad.length + 6} 件中 {fails} 件失敗"
+  IO.println s!"{good.length + bad.length + 7} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1
