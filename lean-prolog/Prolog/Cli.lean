@@ -13,9 +13,12 @@ open Mixfix
 /-- 問い合わせを実行する関数。引数: 節、問い合わせ、答えの上限、`-t`、ファイルの中身。 -/
 abbrev Runner := Program → Query → Nat → Bool → List (String × String) → Result
 
+/-- 問い合わせをまとめて先に実行する関数。答えの出なかったもの（`none`）は `Runner` で実行する。 -/
+abbrev Batch := Program → Array Query → IO (Array (Option Result))
+
 /-- ファイルの節を読み、`?-` の問い合わせと `:-` の指示を順に実行する。戻り値は終了コード。
 指示は 1 回だけ実行し、`write` の出力だけを出す。失敗した時は、わけを標準エラーに出す。 -/
-def runFile (run : Runner) (tracing quiet : Bool) (path : String) : IO UInt32 := do
+def runFile (run : Runner) (tracing quiet : Bool) (path : String) (batch : Batch := fun _ _ => return #[]) : IO UInt32 := do
   let src ← load path
   let mut bad := false
   for c in src.program do
@@ -29,12 +32,15 @@ def runFile (run : Runner) (tracing quiet : Bool) (path : String) : IO UInt32 :=
   -- `assertz` などの書き換えは、後の問い合わせに残る
   let mut db := src.program
   let mut files : List (String × String) := []
-  for q in src.queries do
+  let first ← batch src.program src.queries.toArray
+  for (q, i) in src.queries.zipIdx do
     let quiet := quiet || q.directive
     if !quiet then IO.println s!"?- {show' ops q.goal q.names}"
     let limit := if q.directive then 1 else 10
     -- `readFile` が知らないファイルを読もうとしたら、読み込んで最初からやり直す
-    let mut r := run db q limit tracing files
+    let mut r := match first[i]?.join with
+      | some r => r
+      | none => run db q limit tracing files
     while r.need.isSome do
       let path := r.need.get!
       let text ← try IO.FS.readFile path catch e =>
@@ -65,12 +71,13 @@ def runFile (run : Runner) (tracing quiet : Bool) (path : String) : IO UInt32 :=
   return if failed then 1 else 0
 
 /-- `lprolog` の入り口。`flags` は、`-t` と `-q` のほかに使えるフラグ。 -/
-def cli (flags : List String) (run : List String → Runner) (args : List String) : IO UInt32 := do
+def cli (flags : List String) (run : List String → Runner) (args : List String)
+    (batch : List String → Batch := fun _ _ _ => return #[]) : IO UInt32 := do
   let flags := ["-t", "-q"] ++ flags
   let (opts, paths) := args.partition flags.contains
   let [path] := paths
     | IO.eprintln s!"使い方: lprolog {" ".intercalate (flags.map (s!"[{·}]"))} ファイル"; return 2
-  try runFile (run opts) (opts.contains "-t") (opts.contains "-q") path
+  try runFile (run opts) (opts.contains "-t") (opts.contains "-q") path (batch opts)
   catch e => IO.eprintln e.toString; return 1
 
 end Prolog

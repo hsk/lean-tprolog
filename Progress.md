@@ -98,7 +98,7 @@
 
 ## 高速化
 
-- **実装**: Mercury の手法（モード、索引、決定性、switch）と C への翻訳。型の検査を通ったプログラムでは自然数を機械の整数で持ち、使わない導出は作らない。`ludep --native` で使える。fib 10 で 13.6 ms → 9.7 μs（Mercury 37 μs、SWI 403 μs）。lean-union-dependent-fast-mercury の段 1〜5 はすべて済んだ。
+- **実装**: Mercury の手法（モード、索引、決定性、switch）と C への翻訳。型の検査を通ったプログラムでは自然数を機械の整数で持ち、使わない導出は作らない。`ludep --native` で使える。fib 10 で 13.6 ms → 9.7 μs（Mercury 37 μs、SWI 403 μs）。lean-union-dependent-fast-mercury の段 1〜5 はすべて済んだ。型のない Prolog でも、整数、`!`、論理変数を C にした（`lprolog --native`）。Mosa Prolog のベンチマーク 6 本で SWI `-O` の 18〜50 倍（[結果と条件](lean-prolog-fast-mercury/README.md)）。
   - 残り: 答えに論理変数が残る問い合わせと、述語を受け取る述語の `call` は C にできない（今までの実行系で実行する）。lean-mixfix-schema-fast はメモだけ。インライン展開などの残りの手法。
 - **証明**: なし。モードの解析の健全性、Peano の表現にしてよいこと（型による推論）は、例で答えが一致することだけ確かめた。
 - **論文**: 技術報告（[tech-report.md](lean-union-dependent-fast-mercury/tech-report.md)）と、lean-union-dependent の草稿の §9.2。Mercury の論文 2 本は読んだ。

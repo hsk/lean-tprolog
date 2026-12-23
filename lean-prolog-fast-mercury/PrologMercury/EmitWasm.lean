@@ -97,6 +97,7 @@ partial def mapPat (f : Nat → Nat) : Pat → Pat
   | .bind r => .bind (f r)
   | .test r => .test (f r)
   | .fn g ps => .fn g (ps.map (mapPat f))
+  | .int n => .int n
 
 partial def mapExp (f : Nat → Nat) : Exp → Exp
   | .reg r => .reg (f r)
@@ -107,7 +108,7 @@ def mapInstr (f : Nat → Nat) : Instr → Instr
   | .call p is os => .call p (is.map (mapExp f)) (os.map (mapPat f))
   | .eq e p => .eq (mapExp f e) (mapPat f p)
   | .neq a b => .neq (mapExp f a) (mapExp f b)
-  | .fail => .fail
+  | i => i
 
 def isCall : Instr → Bool
   | .call .. => true
@@ -145,7 +146,7 @@ def headClash (a b : Group) : Bool :=
 /-! ### 使うレジスタ -/
 
 partial def patTests : Pat → List Nat
-  | .bind _ => []
+  | .bind _ | .int _ => []
   | .test r => [r]
   | .fn _ ps => ps.toList.flatMap patTests
 
@@ -153,7 +154,7 @@ def instrUses : Instr → List Nat
   | .call _ is os => is.toList.flatMap C.expRegs ++ os.toList.flatMap patTests
   | .eq e p => C.expRegs e ++ patTests p
   | .neq a b => C.expRegs a ++ C.expRegs b
-  | .fail => []
+  | _ => []
 
 def Alt.uses (a : Alt) : List Nat :=
   a.outs.toList.flatMap patTests ++ a.body.flatMap instrUses ++ a.res.toList.flatMap C.expRegs
@@ -297,6 +298,7 @@ def conW (f : Nat) : Nat := f <<< 32 ||| 3
 
 /-- 定数の値。セルはデータに置く。 -/
 partial def constW : V → M Nat
+  | .int _ => throw "整数はまだ"
   | .mk f as => do
     let c ← read
     if c.isZ f then return 1
@@ -371,6 +373,7 @@ def test : Instr → M Unit
   | .neq a b => do exp a; exp b; call' fEq; failIf
   | .fail => do br (← get).fail
   | .call .. => pure ()
+  | _ => throw "整数の計算、`!` はまだ"
 
 /-- 呼び出し。続きが何もしない（出力をそのまま返す）なら、フレームを作らない。 -/
 def callK (q : Nat) (ins : Array Exp) (alts : List Alt) (k s : Nat) : M Unit := do
@@ -622,6 +625,8 @@ def growBody : M Unit := do
 答えの形は `EmitC` の `run` と同じにできるよう、値の表し方だけを取り決める（`web/main.c` が読む）:
 引数の数の表は `dataBase` から 4 バイトずつ、メモリは `m`。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) : Except String ByteArray := do
+  -- 整数、`!` はまだ WebAssembly にしない（呼ぶ側が別の実行系で実行する）
+  if P.ints || P.procs.any (·.clauses.any hasCut) || qs.any (hasCut ·.2) then throw "整数、`!` はまだ"
   let c : Ctx := { P, peano := C.peanoIds P peano }
   -- 引数の数の表（セルは 8 の倍数に置く）
   let ars := P.names.foldl (fun b (_, n) => le b 4 n) .empty

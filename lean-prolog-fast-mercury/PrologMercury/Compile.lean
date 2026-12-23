@@ -1,6 +1,7 @@
 import Prolog
 import PrologFast
 import Std.Data.HashMap
+import PrologMercury.Desugar
 
 /-!
 # モードの解析と、手続きへの翻訳（Mercury の手法）
@@ -14,7 +15,7 @@ import Std.Data.HashMap
 - 値は変数を含まないので、束縛の表も巻き戻しも出現検査も要らない。単一化は、照合と等しさの比較と
   項を作ることに分かれる
 
-調べられない節（変数が決まらないまま残る、まだ扱わない組み込みを使う）が 1 つでもあると、
+調べられない節（変数が決まらないまま残る、扱わない組み込みを使う）が 1 つでもあると、
 その手続きと、それを呼ぶ手続きは使えない。問い合わせが使えなければ、速い版（lean-prolog-fast）で実行する。
 
 答えが高々 1 つの手続き（`amo`）は、決定性の解析で見つける（最大不動点）:
@@ -29,6 +30,7 @@ open Mixfix (Label)
 /-- 変数を含まない項。`f` は名前と引数の数の組の番号。 -/
 inductive V where
   | mk (f : Nat) (args : Array V)
+  | int (n : Int)
   deriving Inhabited
 
 partial def V.beq : V → V → Bool
@@ -36,6 +38,8 @@ partial def V.beq : V → V → Bool
     for i in [0:as.size] do
       if !(as[i]!.beq bs[i]!) then return false
     return true
+  | .int m, .int n => m == n
+  | _, _ => false
 
 /-! ## 手続きの中身 -/
 
@@ -46,6 +50,7 @@ inductive Pat where
   /-- 決まっている変数: 等しいかを調べる。 -/
   | test (r : Nat)
   | fn (f : Nat) (ps : Array Pat)
+  | int (n : Int)
   deriving Inhabited
 
 /-- 値を作る式。 -/
@@ -55,6 +60,15 @@ inductive Exp where
   | fn (f : Nat) (es : Array Exp)
   deriving Inhabited
 
+/-- 整数の式（`is` と比較）。レジスタの値が整数でなければ、実行を打ち切って別の実行系でやり直す
+（エラーの出し方と、`X = 1 + 2, Y is X` のような式の入った値は、速い版に任せる）。 -/
+inductive AExp where
+  | num (n : Int)
+  | reg (r : Nat)
+  | neg (a : AExp)
+  | bin (op : AOp) (a b : AExp)
+  deriving Inhabited
+
 inductive Instr where
   /-- 手続き `p` を入力 `ins` で呼び、出力を `outs` と照らし合わせる。 -/
   | call (p : Nat) (ins : Array Exp) (outs : Array Pat)
@@ -62,6 +76,14 @@ inductive Instr where
   | eq (e : Exp) (p : Pat)
   | neq (a b : Exp)
   | fail
+  /-- `is`: 式の値を形と照らし合わせる。 -/
+  | arith (e : AExp) (p : Pat)
+  | cmp (op : COp) (a b : AExp)
+  /-- 値が整数か（`integer`）、数でない名前か（`atom`）。 -/
+  | isInt (e : Exp)
+  | isAtom (e : Exp)
+  /-- `!`: この節に決める。 -/
+  | cut
   deriving Inhabited
 
 /-- 節を 1 つのモードに翻訳したもの。 -/
@@ -108,6 +130,7 @@ structure CState where
   procs : Array Proc := #[]
   keys : Std.HashMap String Nat := {}
   todo : List Nat := []
+  ints : Bool := false
   /-- 手続きごとの、節の入力の頭の形（重なりの判定用）。 -/
   heads : Array (Array (List Term)) := #[]
 
@@ -123,6 +146,12 @@ def sym (l : Label) (n : Nat) : CM Nat := do
     set { st with ids := st.ids.insert k i, names := st.names.push (l, n) }
     return i
 
+/-- 数の名前なら整数。使ったことを覚える。 -/
+def number (l : Label) (n : Nat) : CM (Option Int) := do
+  let r ← ofExcept (intOf? l n)
+  if r.isSome then modify fun s => { s with ints := true }
+  return r
+
 def isGround (g : Array Bool) : Term → Bool
   | .var x => g[x]!
   | .node _ _ as => as.attach.all fun ⟨a, _⟩ => isGround g a
@@ -130,6 +159,7 @@ def isGround (g : Array Bool) : Term → Bool
 partial def mkPat (g : Array Bool) : Term → CM (Pat × Array Bool)
   | .var x => return if g[x]! then (.test x, g) else (.bind x, g.set! x true)
   | .node _ l as => do
+    if let some n ← number l as.length then return (.int n, g)
     let f ← sym l as.length
     let mut g := g
     let mut ps := #[]
@@ -142,10 +172,22 @@ partial def mkPat (g : Array Bool) : Term → CM (Pat × Array Bool)
 partial def mkExp (g : Array Bool) : Term → CM Exp
   | .var x => if g[x]! then return .reg x else throw "変数が決まっていない"
   | .node _ l as => do
+    if let some n ← number l as.length then return .const (.int n)
     let f ← sym l as.length
     let es ← as.toArray.mapM (mkExp g)
     let cs := es.filterMap fun | .const v => some v | _ => none
     return if cs.size == es.size then .const (.mk f cs) else .fn f es
+
+partial def mkAExp (g : Array Bool) : Term → CM AExp
+  | .var x => if g[x]! then return .reg x else throw "計算する変数が決まっていない"
+  | .node _ l as => do
+    if let some n ← number l as.length then return .num n
+    match l, as with
+    | .mix "-_", [a] => return .neg (← mkAExp g a)
+    | .mix m, [a, b] =>
+      let some op := aop? m | throw s!"計算できない式 {m}"
+      return .bin op (← mkAExp g a) (← mkAExp g b)
+    | _, _ => throw "計算できない式"
 
 /-- 手続き（述語とモードの組）の番号。初めてなら作って、調べる列に入れる。 -/
 def request (key : String) (mode : Array Bool) (dead : Array Bool := #[]) : CM Nat := do
@@ -190,6 +232,22 @@ partial def mkGoal (db : PrologFast.DB) (occ : Array Nat) (g : Array Bool) (t : 
     if isGround g a && isGround g b then
       return (is.push (.neq (← mkExp g a) (← mkExp g b)), cs, g)
     else throw "'!=' の両側が決まっていない"
+  | .is a e => do
+    let e ← mkAExp g e
+    let (p, g) ← mkPat g a
+    return (is.push (.arith e p), cs, g)
+  | .cmp _ a b => do
+    let .node _ (.mix m) _ := t | throw "比較"
+    let some op := cop? m | throw "比較"
+    return (is.push (.cmp op (← mkAExp g a) (← mkAExp g b)), cs, g)
+  | .isInt a => return (is.push (.isInt (← mkExp g a)), cs, g)
+  | .isAtom a => return (is.push (.isAtom (← mkExp g a)), cs, g)
+  | .same a b => do
+    let e ← mkExp g a
+    unless isGround g b do throw "'==' の両側が決まっていない"
+    return (is.push (.eq e (← mkPat g b).1), cs, g)
+  | .nsame a b => return (is.push (.neq (← mkExp g a) (← mkExp g b)), cs, g)
+  | .cut => return (is.push .cut, cs, g)
   | .call =>
     match PrologFast.predKey t, t with
     | some key, .node _ _ as =>
@@ -264,6 +322,7 @@ partial def alphaPat (m : Std.HashMap Nat Nat) : Pat → Pat → Option (Std.Has
     if f == g && ps.size == qs.size then
       (ps.zip qs).foldlM (fun m (p, q) => alphaPat m p q) m
     else none
+  | .int a, .int b => if a == b then some m else none
   | _, _ => none
 
 partial def alphaExp (m : Std.HashMap Nat Nat) : Exp → Exp → Bool
@@ -272,7 +331,16 @@ partial def alphaExp (m : Std.HashMap Nat Nat) : Exp → Exp → Bool
   | .fn f es, .fn g fs => f == g && es.size == fs.size && (es.zip fs).all fun (e, f) => alphaExp m e f
   | _, _ => false
 
+partial def alphaAExp (m : Std.HashMap Nat Nat) : AExp → AExp → Bool
+  | .num a, .num b => a == b
+  | .reg a, .reg b => m[b]? == some a
+  | .neg a, .neg b => alphaAExp m a b
+  | .bin o a b, .bin o' a' b' => o == o' && alphaAExp m a a' && alphaAExp m b b'
+  | _, _ => false
+
 partial def patClash : Pat → Pat → Bool
+  | .int a, .int b => a != b
+  | .int _, .fn .. | .fn .., .int _ => true
   | .fn f ps, .fn g qs => f != g || ps.size != qs.size || (ps.zip qs).any fun (p, q) => patClash p q
   | _, _ => false
 
@@ -292,6 +360,18 @@ def sameFirst (ci cj : Code) : Bool :=
       p == q && a.size == b.size && (a.zip b).all fun (e, f) => alphaExp m e f
     | _, _ => false
 
+/-- 節に `!` がある（成功したら、後の節は試さない）。 -/
+def hasCut (c : Code) : Bool := c.body.any fun | .cut => true | _ => false
+
+/-- 頭が同じで、最初のゴールが反対の比較（`X < Y` と `X >= Y`）。 -/
+def guardClash (ci cj : Code) : Bool :=
+  match ci.body[0]?, cj.body[0]? with
+  | some (Instr.cmp o a b), some (Instr.cmp o' a' b') =>
+    o' == o.neg && match headMap ci cj with
+      | some m => alphaAExp m a a' && alphaAExp m b b'
+      | none => false
+  | _, _ => false
+
 def firstClash (ci cj : Code) : Bool :=
   match ci.body[0]?, cj.body[0]? with
   | some (Instr.call _ _ os), some (Instr.call _ _ os') => (os.zip os').any fun (p, q) => patClash p q
@@ -304,6 +384,7 @@ def firstClash (ci cj : Code) : Bool :=
 
 partial def vPat : V → Pat
   | .mk f as => .fn f (as.map vPat)
+  | .int n => .int n
 
 partial def expPat : Exp → Pat
   | .reg r => .test r
@@ -312,10 +393,12 @@ partial def expPat : Exp → Pat
 
 def expHead : Exp → Option (Nat × Array Exp)
   | .const (.mk f as) => some (f, as.map .const)
+  | .const (.int _) => none
   | .fn f es => some (f, es)
   | .reg _ => none
 
 partial def expClash (a b : Exp) : Bool :=
+  if let (.const (.int m), .const (.int n)) := (a, b) then m != n else
   match expHead a, expHead b with
   | some (f, as), some (g, bs) => f != g || as.size != bs.size || (as.zip bs).any fun (x, y) => expClash x y
   | _, _ => false
@@ -413,7 +496,8 @@ def pairsOK (cs : Array Code) (hs : Array (List Term)) : Bool := Id.run do
   for i in [0:cs.size] do
     for j in [i+1:cs.size] do
       let headClash := (hs[i]!.zip hs[j]!).any (fun (a, b) => clash a b)
-      if !headClash && !(sameFirst cs[i]! cs[j]! && firstClash cs[i]! cs[j]!) then return false
+      if !headClash && !hasCut cs[i]! && !guardClash cs[i]! cs[j]! &&
+        !(sameFirst cs[i]! cs[j]! && firstClash cs[i]! cs[j]!) then return false
   return true
 
 /-- 節ごとに、最初の呼び出しを使い回せる直前の節。 -/
@@ -504,10 +588,72 @@ partial def rewriteAll (db : PrologFast.DB) : CM Unit := do
     if ← rewriteOne db i then changed := true
   if changed then rewriteAll db
 
+/-- 命令 `i` が、答えが複数ありうる手続きを呼んで、すぐ `!` で決める形。1 つ目の答えだけでよいので、
+答えが高々 1 つの手続きの中でも呼べる（出力の形が合わずに次の答えを求めることがない時だけ）。 -/
+def onceAt (body : Array Instr) (i : Nat) : Bool :=
+  match body[i]?, body[i + 1]? with
+  | some (.call _ _ outs), some .cut => outs.size ≤ 16 && outs.all fun | .bind _ => true | _ => false
+  | _, _ => false
+
+/-- 決定性を調べる時に、答えが高々 1 つでないといけない手続き。 -/
+def detCallees (p : Proc) : List Nat :=
+  p.clauses.toList.flatMap fun c => c.body.toList.zipIdx.filterMap fun
+    | (.call q _ _, i) => if onceAt c.body i then none else some q
+    | _ => none
+
 structure Prog where
   procs : Array Proc
   names : Array (Label × Nat)
+  /-- 整数の値か計算を使う（自然数を数で表す表現と両立しない）。 -/
+  ints : Bool := false
+  /-- 答えが複数ありうる手続きの、1 つ目の答えだけを返す版（`firstOnly`）。 -/
+  first : Std.HashMap Nat Nat := {}
   deriving Inhabited
+
+/-- すぐ `!` で決める呼び出しを、1 つ目の答えだけの版にする。 -/
+def useFirst (first : Std.HashMap Nat Nat) (body : Array Instr) : Array Instr :=
+  body.mapIdx fun i ins => match ins with
+    | .call q is os => if onceAt body i then .call (first.getD q q) is os else ins
+    | _ => ins
+
+/-- 1 つ目の答えだけの版（Mercury の commit）。`\+ attack[..]` のように、次の答えを求めない所で呼ぶ手続きは、
+節を順に試して最初の成功を返すだけの関数にできる。条件は、どの節も、終わりの呼び出し以外は答えが高々 1 つで、
+終わりの呼び出しも（出力の形が合わずに次の答えを求めることがなく）同じ版にできること（最大不動点）。 -/
+def firstOnly (ps : Array Proc) : Array Proc × Std.HashMap Nat Nat := Id.run do
+  let lastOK (c : Code) (i : Nat) : Bool := i + 1 == c.body.size && match c.body[i]! with
+    | .call _ _ outs => outs.all fun | .bind _ => true | _ => false
+    | _ => true
+  let mut can := ps.map fun p => !p.amo && p.bad.isNone
+  let mut changed := true
+  while changed do
+    changed := false
+    for i in [0:ps.size] do
+      if can[i]! then
+        let ok := ps[i]!.clauses.all fun c => (List.range c.body.size).all fun k => match c.body[k]! with
+          | .call q _ _ => ps[q]!.amo || onceAt c.body k || (lastOK c k && can[q]!)
+          | _ => true
+        if !ok then
+          can := can.set! i false
+          changed := true
+  let mut first := {}
+  let mut n := ps.size
+  for i in [0:ps.size] do
+    if can[i]! then
+      first := first.insert i n
+      n := n + 1
+  let fixP (last : Bool) (p : Proc) : Proc :=
+    let clauses := p.clauses.map fun c =>
+      let body := useFirst first c.body
+      let body := if last then match body.back? with
+          | some (.call q is os) => body.set! (body.size - 1) (.call (first.getD q q) is os)
+          | _ => body
+        else body
+      { c with body }
+    let callees := (clauses.toList.flatMap fun c => c.body.toList.filterMap fun | .call q _ _ => some q | _ => none).eraseDups
+    { p with clauses, callees := callees.toArray }
+  let copies := (Array.range ps.size).filterMap fun i =>
+    if can[i]! then some { fixP true ps[i]! with amo := true } else none
+  return (ps.map (fixP false) ++ copies, first)
 
 /-- 使えない手続きを呼ぶ手続きも使えない。答えが高々 1 つの手続きを決める（最大不動点）。 -/
 def finish (st : CState) : Prog := Id.run do
@@ -531,10 +677,11 @@ def finish (st : CState) : Prog := Id.run do
     changed := false
     for i in [0:ps.size] do
       let p := ps[i]!
-      if p.amo && p.callees.any (fun j => !ps[j]!.amo) then
+      if p.amo && (detCallees p).any (fun j => !ps[j]!.amo) then
         ps := ps.set! i { p with amo := false }
         changed := true
-  return { procs := ps, names := st.names }
+  let (qs, first) := firstOnly ps
+  return { procs := qs, names := st.names, ints := st.ints, first }
 
 /-- 問い合わせの変数の出てくる回数。捨てる変数（`drop`）は答えに出さないので、ゴールの中だけを数える。 -/
 def queryOcc (nq : Nat) (goal : Term) (drop : Array Bool) : Array Nat :=
@@ -550,6 +697,8 @@ def queryOuts (nq : Nat) (g : Array Bool) (drop : Array Bool) : CM (Array Exp) :
 /-- 問い合わせを翻訳する。問い合わせの変数は `0 .. nq-1` で、終わりにすべて決まっていないといけない
 （`drop` の変数（名前が `_`、答えに出さない）は決まらなくてよい）。 -/
 def compileQuery (P : Program) (nq : Nat) (goal : Term) (drop : Array Bool := #[]) : Except String (Prog × Code) :=
+  let (P, qs) := desugar P [goal]
+  let goal := qs.headD goal
   let db := PrologFast.mkDB P
   let m : CM Code := do
     let (is, _, g) ← mkGoal db (queryOcc nq goal drop) (Array.replicate nq false) goal (#[], #[])
@@ -563,11 +712,13 @@ def compileQuery (P : Program) (nq : Nat) (goal : Term) (drop : Array Bool := #[
     let prog := finish st
     match code.body.findSome? fun | .call p _ _ => prog.procs[p]!.bad | _ => none with
     | some e => .error e
-    | none => .ok (prog, code)
+    | none => .ok (prog, { code with body := useFirst prog.first code.body })
 
 /-- 問い合わせをまとめて翻訳する（手続きの表を共有する。C に書き出す時、手続きを 1 回だけ書くため）。
 問い合わせごとに、翻訳できればその中身、できなければ理由。 -/
 def compileQueries (P : Program) (qs : List (Nat × Term × Array Bool)) : Prog × List (Except String Code) :=
+  let (P, gs) := desugar P (qs.map (·.2.1))
+  let qs := (qs.zip gs).map fun ((nq, _, drop), g) => (nq, g, drop)
   let db := PrologFast.mkDB P
   let one (nq : Nat) (goal : Term) (drop : Array Bool) : CM (Except String Code) :=
     tryCatch (do
@@ -588,7 +739,7 @@ def compileQueries (P : Program) (qs : List (Nat × Term × Array Bool)) : Prog 
       | .ok code =>
         match code.body.findSome? fun | .call p _ _ => prog.procs[p]!.bad | _ => none with
         | some e => .error e
-        | none => .ok code
+        | none => .ok { code with body := useFirst prog.first code.body }
       | .error e => .error e)
 
 end PrologMercury

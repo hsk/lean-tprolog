@@ -31,6 +31,7 @@ def conName (l : Label) (n : Nat) : String := mQuote s!"{PrologFast.labelKey l}/
 
 /-- 答えの表示（Lean の側の `showV` と同じ形）。 -/
 partial def showV (P : Prog) : V → String
+  | .int n => toString n
   | .mk f as =>
     let (l, _) := P.names[f]!
     if as.isEmpty then labelName l else s!"{labelName l}({", ".intercalate (as.toList.map (showV P))})"
@@ -40,11 +41,13 @@ structure Names where
 
 partial def mPat (P : Prog) (nm : Names) : Pat → String
   | .bind r | .test r => nm.reg r
+  | .int n => s!"int({n})"
   | .fn f ps =>
     let (l, n) := P.names[f]!
     if ps.isEmpty then conName l n else s!"{conName l n}({", ".intercalate (ps.toList.map (mPat P nm))})"
 
 partial def mV (P : Prog) : V → String
+  | .int n => s!"int({n})"
   | .mk f as =>
     let (l, n) := P.names[f]!
     if as.isEmpty then conName l n else s!"{conName l n}({", ".intercalate (as.toList.map (mV P))})"
@@ -66,6 +69,7 @@ def mInstr (P : Prog) (qi : Nat) (nm : Names) : Instr → String
   | .eq e p => s!"{mExp P nm e} = {mPat P nm p}"
   | .neq a b => s!"not ({mExp P nm a} = {mExp P nm b})"
   | .fail => "fail"
+  | _ => "扱わない命令"
 
 def mConj (gs : List String) : String :=
   if gs.isEmpty then "true" else ",\n    ".intercalate gs

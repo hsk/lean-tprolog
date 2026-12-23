@@ -1,5 +1,6 @@
 name = "prolog-mercury"
 defaultTargets = ["PrologMercury"]
+testDriver = "test"
 
 [[require]]
 name = "mixfix"
@@ -20,3 +21,13 @@ name = "PrologMercury"
 [[lean_exe]]
 name = "lprolog"
 root = "Main"
+
+# 素直な版、Lean の Mercury 方式、C の版の答えの比較
+[[lean_exe]]
+name = "test"
+root = "Test"
+
+# ほかの処理系との比べ（bench/run.py が呼ぶ）
+[[lean_exe]]
+name = "vsbench"
+root = "BenchMain"

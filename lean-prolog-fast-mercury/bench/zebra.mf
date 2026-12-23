@@ -1,0 +1,33 @@
+-- 5 軒の家の謎。答えに決まっていない変数が残ったまま探す（Mosa Prolog の bench/zebra.pl と同じ述語。Apache-2.0）
+#use prolog
+
+houses[[house[_, norwegian, _, _, _], house[_, _, _, _, _], house[_, _, _, milk, _], house[_, _, _, _, _], house[_, _, _, _, _]]]
+
+mem[X, [X | _]]
+mem[X, [_ | T]] :- mem[X, T]
+
+rightOf[A, B, [B, A | _]]
+rightOf[A, B, [_ | Hs]] :- rightOf[A, B, Hs]
+
+nextTo[A, B, [A, B | _]]
+nextTo[A, B, [B, A | _]]
+nextTo[A, B, [_ | Hs]] :- nextTo[A, B, Hs]
+
+zebra[Hs] :-
+  houses[Hs],
+  mem[house[red, english, _, _, _], Hs],
+  mem[house[green, _, _, coffee, _], Hs],
+  mem[house[_, spanish, dog, _, _], Hs],
+  mem[house[yellow, _, _, _, kools], Hs],
+  mem[house[_, ukrainian, _, tea, _], Hs],
+  rightOf[house[green, _, _, _, _], house[ivory, _, _, _, _], Hs],
+  mem[house[_, _, snails, _, winstons], Hs],
+  nextTo[house[_, _, _, _, chesterfield], house[_, _, fox, _, _], Hs],
+  nextTo[house[_, _, _, _, kools], house[_, _, horse, _, _], Hs],
+  mem[house[_, _, _, orangeJuice, luckyStrike], Hs],
+  mem[house[_, japanese, _, _, parliament], Hs],
+  nextTo[house[_, norwegian, _, _, _], house[blue, _, _, _, _], Hs],
+  mem[house[_, _, zebra, _, _], Hs],
+  mem[house[_, _, _, water, _], Hs]
+
+?- zebra[Hs]

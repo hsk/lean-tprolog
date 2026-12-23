@@ -1,4 +1,5 @@
 import PrologMercury.EmitC
+import PrologMercury.EmitVar
 import PrologMercury.EmitWasm
 import PrologMercury.WasmHost
 
@@ -54,8 +55,10 @@ partial def parseT (P : Prog) (pz : Option (Nat × Nat)) (b : ByteArray) (i : Na
   let c ← b[i]?
   let (n, i) := readNum b (i + 1)
   match c with
+  | 118 => return (.var n, i, t) -- v
+  | 109 => return (Prolog.int (-(n : Int)), i, t) -- m
   | 110 => -- n
-    let (z, s) ← pz
+    let some (z, s) := pz | return (Prolog.int n, i, t)
     let (x, t) := natTerm P z s n t
     return (x, i, t)
   | 99 => -- c
@@ -129,11 +132,10 @@ def binaryFor (c : String) : IO (Option System.FilePath) := do
   IO.FS.rename tmp bin
   return some bin
 
-/-- C の版で実行した出力。 -/
-def runC (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (limit : Nat) (prof : Bool) :
-    IO (Option String) := do
+/-- C のプログラムを翻訳して実行した出力。 -/
+def runC (mk : Unit → String) (limit : Nat) (prof : Bool) : IO (Option String) := do
   let t1 ← IO.monoNanosNow
-  let c := C.program P qs peano
+  let c := mk ()
   if prof then IO.eprintln s!"C {(← IO.monoNanosNow) - t1} ns（{c.length} 文字）"
   let t2 ← IO.monoNanosNow
   let some bin ← binaryFor c | return none
@@ -143,7 +145,7 @@ def runC (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)
 
 /-- 問い合わせをまとめて C（ブラウザ版では WebAssembly）の版で実行する。答えの出た問い合わせだけ `some`。
 `peano` は自然数として表す構成子の名前（型の検査を通ったプログラムだけ。lean-union-dependent の `findPeano`）。 -/
-def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none) :
+def solveModed (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none) :
     IO (Array (Option Result)) := do
   let none' := qs.map fun _ => none
   let prof := (← IO.getEnv "LTP_NATIVE_PROF").isSome
@@ -157,7 +159,7 @@ def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Optio
       match Wasm.program P ok peano with
       | .ok m => runWasm m limit
       | .error _ => pure none
-    else runC P ok peano limit prof
+    else runC (fun _ => C.program P ok peano) limit prof
   let some out := out | return none'
   if prof then IO.eprintln s!"実行 {(← IO.monoNanosNow) - t3} ns"
   let t4 ← IO.monoNanosNow
@@ -169,5 +171,28 @@ def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Optio
       let vals := (vs.extract (vs.size - q.names.length) vs.size).toList
       Event.answer (q.goal.sub fun v => vals.getD v (.var v)) vals false
     ⟨events, false, none, p, none, []⟩
+
+/-- 値の決まらない変数が残る問い合わせ（`idx`）を、論理変数のある C の版（`EmitVar`）で実行する。 -/
+def solveVar (p : Program) (qs : Array Query) (idx : List Nat) (limit : Nat)
+    (spec : Bool := true) : IO (List (Nat × Result)) := do
+  let prof := (← IO.getEnv "LTP_NATIVE_PROF").isSome
+  let some (c, P, _) := Var.program p (idx.map fun i => (i, qs[i]!.names.length, qs[i]!.goal)) (spec := spec) | return []
+  let some out ← runC (fun _ => c) limit prof | return []
+  let m := parseOut P none out
+  return idx.filterMap fun i => (m[i]?).map fun answers =>
+    let q := qs[i]!
+    let events := answers.toList.map fun vs =>
+      Event.answer (q.goal.sub fun v => vs.toList.getD v (.var v)) vs.toList false
+    (i, ⟨events, false, none, p, none, []⟩)
+
+/-- 問い合わせをまとめて C の版で実行する。まず Mercury 方式、残りを論理変数のある版で。 -/
+def solveAll (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none) :
+    IO (Array (Option Result)) := do
+  let mut rs ← solveModed p qs limit peano
+  if System.Platform.isEmscripten then return rs
+  let rest := (List.range qs.size).filter fun i => rs[i]!.isNone
+  if rest.isEmpty then return rs
+  for (i, r) in ← solveVar p qs rest limit do rs := rs.set! i (some r)
+  return rs
 
 end PrologMercury.Native

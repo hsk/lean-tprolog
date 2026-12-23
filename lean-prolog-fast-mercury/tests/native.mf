@@ -1,0 +1,154 @@
+-- C の版と Lean の版の答えを、素直な版と比べる（`lake test`）
+#use prolog
+
+p[1]
+p[2]
+p[3]
+q[2]
+q[3]
+s[a]
+s[b]
+
+-- `!` の位置
+c1[X] :- p[X], !
+c2[X, Y] :- p[X], !, p[Y]
+c3[X, Y] :- p[X], q[X], !, p[Y], Y > 1
+c3[9, 9]
+c4[X] :- p[X], X > 5, !
+c4[8]
+c5[X, Y] :- p[X], c1[Y]
+c6[X] :- c7[X, Y], Y > 1
+c7[X, Y] :- p[X], !, p[Y]
+c7[7, 7]
+c8[X] :- p[X], !, fail
+c8[4]
+c9[X, Y] :- q[X], c10[X, Y]
+c10[X, Y] :- p[Y], Y >= X, !
+c10[_, 0]
+?- c1[X]
+?- c2[X, Y]
+?- c3[X, Y]
+?- c4[X]
+?- c5[X, Y]
+?- c6[X]
+?- c7[X, Y]
+?- c8[X]
+?- c9[X, Y]
+?- p[X], c10[X, Y], p[Z]
+?- p[X], !, p[Y]
+
+-- 否定、条件分岐、または
+n1[X] :- p[X], \+ q[X]
+n2[X] :- p[X], \+ (q[Y], Y < X)
+n3[X, R] :- p[X], (when q[X] then R = yes else R = no)
+n4[X, R] :- p[X], (when (q[Y], Y > X) then R = Y else R = none)
+n5[X] :- (p[X] | s[X])
+n6[X, Y] :- p[X], (X < 2, Y = low | X > 1, Y = high | Y = any)
+n7[X] :- p[X], \+ \+ q[X]
+n8[X, R] :- p[X], (when X =:= 1 then R = one else (when X =:= 2 then R = two else R = many))
+?- n1[X]
+?- n2[X]
+?- n3[X, R]
+?- n4[X, R]
+?- n5[X]
+?- n6[X, Y]
+?- n7[X]
+?- n8[X, R]
+?- \+ p[4]
+?- \+ p[_]
+
+-- 整数
+dm[X, Y, D, M] :- D is X // Y, M is X % Y
+?- dm[7, 2, D, M]
+?- dm[-7, 2, D, M]
+?- dm[7, -2, D, M]
+?- dm[-7, -2, D, M]
+?- dm[-8, 2, D, M]
+?- X is - (3 - 10) * 2 + 4 / 3
+?- X is 1000000007 * 1000000009
+?- X is 2305843009213693951 + 0
+?- X is 2305843009213693951 + 1
+?- X is 2305843009213693951 - -1
+?- X is -2305843009213693952 - 1
+?- X is - -2305843009213693952
+?- X is 4611686018427387904 * 4
+?- X is 2305843009213693951 * 2305843009213693951 * 2305843009213693951 * 0
+fact[0, 1] :- !
+fact[N, F] :- M is N - 1, fact[M, G], F is N * G
+?- fact[10, F]
+?- fact[30, F]
+fib[0, 0]
+fib[1, 1]
+fib[N, F] :- N > 1, A is N - 1, B is N - 2, fib[A, X], fib[B, Y], F is X + Y
+?- fib[12, F]
+sg[X, neg] :- X < 0
+sg[X, pos] :- X >= 0
+?- sg[-3, S]
+?- sg[3, S]
+?- 3 =:= 1 + 2, 3 =\= 4, 2 <= 2, 3 >= 4
+?- X = 3, integer[X], \+ atom[X]
+?- X = abc, atom[X], \+ integer[X]
+?- X = f[abc], atom[X]
+?- p[X], X != 2
+?- p[X], X == 2
+?- p[X], X \== 2
+
+-- 計算できない時は、速い版でやり直す（式の入った値、エラー）
+?- X = 1 + 2, Y is X * 2
+?- X = a, Y is X + 1
+?- Y is X + 1
+?- X is 1 / 0
+?- p[X], Y is 6 // (X - 2)
+
+-- 論理変数
+app[[], L, L]
+app[[H | T], L, [H | R]] :- app[T, L, R]
+mem[X, [X | _]]
+mem[X, [_ | T]] :- mem[X, T]
+rev[[], []]
+rev[[H | T], R] :- rev[T, S], app[S, [H], R]
+?- app[X, Y, [1, 2, 3]]
+?- app[[1, 2], [3], X], rev[X, Y]
+?- app[X, [Y], [1, 2, 3]]
+?- app[[1, A], B, [C, 2 | D]]
+?- mem[f[X, 1], [f[a, 2], g[1], f[b, Y], Z]]
+?- L = [_, _], mem[1, L], mem[X, L], mem[2, L]
+?- mem[f[X, X], [f[1, 2], f[3, A], f[B, 4]]]
+?- X = Y, Y = 3
+?- X = f[Y, Z], Y = Z, Z = b
+?- X = f[X]
+?- X = f[Y], Y = g[X]
+?- f[X, Y, X] = f[Y, Z, c]
+?- X == X, X \== Y, var[X], nonvar[a]
+?- X = 1, var[X]
+?- X = Y, X == Y
+eqs[X, X]
+?- eqs[f[A, B], f[1, C]], C = 2
+?- eqs[f[A], f[f[A]]]
+
+-- 特殊化: 引数を 2 か所で使う節、変数でつながる引数、同じ変数の頭
+both[X, [X, X | _]]
+both[X, [_ | T]] :- both[X, T]
+two[X, L, M] :- mem[X, L], mem[X, M]
+nt[A, B, [A, B | _]]
+nt[A, B, [B, A | _]]
+nt[A, B, [_ | T]] :- nt[A, B, T]
+deep[X, 0, X]
+deep[X, N, R] :- N > 0, M is N - 1, deep[g[X], M, R]
+?- both[f[_, 1], [f[1, 1], f[2, Y], f[Z, 1], f[3, 2]]]
+?- two[f[_, 1], [f[a, 1], f[b, Q]], [f[b, 1], f[c, W]]]
+?- nt[h[A, _], h[_, A], [h[1, 2], h[2, 1], h[U, 3], V]]
+?- deep[f[A], 3, R]
+?- L = [h[_, _], h[_, _]], mem[h[1, A], L], mem[h[B, 2], L]
+
+-- 答えが多い、深い
+nat[0]
+nat[N] :- nat[M], N is M + 1
+?- nat[X]
+len[[], 0]
+len[[_ | T], N] :- len[T, M], N is M + 1
+up[N, N, []] :- !
+up[I, N, [I | T]] :- J is I + 1, up[J, N, T]
+?- up[0, 150, L], len[L, N]
+?- findall[X, p[X], L]
+?- call[p, X]

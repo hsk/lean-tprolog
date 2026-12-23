@@ -1,0 +1,13 @@
+-- 30 要素のリストを素朴に逆順にする（Mosa Prolog の bench/nrev.pl と同じ述語。Apache-2.0）
+#use prolog
+
+app[[], L, L]
+app[[H | T], L, [H | R]] :- app[T, L, R]
+
+nrev[[], []]
+nrev[[H | T], R] :- nrev[T, S], app[S, [H], R]
+
+range[N, N, [N]] :- !
+range[I, N, [I | T]] :- I < N, I1 is I + 1, range[I1, N, T]
+
+?- range[1, 30, L], nrev[L, R]

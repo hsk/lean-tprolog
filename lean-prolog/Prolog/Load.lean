@@ -18,6 +18,7 @@ structure Query where
   names : List String
   /-- `:- G` と書いた指示。黙って 1 回だけ実行する。 -/
   directive : Bool := false
+  deriving Inhabited
 
 /-- `true` が入力。 -/
 abbrev Modes := List ((Label × Nat) × List Bool)

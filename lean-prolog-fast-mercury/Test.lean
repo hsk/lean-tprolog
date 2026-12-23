@@ -1,0 +1,57 @@
+import Prolog
+import PrologMercury
+open Prolog PrologMercury
+
+/-!
+# 実行系の比較
+
+素直な版（lean-prolog。仕様）と、Lean の Mercury 方式（手法の組み合わせごと）、C の版の答えと順、エラーを比べる。
+C の版は、答えが出たもの（`some`）だけを比べ、いくつ C で実行できたかも確かめる（黙って別の実行系に回っていないか）。
+-/
+
+/-- 答えの変数を、出てきた順の番号にする。 -/
+def canon (vs : List Term) : List Term :=
+  let order := (vs.flatMap Term.vars).eraseDups
+  vs.map (·.strip.sub fun v => .var (order.idxOf v))
+
+partial def showT : Term → String
+  | .var n => s!"_{n}"
+  | .node _ l as => s!"{PrologFast.labelKey l}({", ".intercalate (as.map showT)})"
+
+def summary (r : Result) : List String :=
+  (r.events.filterMap fun | .answer _ vs _ => some (toString ((canon vs).map showT)) | _ => none) ++
+  (match r.error with | some e => [e] | none => [])
+
+def main (args : List String) : IO UInt32 := do
+  let files := if args.isEmpty then ["tests/native.mf"] else args
+  let mut bad := 0
+  let mut total := 0
+  let mut nativeN := 0
+  let mut modedN := 0
+  for path in files do
+    let src ← Prolog.load path
+    let qs := src.queries.toArray
+    let moded ← Native.solveModed src.program qs
+    let native ← Native.solveAll src.program qs
+    -- Mercury 方式で翻訳できるものも、論理変数のある版でも実行する（特殊化ありとなし）
+    let var ← Native.solveVar src.program qs (List.range qs.size) 10
+    let var' ← Native.solveVar src.program qs (List.range qs.size) 10 (spec := false)
+    for (q, i) in qs.toList.zipIdx do
+      total := total + 1
+      let want := summary (Prolog.runQuery src.program q 10 1000000)
+      let mut got : List (String × List String) := [("既定", summary (runBest src.program q))]
+      for (n, o) in [("索引なし", ({ index := false } : Opts)), ("決定性なし", { det := false }), ("使い回しなし", { share := false })] do
+        got := got ++ [(n, summary (PrologMercury.runQuery o src.program q))]
+      if let some r := native[i]! then got := got ++ [("C", summary r)]; nativeN := nativeN + 1
+      if native[i]!.isNone && args.isEmpty then IO.println s!"C にしない: {show' src.ops q.goal q.names}"
+      if moded[i]!.isSome then modedN := modedN + 1
+      if let some r := var.lookup i then got := got ++ [("C 論理変数", summary r)]
+      if let some r := var'.lookup i then got := got ++ [("C 論理変数、特殊化なし", summary r)]
+      for (n, g) in got do
+        if g != want then
+          bad := bad + 1
+          IO.println s!"{path} 問い合わせ {i + 1}（{n}）: {show' src.ops q.goal q.names}\n  仕様 {want}\n  {n} {g}"
+  IO.println s!"問い合わせ {total}、C で実行 {nativeN}（うち Mercury 方式 {modedN}）、違い {bad}"
+  -- `tests/native.mf` で C にできる問い合わせの数が減ったら、翻訳のどこかが断るようになっている
+  if args.isEmpty && nativeN < 64 then IO.println "C で実行した数が少なすぎる"; return 1
+  return if bad == 0 then 0 else 1
