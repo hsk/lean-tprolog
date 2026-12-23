@@ -16,7 +16,9 @@ Prolog を作った人の記事を 2 つ読んで、同じ土俵で比べた。
 
 - silentmalachite さんの [Mosa Prolog](https://qiita.com/silentmalachite/items/721daae68a5435778f06): C++20 への翻訳。
   ベンチマークの 6 本（nrev、queens、zebra、tak、deriv、crypt）を使わせてもらった（Apache-2.0。`bench/`）
-- sym_num さんの [SCBM 方式の N-Prolog](https://qiita.com/sym_num/items/fe4ca10154b2c302b0e4): 成功の継続と後戻りを、1 本の証明列で扱う
+- sym_num さんの [SCBM 方式の N-Prolog](https://qiita.com/sym_num/items/fe4ca10154b2c302b0e4): 成功の継続と後戻りを、1 本の証明列
+  （双方向リスト）の書き換えで扱う。決定的な述語（DET）を分ける、末尾呼び出し（TAIL）を特別に扱う、節の本体を C にする、という
+  似た考えの手法は、Mercury を参考にして 2026-12-20 に入れていたので、今回 SCBM から新しく取り入れたものはない
 
 1 回分（すべての答えを探し尽くすまで）の時間、μs。Apple M3、macOS 26.7.3。交互に 5 周測った中央値。
 
@@ -68,8 +70,9 @@ nrev と deriv はぶれが大きいので、段ごとの差は目安。
 
 ### 論理変数のある C の版（`EmitVar.lean`）
 
-Mercury 方式で翻訳できない問い合わせは、変数をヒープの語、束縛を記録（trail）にした C にする。成功の継続は同じ。
-SCBM と同じく成功と後戻りを 1 つの仕組みで扱うが、証明列の代わりに C のスタックを使う（戻り値で後戻りする）。出現検査はする
+Mercury 方式で翻訳できない問い合わせは、変数をヒープの語、束縛を記録（trail）にした C にする。成功の継続は
+Mercury 方式の版と同じ（Mercury の高水準 C の翻訳の形）で、C の関数呼び出しで進み、戻り値で後戻りする。SCBM も WAM を使わずに
+成功と後戻りを扱うが、証明列を書き換えて進むので、作りは違う。出現検査はする
 （`-DNO_OCC` で外しても、zebra の時間は変わらなかった）。
 
 確かめたこと: `tests/native.mf` の 78 問い合わせ（64 個は C で実行。残りは桁あふれ、エラー、`findall` など、わざと回すもの）で、
