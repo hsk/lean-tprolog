@@ -29,7 +29,7 @@ def main (args : List String) : IO UInt32 := do
       for (p, q) in l.report.proved.zip l.report.provedSigs do
         -- 場合分けの補助の関数は見せない（`--show` で見える）
         if (l.aux.lookup q.name).isSome then continue
-        IO.println s!"核が確かめた: {p}"
+        IO.println s!"核が確かめた: {l.words p}"
         -- 判断が出てくる型は、論理式としても読む
         let fams := l.src.env.fams.map (·.name)
         let rec mentions : Term → Bool
@@ -37,7 +37,7 @@ def main (args : List String) : IO UInt32 := do
           | .node _ _ as => as.attach.any fun ⟨a, _⟩ => mentions a
           | _ => false
         if (q.ins ++ q.outs).any (mentions ·.ty) && UDep.Sem.logSigB q then
-          IO.println s!"  論理式: {(UDep.Sem.formOf q).show l.src.ops q.names (UDep.showTy l.src.ops q.names)}"
+          IO.println s!"  論理式: {l.words ((UDep.Sem.formOf q).show l.src.ops q.names (UDep.showTy l.src.ops q.names))}"
     if has "--show" then for c in l.clauses do IO.println s!"  {c}"
     let qs := l.queries.map fun (t, k, q) => (t, k, q.map (UDep.elabQuery l.src.env))
     let good := qs.filterMap fun | (_, _, some (.ok q)) => some q | _ => none

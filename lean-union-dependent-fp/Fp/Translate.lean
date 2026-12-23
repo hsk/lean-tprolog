@@ -8,10 +8,12 @@ namespace Fp
 open Mixfix
 open Prolog (isVarName)
 
-/-- 関数。`arity` は入力の数、`outs` は出力の数（2 つ以上なら組を返す）。 -/
+/-- 関数。`arity` は入力の数、`outs` は出力の数（2 つ以上なら組を返す）。関数を返す関数 `nat -> (nat -> nat)` は、
+入力を増やした形 `nat, nat -> nat` で扱う。`given` は、等式の左に書く入力の数。 -/
 structure Fn where
   name : String
   arity : Nat
+  given : Nat := arity
   outs : Nat := 1
   pos : Pos
   /-- 問い合わせの式から作った関数。結果の型は、式から推論する。 -/
@@ -31,6 +33,18 @@ inductive QKind where
   /-- 関数の呼び出しのない式。計算することがない。 -/
   | value
 
+/-- データに入れる関数の型。値は、`fun` や名前ごとの構成子 `clo..` で表し、呼ぶ時は関数 `apply` を使う。 -/
+structure FnTy where
+  /-- 型の名前 `fn1`。 -/
+  ty : String
+  apply : String
+  arity : Nat
+  outs : Nat
+  /-- 関数の型の木。表示に使う。 -/
+  tree : Tree
+  /-- 同じ型かを比べる文字列。 -/
+  key : String
+
 /-- 宣言から分かる名前。 -/
 structure Names where
   fns : List Fn := []
@@ -48,6 +62,13 @@ structure Names where
   lam : String := "lam"
   /-- 問い合わせの式から作る関数の名前の頭。 -/
   query : String := "query"
+  /-- 判断の名前。 -/
+  fams : List String := []
+  /-- データに入れる関数の型と、その名前、適用の関数、構成子の頭。 -/
+  fnTys : List FnTy := []
+  fnPre : String := "fn"
+  apply : String := "apply"
+  clo : String := "clo"
 
 def Names.fn? (ns : Names) (n : String) (k : Nat) : Option Fn :=
   ns.fns.find? fun f => f.name == n && f.arity == k
@@ -67,9 +88,29 @@ def sigName : Tree → Tree
     if !cs.isEmpty && n.contains '_' && cs.all hole then .node sp (.sym n) [] else t
   | t => t
 
+partial def varsOf : Tree → List String
+  | .node _ (.sym n) cs => (if isVarName n || n == "_" then [n] else []) ++ cs.flatMap varsOf
+  | .node _ _ cs => cs.flatMap varsOf
+
 partial def syms : Tree → List String
   | .node _ (.sym n) cs => n :: cs.flatMap syms
   | .node _ _ cs => cs.flatMap syms
+
+/-- 組 `A, B, C` の木。 -/
+def tuple (sp : Span) : List Tree → Tree
+  | [] => .node sp (.sym "_") []
+  | [t] => t
+  | t :: ts => .node sp (.mix "_,_") [t, tuple sp ts]
+
+/-- `A -> (B -> C)` を `A, B -> C` に直す。関数の型の中も同じ。 -/
+partial def uncurry : Tree → Tree
+  | .node sp (.mix "_->_") [i, o] =>
+    let is := (UDep.commas i).map uncurry
+    match uncurry o with
+    | .node _ (.mix "_->_") [i', o'] | .node _ (.mix "_:_") [_, .node _ (.mix "_->_") [i', o']] =>
+      .node sp (.mix "_->_") [tuple i.ann (is ++ UDep.commas i'), o']
+    | o => .node sp (.mix "_->_") [tuple i.ann is, o]
+  | .node sp l cs => .node sp l (cs.map uncurry)
 
 partial def hasArrow : Tree → Bool
   | .node _ (.mix "_->_") _ => true
@@ -89,14 +130,17 @@ def collect (trees : List Tree) : Except Error Names := do
     pre := freshPrefix used 50 "Tmp"
     aux := freshPrefix used 50 "case"
     lam := freshPrefix used 50 "lam"
-    query := freshPrefix used 50 "query" }
+    query := freshPrefix used 50 "query"
+    fnPre := freshPrefix used 50 "fn"
+    apply := freshPrefix used 50 "apply"
+    clo := freshPrefix used 50 "clo" }
   for t in trees do
     match t with
     | .node _ (.mix "_::=_") [.node _ (.sym n) _, rhs] =>
       ns := { ns with types := n :: ns.types, ctors := ns.ctors ++ (UDep.bars rhs).filterMap fun
         | .node _ (.sym c) as => some (c, as.length)
         | _ => none }
-    | .node _ (.mix "type_") [.node _ (.sym n) _] => ns := { ns with types := n :: ns.types }
+    | .node _ (.mix "type_") [.node _ (.sym n) _] => ns := { ns with types := n :: ns.types, fams := n :: ns.fams }
     | .node _ (.rule "") _ => pure ()
     | .node _ (.rule n) _ => ns := { ns with rules := n :: ns.rules }
     | .node sp (.mix "_::_") [.node _ (.sym n) [], ty] =>
@@ -105,8 +149,12 @@ def collect (trees : List Tree) : Except Error Names := do
         let k := (UDep.commas i).length
         let outs := (UDep.commas o).length
         if !clauses.contains (n, k + outs) then
+          let given := k
+          let (k, outs) := match uncurry ty with
+            | .node _ _ [i, o] => ((UDep.commas i).length, (UDep.commas o).length)
+            | _ => (k, outs)
           if (ns.fn? n k).isSome then throw ⟨sp.start, s!"関数 '{n}' の、入力が {k} 個の型が 2 つあります"⟩
-          ns := { ns with fns := ns.fns ++ [{ name := n, arity := k, outs, pos := sp.start }] }
+          ns := { ns with fns := ns.fns ++ [{ name := n, arity := k, given, outs, pos := sp.start }] }
         else ns := { ns with preds := (n, k + (UDep.commas o).length) :: ns.preds }
       | t => ns := { ns with preds := (n, (UDep.commas t).length) :: ns.preds }
     | _ => pure ()
@@ -152,12 +200,6 @@ def Names.isKeyword (ns : Names) (n : String) (k : Nat) : Bool :=
 def binding? : Tree → Option (Tree × Tree)
   | .node _ (.mix "_=_") [x, e] => some (x, e)
   | _ => none
-
-/-- 組 `A, B, C` の木。 -/
-def tuple (sp : Span) : List Tree → Tree
-  | [] => .node sp (.sym "_") []
-  | [t] => t
-  | t :: ts => .node sp (.mix "_,_") [t, tuple sp ts]
 
 /-- 組は、関数の結果、`let` の右、`case` の対象にだけ書ける。 -/
 def tupleMsg : String := "組はここには書けません。let X, Y = 式 in .. で受けてから使います"
@@ -208,7 +250,6 @@ partial def flat (ns : Names) (env : List (String × Tree)) (t : Tree) : T (List
   | _ => badForm t
 where
   badForm {α} (t : Tree) : T α := match t with
-    | .node _ (.mix "__") _ => fail t "関数の適用は f[X, Y] と書きます"
     | .node _ (.mix p) _ => fail t s!"'{p}' は式の中に書けません"
     | _ => fail t "この形は式の中に書けません"
 
@@ -224,9 +265,9 @@ def noCall (ns : Names) (place : String) (t : Tree) : T Unit := do
 /-- 等式の左辺を調べて、どの関数の等式かを決める。 -/
 def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T Eqn := do
   let .node _ (.sym n) ps := lhs | fail lhs "等式の左は、関数の形にします"
-  let some fn := ns.fn? n ps.length
+  let some fn := ns.fns.find? fun f => f.name == n && f.given == ps.length
     | if let some f := ns.fns.find? (·.name == n) then
-        fail lhs s!"関数 '{n}' の入力は {f.arity} 個ですが、左辺に {ps.length} 個あります"
+        fail lhs s!"関数 '{n}' の入力は {f.given} 個ですが、左辺に {ps.length} 個あります"
       else if ps.isEmpty then fail lhs s!"'{n}': 入力のない関数は、まだ書けません"
       else if ns.preds.any (·.1 == n) then
         fail lhs s!"'{n}' の型が関数の形ではありません（`:-` の節とは混ぜられません）"
@@ -234,14 +275,13 @@ def equation (ns : Names) (sp : Span) (lhs rhs : Tree) : T Eqn := do
   for p in ps do noCall ns "等式の左のパターンの中" p
   return { fn, lhs, rhs, pos := sp.start }
 
-partial def varsOf : Tree → List String
-  | .node _ (.sym n) cs => (if isVarName n || n == "_" then [n] else []) ++ cs.flatMap varsOf
-  | .node _ _ cs => cs.flatMap varsOf
-
 /-- `if`、`case`、`fun` や、関数の値を含む式。問い合わせでは、入力のない関数として翻訳する。 -/
 partial def needsFn (ns : Names) : Tree → Bool
   | .node _ (.sym n) cs =>
-    (ns.isKeyword n cs.length && n != "let_in_") || cs.any isHole || ns.partialUse n cs.length || cs.any (needsFn ns)
+    (ns.isKeyword n cs.length && n != "let_in_") || cs.any isHole || ns.partialUse n cs.length || cs.any (needsFn ns) ||
+      -- データの中の関数を、関数を受け取る入力に渡すかもしれない
+      (!ns.fnTys.isEmpty && (ns.fn? n cs.length).isSome)
+  | .node _ (.mix "__") _ => true
   | .node _ _ cs => cs.any (needsFn ns)
 
 /-- 式の値の数（組なら 2 つ以上）。 -/
@@ -293,11 +333,74 @@ def query (ns : Names) (i : Nat) (sp : Span) (q : Tree) : T (List Tree × QKind 
   let (goals, v) ← flat ns [] q
   return (wrap goals, if goals.isEmpty then .value else .expr v, none)
 
-/-- 入力の型。関数の型は、そのまま入力の型になる所にだけ書ける。 -/
-partial def inputTy : Tree → Bool
-  | .node _ (.mix "_:_") [_, t] => inputTy t
-  | .node _ (.mix "_->_") [i, o] => (UDep.commas i).all inputTy && !hasArrow o
-  | t => !hasArrow t
+/-! ## データに入れる関数の型
+
+`list[(nat -> nat)]` の `(nat -> nat)` は、値の型 `fn1` に直す。値の型の中の型の変数は、使う所ごとに違う型になるが、
+関数の値の種類（構成子）は 1 つの型に固定したものなので、型の変数のある関数の型は入れられない。 -/
+
+partial def Tree.key : Tree → String
+  | .node _ l cs => (Mixfix.Hedge.node () l [] : Mixfix.Hedge Unit).dump ++ "(" ++ " ".intercalate (cs.map key) ++ ")"
+
+partial def renameVars (m : List (String × String)) : Tree → Tree
+  | .node sp (.sym n) [] => .node sp (.sym ((m.lookup n).getD n)) []
+  | .node sp l cs => .node sp l (cs.map (renameVars m))
+
+/-- 値の変数: `N : nat` の `N` と、判断の引数に出てくる変数。 -/
+partial def valueVars (ns : Names) : Tree → List String
+  | .node _ (.mix "_:_") [.node _ (.sym n) [], t] => n :: valueVars ns t
+  | .node _ (.sym n) cs => if ns.fams.contains n then cs.flatMap varsOf else cs.flatMap (valueVars ns)
+  | .node _ _ cs => cs.flatMap (valueVars ns)
+
+abbrev TyM := StateT (List FnTy) (Except Error)
+
+/-- 型 `t` の中の関数の型を、値の型の名前に直す。`outer` は、外で決まる変数。 -/
+partial def dataTy (ns : Names) (outer : List String) (t : Tree) : TyM Tree := do
+  match t with
+  | .node sp (.mix "_->_") [i, o] =>
+    let is ← (UDep.commas i).mapM (dataTy ns outer)
+    let os ← (UDep.commas o).mapM (dataTy ns outer)
+    -- 使わない名前 `N : nat` は落とす
+    let all := (is ++ os).flatMap varsOf
+    let drop : Tree → Tree
+      | t@(.node _ (.mix "_:_") [.node _ (.sym n) [], u]) => if all.count n == 1 then u else t
+      | t => t
+    let t' : Tree := .node sp (.mix "_->_") [tuple i.ann (is.map drop), tuple o.ann (os.map drop)]
+    let vs := (varsOf t').eraseDups
+    let locals := valueVars ns t'
+    for v in vs do
+      if outer.contains v then
+        throw ⟨sp.start, s!"データに入れる関数の型の中で、外の変数 '{v}' は使えません"⟩
+      unless locals.contains v do
+        throw ⟨sp.start, s!"型の変数 '{v}' のある関数の型は、データに入れられません（nat のように決まった型なら入れられます）"⟩
+    let key := Tree.key (renameVars (vs.zipIdx.map fun (v, i) => (v, s!"V{i}")) t')
+    let fs ← get
+    if let some f := fs.find? (·.key == key) then return .node sp (.sym f.ty) []
+    let k := fs.length + 1
+    let f : FnTy := { ty := s!"{ns.fnPre}{k}", apply := s!"{ns.apply}{k}", arity := is.length, outs := os.length, tree := t', key }
+    set (fs ++ [f])
+    return .node sp (.sym f.ty) []
+  | .node sp l cs => return .node sp l (← cs.mapM (dataTy ns outer))
+
+/-- 関数の入力の型。関数の型は、入力そのものなら述語の型のまま残す（その入力の関数の型も）。 -/
+partial def inputTy (ns : Names) (outer : List String) (depth : Nat) : Tree → TyM Tree
+  | .node sp (.mix "_:_") [n, t] => return .node sp (.mix "_:_") [n, ← inputTy ns outer depth t]
+  | t@(.node sp (.mix "_->_") [i, o]) => do
+    if depth == 0 then dataTy ns outer t else
+    let is ← (UDep.commas i).mapM (inputTy ns outer (depth - 1))
+    return .node sp (.mix "_->_") [tuple i.ann is, ← dataTy ns outer o]
+  | t => dataTy ns outer t
+
+/-- 関数の型の宣言。`asData` は、データに入れる関数の入力（値の型にする）。 -/
+def fnSig (ns : Names) (asData : List Nat) (ty : Tree) : TyM Tree := do
+  match uncurry ty with
+  | .node sp (.mix "_->_") [i, o] =>
+    let named : Tree → Option String
+      | .node _ (.mix "_:_") [.node _ (.sym n) [], _] => some n
+      | _ => none
+    let outer := (UDep.commas i ++ UDep.commas o).filterMap named
+    let is ← (UDep.commas i).zipIdx.mapM fun (t, k) => if asData.contains k then dataTy ns outer t else inputTy ns outer 2 t
+    return .node sp (.mix "_->_") [tuple i.ann is, ← dataTy ns outer o]
+  | t => return t
 
 structure Split where
   names : Names := {}
@@ -310,11 +413,30 @@ structure Split where
   /-- `:-` の節もある（エラーの言葉を選ぶのに使う）。 -/
   hasClauses : Bool := false
 
-def split (trees : List Tree) : Except Error Split := do
+/-- `asData` は、データに入れるので値の型にする、関数の入力（名前、入力の数、位置）。 -/
+def split (trees : List Tree) (asData : List (String × Nat × Nat) := []) : Except Error Split := do
   let trees := trees.map fun
     | .node sp (.mix "_::_") [n, ty] => .node sp (.mix "_::_") [sigName n, ty]
     | t => t
   let ns ← collect trees
+  let conv : TyM (List Tree) := trees.mapM fun
+    | t@(.node sp (.mix "_::_") [n@(.node _ (.sym f) []), ty@(.node _ (.mix "_->_") [i, _])]) => do
+      let some fn := ns.fns.find? fun g => g.name == f && g.given == (UDep.commas i).length | return t
+      let mine := asData.filterMap fun (g, k, j) => if g == f && k == fn.arity then some j else none
+      return .node sp (.mix "_::_") [n, ← fnSig ns mine ty]
+    | .node sp l@(.mix "_::=_") [d, r] => return .node sp l [d, ← dataTy ns [] (uncurry r)]
+    | t => return t
+  let (trees, fnTys) ← conv.run []
+  let ns := { ns with fnTys, fns := ns.fns ++ fnTys.map fun f => { name := f.apply, arity := f.arity + 1, outs := f.outs, pos := f.tree.ann.start } }
+  -- `fn1 ::= clo0` と `apply1 :: fn1, nat -> nat`。構成子は、後で `compile` が入れ直す
+  let decls := fnTys.flatMap fun f =>
+    let sp := f.tree.ann
+    let sym (n : String) : Tree := .node sp (.sym n) []
+    match f.tree with
+    | .node _ _ [i, o] => [.node sp (.mix "_::=_") [sym f.ty, sym s!"{ns.clo}0"],
+        .node sp (.mix "_::_") [sym f.apply, .node sp (.mix "_->_") [tuple sp (sym f.ty :: UDep.commas i), o]]]
+    | _ => []
+  let trees := decls ++ trees
   let m : T Split := do
     let mut out : Split := { names := ns }
     for t in trees do
@@ -327,11 +449,6 @@ def split (trees : List Tree) : Except Error Split := do
                           names := { out.names with fns := out.names.fns ++ (e.map (·.fn)).toList } }
       | .node _ (.mix "_::_") [.node _ (.sym n) [], ty] =>
         noCall ns "型の中" ty
-        if let .node _ (.mix "_->_") [i, o] := ty then
-          if (ns.fn? n (UDep.commas i).length).isSome then
-            if hasArrow o then fail ty s!"関数 '{n}': 関数を返すことは、まだできません（段 5）"
-            unless (UDep.commas i).all inputTy do
-              fail ty s!"関数 '{n}': 関数をデータに入れることや、関数を返す関数を受け取ることは、まだできません（段 5）"
         out := { out with trees := t :: out.trees }
       | .node _ (.mix "_::=_") _ | .node _ (.mix "type_") _ =>
         noCall ns "型の中" t

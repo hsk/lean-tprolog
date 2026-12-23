@@ -1,0 +1,95 @@
+-- 関数を返すことと、関数をデータに入れること
+#use fp
+#op 65 left _+_
+#op 70 left _*_
+
+nat ::= z | s[nat]
+bool ::= true | false
+list[T] ::= nil | cons[T, list[T]]
+
+_+_ :: nat, nat -> nat
+z + N = N
+s[M] + N = s[M + N]
+
+_*_ :: nat, nat -> nat
+z * N = z
+s[M] * N = N + M * N
+
+map :: F : (A -> B), L : list[A] -> list[B]
+map[F, nil] = nil
+map[F, cons[X, L]] = cons[F[X], map[F, L]]
+
+-- 関数を返す関数。`add[1, 2]` とも `add 1 2` とも呼べる
+add :: nat -> (nat -> nat)
+add[N] = fun X => N + X
+
+compose :: G : (B -> C), F : (A -> B) -> (A -> C)
+compose[G, F] = fun X => G[F[X]]
+
+-- どの関数を返すかを、途中の結果で決める
+pick :: nat -> (nat -> nat)
+pick[N] = case N + N of z => (fun X => X) | K => (fun X => X * K)
+
+iter :: nat, F : (A -> A) -> (A -> A)
+iter[z, F] = fun X => X
+iter[s[N], F] = fun X => F[iter[N, F, X]]
+
+-- 関数のリスト
+applyAll :: L : list[(nat -> nat)], X : nat -> nat
+applyAll[nil, X] = X
+applyAll[cons[F, L], X] = applyAll[L, F[X]]
+
+adders :: L : list[nat] -> list[(nat -> nat)]
+adders[L] = map[fun N => (fun X => N + X), L]
+
+calc :: L : list[nat], X : nat -> nat
+calc[L, X] = applyAll[adders[L], X]
+
+-- 受け取った関数を、データに入れる
+push2 :: G : (nat -> nat), L : list[(nat -> nat)] -> list[(nat -> nat)]
+push2[G, L] = cons[fun X => G[G[X]], cons[G, L]]
+
+-- 関数を持つ構成子
+op ::= un[(nat -> nat)] | bin[(nat -> (nat -> nat))] | seq[op, op]
+
+run :: op -> (nat -> nat)
+run[un[F]] = F
+run[bin[F]] = fun X => F[X, X]
+run[seq[A, B]] = fun X => run[B, run[A, X]]
+
+-- 数か関数か。タグはない
+v ::= z | s[nat] | (nat -> nat)
+
+at10 :: v -> nat
+at10[z] = 0
+at10[s[N]] = N
+at10[F] = F[10]
+
+-- 中の関数を使って、新しい関数を作る
+box ::= box[(nat -> nat)]
+
+open :: box -> (nat -> nat)
+open[box[F]] = F
+
+tower :: nat -> box
+tower[z] = box[s]
+tower[s[N]] = let F = open[tower[N]] in box[fun X => F[F[X]] + N]
+
+climb :: nat, nat -> nat
+climb[N, X] = open[tower[N], X]
+
+?- add 1 2
+?- map[add[1], cons[1, nil]]
+?- compose[add[1], s, 5]
+?- pick 0 7
+?- pick 2 7
+?- iter[3, add[2], 1]
+?- calc[cons[1, cons[2, nil]], 10]
+?- adders[cons[1, cons[2, nil]]]
+?- applyAll[cons[s, cons[2 * _, cons[fun X => X * X, nil]]], 2]
+?- map[fun F => F[3], push2[_ + 1, nil]]
+?- run[seq[un[s], bin[_+_]], 4]
+?- run[bin[fun A => (fun B => A * B)], 4]
+?- at10[_ + 3]
+?- at10[5]
+?- climb[2, 5]

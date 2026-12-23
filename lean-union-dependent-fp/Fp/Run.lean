@@ -14,6 +14,9 @@ structure Loaded where
   report : UDep.Report
   /-- 実行する節（規則と、検査器が補った節）。 -/
   program : Prolog.Program
+  clos : List Clo := []
+  /-- データに入れた関数の型の名前と、元の形。 -/
+  fnTys : List (String × String) := []
 
 /-- エラーの文を、等式の言葉に直す。途中の結果の変数は元の式に、補助の関数の名前は場所に戻す。 -/
 def reword (ops : Ops) (nums : Option (String × String)) (sp : Split) (temps : List (String × Tree))
@@ -33,16 +36,10 @@ def reword (ops : Ops) (nums : Option (String × String)) (sp : Split) (temps : 
   return (m.replace "述語" "関数").replace "節" "等式"
 
 /-- 読んで、翻訳し、検査器と核で確かめる。 -/
-def load (text : String) (files : List (String × String)) : Except (List String) Loaded := do
+partial def load (text : String) (files : List (String × String)) : Except (List String) Loaded := do
   let one {α} (r : Except Error α) : Except (List String) α := r.mapError fun e => [toString e]
   let (ops, trees, nums) ← one (UDep.readTrees text files "fp")
-  let sp ← one (split trees)
-  let src0 ← match UDep.buildSource ops sp.trees nums with
-    | .ok s => pure s
-    | .error e => throw [reword ops nums sp sp.temps [] [] (toString e)]
-  let c ← match compile ops nums sp src0 with
-    | .ok c => pure c
-    | .error e => throw [reword ops nums sp sp.temps [] (sp.eqns.map (·.pos.line)) e]
+  let (sp, c) ← translate ops trees nums [] ""
   let src := c.src
   let word := reword ops nums sp c.temps c.aux c.lines
   let report := UDep.checkAll src
@@ -56,7 +53,24 @@ def load (text : String) (files : List (String × String)) : Except (List String
   unless UDep.Sem.progB src.env program {} gs do throw ["核が証明書を通しません"]
   unless UDep.Sem.wfB src.env && UDep.Sem.rulesB src.env do
     throw ["規則の形が、答えの再検査の前提を満たしません"]
-  return { src, queryKinds := sp.queries, aux := c.aux, report, program }
+  return { src, queryKinds := sp.queries, aux := c.aux, report, program, clos := c.clos,
+           fnTys := sp.names.fnTys.reverse.map fun f => (f.ty, f.show ops) }
+where
+  /-- 翻訳する。関数を表す入力をデータに入れる所があれば、その入力を値の型にして（`asData`）、やり直す。 -/
+  translate (ops : Ops) (trees : List Tree) (nums : Option (String × String)) (asData : List (String × Nat × Nat))
+      (why : String) (fuel : Nat := 100) : Except (List String) (Split × Compiled) := do
+    let sp ← (split trees asData).mapError fun e => [toString e ++ why]
+    let words := fnWords ops sp.names.fnTys
+    let src0 ← (UDep.buildSource ops sp.trees nums).mapError fun e => [reword ops nums sp sp.temps words [] (toString e)]
+    match compile ops nums sp src0 with
+    | .ok c => return (sp, c)
+    | .error e =>
+      if let [mark, f, k, i, line] := e.splitOn " " then
+        if let (true, some k, some i, fuel + 1) := (mark == asDataMark, k.toNat?, i.toNat?, fuel) then
+          unless asData.contains (f, k, i) do
+            return ← translate ops trees nums ((f, k, i) :: asData)
+              s!"（{line} 行で、'{f}' の {i + 1} 番目の入力の関数をデータに入れるため）" fuel
+      throw [reword ops nums sp sp.temps words (sp.eqns.map (·.pos.line)) e]
 
 /-- 問い合わせと、読み込みでの問い合わせ（計算することがなければ `none`）。 -/
 def Loaded.queries (l : Loaded) : List (Tree × QKind × Option Prolog.Query) := Id.run do
@@ -86,7 +100,20 @@ def valueOf (l : Loaded) (value : Tree) (q : Prolog.Query) (r : Prolog.Result) :
     unless vs.all (·.same v) do throw "値が 1 つに決まりません（翻訳か重なりの検査の誤り）"
     return v
 
-def Loaded.show (l : Loaded) (t : Term) (names : List String := []) : String :=
+/-- `fn1` を `(nat -> nat)` に戻す。 -/
+def Loaded.words (l : Loaded) (s : String) : String := l.fnTys.foldl (fun s (n, t) => s.replace n t) s
+
+/-- データに入れた関数を、元の式に戻す。 -/
+partial def Loaded.unclo (l : Loaded) : Term → Term
+  | .node sp (.sym n) as => match l.clos.find? (·.ctor == n) with
+    | some k => k.shown.sub fun i => (as[i]?.map l.unclo).getD (.node none (.sym "_") [])
+    | none => .node sp (.sym n) (as.map l.unclo)
+  | .node sp la as => .node sp la (as.map l.unclo)
+  | t => t
+
+/-- `raw` なら、データに入れた関数を構成子のまま表示する。 -/
+def Loaded.show (l : Loaded) (t : Term) (names : List String := []) (raw : Bool := false) : String :=
+  let t := if raw then t else l.unclo t
   (Prolog.show' l.src.ops (l.src.showNums (UDep.plainNames t)) names).replace " , " ", "
 
 def Loaded.showTree (l : Loaded) (t : Tree) : String :=
@@ -97,10 +124,14 @@ def Loaded.showTree (l : Loaded) (t : Tree) : String :=
 補助の関数は、型も出す。 -/
 def Loaded.clauses (l : Loaded) : List String := Id.run do
   let goal (names : List String) (t : Term) : String := match t with
-    | .node _ (.sym n) as => s!"{UDep.plainName n}[{", ".intercalate (as.map (l.show · names))}]"
-    | t => l.show t names
+    | .node _ (.sym n) as => s!"{UDep.plainName n}[{", ".intercalate (as.map (l.show · names (raw := true)))}]"
+    | t => l.show t names (raw := true)
   let mut out := []
   let mut last := ""
+  for d in l.src.env.datas do
+    if (l.aux.lookup d.name).isSome then
+      let alts := d.alts.map fun a => UDep.showTy l.src.ops [] a
+      out := s!"{d.name} ::= {" | ".intercalate alts}" :: out
   for c in l.src.clauses do
     let n := (UDep.symName c.head).getD ""
     if n != last && (l.aux.lookup n).isSome then
