@@ -87,6 +87,24 @@ app2[G, F, L, R] :- app[G, F, L, R]
 addAllG :: N : nat, L : list[nat] -> list[nat]
 addAllG[N, L, R] :- app2[maplist, plus[N], L, R]
 
+-- 渡す値が nil だけの時も、ほかの入力 L から B = list[A] が決まる。snoc は後で書いてよい
+foldr :: F : (A, B -> B), Z : B, L : list[A] -> B
+foldr[F, Z, nil, Z]
+foldr[F, Z, cons[X, L], S] :- foldr[F, Z, L, R], call[F, X, R, S]
+rev :: L : list[A] -> list[A]
+rev[L, R] :- foldr[snoc, nil, L, R]
+snoc :: X : A, R : list[A] -> list[A]
+snoc[X, nil, cons[X, nil]]
+snoc[X, cons[Y, L], cons[Y, R]] :- snoc[X, L, R]
+
+-- 出力が union の述語を渡すと、B は union になる
+bool ::= true | false
+kind :: N : nat -> bool | nat
+kind[zero, true]
+kind[succ[N], N]
+kinds :: L : list[nat] -> list[(bool | nat)]
+kinds[L, R] :- maplist[kind, L, R]
+
 ?- incAll[cons[zero, cons[succ[zero], nil]], R]
 ?- addAll[succ[succ[zero]], cons[zero, cons[succ[zero], nil]], R]
 ?- addTwo[cons[zero, cons[succ[zero], nil]], R]
@@ -97,3 +115,6 @@ addAllG[N, L, R] :- app2[maplist, plus[N], L, R]
 ?- maplist[plus, cons[zero, nil], cons[succ[zero], nil], R]
 ?- addAllG[succ[zero], cons[zero, cons[succ[zero], nil]], R]
 ?- pushAll[zero, cons[nil, cons[cons[succ[zero], nil], nil]], R]
+
+?- rev[cons[zero, cons[succ[zero], nil]], R]
+?- kinds[cons[zero, cons[succ[zero], nil]], R]

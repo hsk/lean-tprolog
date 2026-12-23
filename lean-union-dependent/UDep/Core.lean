@@ -201,6 +201,8 @@ partial def sub (env : Env) (fuel : Nat) (hyps : List (Term × Term)) (A B : Ter
   match shape env A, shape env B with
   | .bot, _ => return ()
   | _, .top => return ()
+  -- 決まっていない型 `B` には、片側の型で足りなければ、union をそのまま当てる
+  | .union a1 a2, .var y => M.orElse (do go a1 B; go a2 B) (if s.flex y then unify A B else M.fail)
   | .union a1 a2, _ => go a1 B; go a2 B
   | _, .inter b1 b2 => go A b1; go A b2
   | .inter a1 a2, _ => M.orElse (go a1 B) (go a2 B)

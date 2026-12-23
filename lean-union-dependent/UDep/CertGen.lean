@@ -388,9 +388,23 @@ def genPred (env : Env) (P : Prolog.Program) (done : List Nat) (grp : List (Nat 
                     let pat (t : Term) := t.sub fun v => if outer.contains v then .var v else .var (wild + v)
                     let m := ((pt.ins.map (·.2)).zip fis ++ (pt.outs.map (·.2)).zip fos).foldl (fun m (st, ft) =>
                       (matchT m (pat st) ft).getD m) []
-                    m.filter fun (v, u) => outer.contains v && u.vars.all (· < wild)
+                    m.filter fun (v, _) => outer.contains v
                   | none => []
               | _, _ => []
+            let known (m : List (Nat × Term)) := m.filter fun (_, u) => u.vars.all (· < wild)
+            let ρq0 := goalRhoG q (List.range q.nvars) (known pre) gargs outs Γ
+            -- 渡す述語の型の変数は、ほかの入力から決まった型と照合して決める（`foldr[snoc, nil, L]` では、
+            -- `L : list[nat]` から `A = nat`、`snoc` の型から `B = list[A]`）
+            let solved := pre.foldl (fun (m : List (Nat × Term)) (v, u) =>
+              if u.vars.all (· < wild) then m else match ρq0.lookup v with
+                | some w => if w.same top then m else
+                  -- 節の変数は、そのままの項として扱う
+                  match matchT m u w with
+                  | some m' => if m'.all fun (x, t) => x ≥ wild || t.same (.var x) then m' else m
+                  | none => m
+                | none => m) []
+            -- 最後まで決まらない所は、何でもよい型にする
+            let pre := pre.map fun (v, u) => (v, u.sub fun x => if x ≥ wild then (solved.lookup x).getD top else .var x)
             let ρq := goalRhoG q (List.range q.nvars) pre gargs outs Γ
             -- 名前で渡す述語の写し
             let ρqf := ofListTop ρq
@@ -461,14 +475,23 @@ def groupRanks (env : Env) (P : Prolog.Program) (js : List (Nat × Nat)) : Optio
     some (js.map fun (i, j) => (i, j, (rs.lookup i).getD 0))
   else none
 
+/-- 項の中で、値の構成子でも規則でもない述語の名前（ゴールの入力なら、渡した述語）。 -/
+partial def passedNames (env : Env) : Term → List String
+  | .node _ (.sym n) as =>
+    let isCtor := (env.ktor? n).isSome || env.datas.any fun d => d.alts.any fun a => symName a == some n
+    (if !isCtor && env.sigs.any (·.name == n) then [n] else []) ++ as.flatMap (passedNames env)
+  | .node _ _ as => as.flatMap (passedNames env)
+  | .var _ => []
+
 /-- 補った節での、述語の番号ごとの呼ぶ述語の番号。 -/
 def progGraph (env : Env) (P : Prolog.Program) : List (List Nat) :=
   (List.range env.sigs.length).map fun i => match env.sigs[i]? with
     | none => []
     | some p => (P.filter fun c => symName c.head == some p.name).flatMap fun c =>
-        c.body.filterMap fun g => match symName g with
-          | some n => env.sigs.findIdx? (·.name == n)
-          | none => none
+        c.body.flatMap fun g =>
+          -- 渡した述語も、先に確かめておく
+          let passed := match g with | .node _ _ as => as.flatMap (passedNames env) | _ => []
+          ((symName g).toList ++ passed).filterMap fun n => env.sigs.findIdx? (·.name == n)
 
 /-- 証明書を作る。作れなかった述語の名前と、そのうち網羅の木の探索が手数の上限に達した述語の名前も返す。 -/
 def genProgInfo (env : Env) (P : Prolog.Program) (K : KParam := {}) :
