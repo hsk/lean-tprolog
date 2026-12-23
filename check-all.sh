@@ -39,7 +39,7 @@ run lean-union-poly ok lean-union-poly lake build Poly lpoly test PolyProofs
 run lean-union-poly-prover ok lean-union-poly-prover lake build Dep ldep test DepProofs
 run lean-twelf ok lean-twelf lake build Twelf ltwelf test
 run lean-union-dependent ok lean-union-dependent lake build UDep ludep test mercbench mercgen UDepProofs
-run lean-union-dependent-fp ok lean-union-dependent-fp lake build Fp lfp test
+run lean-union-dependent-fp ok lean-union-dependent-fp lake build Fp lfp test FpProofs
 run lean-union-dependent-fast-mercury ok lean-union-dependent-fast-mercury lake build
 
 # ビルドした実行ファイルを直接走らせるので、同時に走らせてよい

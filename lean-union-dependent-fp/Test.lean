@@ -465,6 +465,19 @@ step[D] = fun E => odS[E]
 ?- use[prf[par], 2]
 ?- use[prf[fun N => par[N]], 1]
 ?- step[evZ, evZ]", ["evS[odS[evZ]]", "odS[evZ]", "odS[evZ]"]),
+  -- 翻訳が補助の関数の入力から落とす変数があっても、検証できる
+  ("使わない let と、入れ子の途中の結果", "f :: nat, nat -> nat
+f[M, N] = case M + M of z => 1 | s[K] => (let W = N in 2)
+g :: nat, nat -> nat
+g[M, N] = let U = M + N in let V = N in case U + N of z => V | s[K] => (case K + M of z => N | s[J] => (let W = U in J))
+h2 :: nat -> nat, nat
+h2[z] = 0, 0
+h2[s[N]] = let P = h2[N] in P
+h :: nat, nat -> nat, nat
+h[M, N] = let A, B = h2[N] in (case A + M of z => (B, A) | s[X] => (X, B))
+?- f[1, 5]
+?- g[1, 2]
+?- h[2, 2]", ["2", "4", "1, 0"]),
   ("問い合わせの if と case", "?- case 1 + 1 of z => 1 | N => N
 ?- if true then 1 + 1 else nil
 ?- case 0 + 0 of z => (1, 2) | N => (N, N)
@@ -826,13 +839,64 @@ def compare (text : String) (files : List (String × String)) (l : Loaded) : Nat
       n := n + 1
       unless want.isSome && !got.isEmpty && got.all (fun v => v.map (·.dump) == want.map (·.dump)) do
         bad := s!"{l.show goal}: {got.map (·.map (·.dump))} / {want.map (·.dump)}" :: bad
+      -- 定理が使う意味（`Fp/Meaning.lean`）も、同じ値になる
+      if (l.checked.E.fn? q.name).isSome then
+        let v := Core.evalF l.checked.E 1000000 (.call q.name (Core.vals ts))
+        unless (v.bind fun v => toV clos (showTup v)).map (·.dump) == want.map (·.dump) do
+          bad := s!"{l.show goal}: 意味の評価器 {v.map (l.show ·)} / {want.map (·.dump)}" :: bad
   return (n, bad)
+
+/-- 検証した関数の節を 1 つずつ壊して、検証器が断るかを調べる。壊した数と、通ってしまったもの。 -/
+def breakClauses (l : Loaded) : Nat × List String := Id.run do
+  let E := l.checked.E
+  let A := l.checked.A
+  let mut n := 0
+  let mut bad := []
+  for c in l.program do
+    let .node sp (.sym f) as := c.head | continue
+    unless Core.known E A f do continue
+    -- 出力を変える
+    let out := Term.node sp (.sym f) (as.dropLast ++ [.node none (.sym "s") [as.getLast?.getD (.var 0)]])
+    -- 本体のゴールを 1 つ消す。別の関数を呼ぶ
+    let drops := (List.range c.body.length).map fun i => { c with body := c.body.eraseIdx i }
+    let others := (List.range c.body.length).map fun i => { c with body := c.body.modify i other }
+    for c' in { c with head := out } :: drops ++ others do
+      n := n + 1
+      -- 消しても意味が変わらないのは、値を使わないゴールだけ
+      let unused := c'.body.length < c.body.length || c'.head.same c.head
+      let same := unused && usesAll c c'
+      if Core.clauseB E A c' && !same then bad := s!"{f}: {l.show c'.head}" :: bad
+  return (n, bad)
+where
+  other : Term → Term
+    | .node sp (.sym _) as => .node sp (.sym "other") as
+    | g => g
+  -- 消した（変えた）ゴールの出力が、ほかで使われていない
+  usesAll (c c' : Prolog.Clause) : Bool :=
+    let gone := c.body.filter fun g => !c'.body.any (·.same g)
+    gone.all fun g => match g with
+      | .node _ _ as => match as.getLast? with
+        | some (.var v) => ((c.head :: c.body).flatMap Term.vars).count v == 1
+        | _ => false
+      | _ => false
+
+/-- 重なった節（`isZero[N, 0]` が `isZero[z]` にも合う）を断る。 -/
+def overlap : Bool :=
+  let sym (n : String) (as : List Term := []) := Term.node none (.sym n) as
+  let eqs : Core.Arms := .cons (.con "#in" [.con "z" []]) (.con "yes" .nil) (.cons (.con "#in" [.var "N"]) (.con "no" .nil) .nil)
+  let E : Core.Eqs := [Core.FnDef.mk "isZero" 1 1 eqs]
+  let c (i o : Term) : Prolog.Clause := { name := "", head := sym "isZero" [i, o], body := [], nvars := 1 }
+  Core.checkB [c (sym "z") (sym "yes"), c (sym "s" [.var 0]) (sym "no")] E [] &&
+    !Core.checkB [c (sym "z") (sym "yes"), c (.var 0) (sym "no")] E []
 
 def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 
 def main : IO UInt32 := do
   let mut fails := 0
   let mut compared := 0
+  let mut verified := 0
+  let mut broken := 0
+  unless overlap do fails := fails + 1; IO.println "✗ 検証器: 重なった節"
   let dirs : List System.FilePath := ["lib", "../lean-union-dependent/lib", "../lean-mixfix/lib"]
   let files ← UDep.collectFiles "examples" dirs pre
   for (name, body, want) in good do
@@ -842,6 +906,11 @@ def main : IO UInt32 := do
       let (n, diff) := compare (pre ++ body) files l
       compared := compared + n
       unless diff.isEmpty do fails := fails + 1; IO.println s!"✗ {name}: 等式の意味と違う: {diff.take 3}"
+      verified := verified + l.checked.E.length
+      unless l.checked.failed.isEmpty do fails := fails + 1; IO.println s!"✗ {name}: 翻訳を検証できない: {l.checked.failed}"
+      let (k, passed) := breakClauses l
+      broken := broken + k
+      unless passed.isEmpty do fails := fails + 1; IO.println s!"✗ {name}: 壊した節が検証を通る: {passed.take 3}"
       for slow in [false, true] do
         let got := eval slow l
         if got != want then fails := fails + 1; IO.println s!"✗ {name}（slow = {slow}）: {got}"
@@ -892,7 +961,10 @@ def main : IO UInt32 := do
     if let .ok l := load text files then
       let (n, diff) := compare text files l
       compared := compared + n
+      verified := verified + l.checked.E.length
+      unless l.checked.failed.isEmpty do fails := fails + 1; IO.println s!"✗ {f}.mf: 翻訳を検証できない: {l.checked.failed}"
       unless diff.isEmpty do fails := fails + 1; IO.println s!"✗ {f}.mf: 等式の意味と違う: {diff.take 3}"
   IO.println s!"素朴な評価器と比べた入力: {compared} 個"
-  IO.println s!"{good.length + bad.length + 8} 件中 {fails} 件失敗"
+  IO.println s!"翻訳を検証した関数（問い合わせの式も）: {verified} 個、断った壊した節: {broken} 個"
+  IO.println s!"{good.length + bad.length + 9} 件中 {fails} 件失敗"
   return if fails == 0 then 0 else 1

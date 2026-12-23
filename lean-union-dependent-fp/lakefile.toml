@@ -16,3 +16,7 @@ root = "Main"
 [[lean_exe]]
 name = "test"
 root = "Test"
+
+# 証明。`lake build FpProofs` で確かめる
+[[lean_lib]]
+name = "FpProofs"

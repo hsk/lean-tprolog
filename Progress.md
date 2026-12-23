@@ -22,7 +22,7 @@
 | 4 | [lean-union-poly-prover](lean-union-poly-prover/) | 80% | 75% | 80% |
 | 5 | [lean-twelf](lean-twelf/)（試作。lean-union-dependent の土台になった） | 40% | 0% | 0% |
 | 5 | [lean-union-dependent](lean-union-dependent/) | 75% | 75% | 70% |
-| 5 の先 | [lean-union-dependent-fp](lean-union-dependent-fp/)（関数型言語。6 段の計画のうち段 5 まで） | 75% | 0% | 0% |
+| 5 の先 | [lean-union-dependent-fp](lean-union-dependent-fp/)（関数型言語。段 5 までと、段 6 の 1 階の範囲） | 80% | 30% | 0% |
 | 高速化 | [lean-mixfix-schema-fast](lean-mixfix-schema-fast/)、[lean-prolog-fast](lean-prolog-fast/)、[lean-prolog-fast-mercury](lean-prolog-fast-mercury/)、[lean-union-dependent-fast-mercury](lean-union-dependent-fast-mercury/) | 60% | 0% | 60% |
 
 1〜4 の段は、どれも README の「終わりの条件」を満たしている。5 の段（union と依存型）も、核の健全性と Curry–Howard の対応まで証明し、論文の草稿が一通りそろった。

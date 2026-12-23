@@ -38,6 +38,16 @@ def main (args : List String) : IO UInt32 := do
           | _ => false
         if (q.ins ++ q.outs).any (mentions ·.ty) && UDep.Sem.logSigB q then
           IO.println s!"  論理式: {l.words ((UDep.Sem.formOf q).show l.src.ops q.names (UDep.showTy l.src.ops q.names))}"
+      -- 翻訳の検証（補助の関数と問い合わせは見せない）
+      let show? (ns : List String) := ", ".intercalate ((ns.filter fun n => (l.aux.lookup n).isNone).map UDep.plainName)
+      let good := l.checked.E.map (·.name)
+      let mine := l.report.provedSigs.map (·.name)
+      let g := show? (mine.filter good.contains)
+      let b := show? (mine.filter l.checked.failed.contains)
+      let out := show? (mine.filter fun n => !good.contains n && !l.checked.failed.contains n)
+      unless g.isEmpty do IO.println s!"等式の意味どおり（翻訳を検証した）: {g}"
+      unless b.isEmpty do IO.println s!"翻訳を検証できなかった: {b}"
+      unless out.isEmpty do IO.println s!"翻訳の検証の範囲外（高階、証明など）: {out}"
     if has "--show" then for c in l.clauses do IO.println s!"  {c}"
     let qs := l.queries.map fun (t, k, q) => (t, k, q.map (UDep.elabQuery l.src.env))
     let good := qs.filterMap fun | (_, _, some (.ok q)) => some q | _ => none

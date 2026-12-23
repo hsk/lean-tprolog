@@ -1,4 +1,5 @@
 import Fp.Compile
+import Fp.Reader
 import PrologMercury
 
 /-! # 読み込みから実行まで -/
@@ -17,6 +18,8 @@ structure Loaded where
   clos : List Clo := []
   /-- データに入れた関数の型の名前と、元の形。 -/
   fnTys : List (String × String) := []
+  /-- 翻訳の検証の結果（1 階の関数）。 -/
+  checked : Core.Checked := {}
 
 /-- エラーの文を、等式の言葉に直す。途中の結果の変数は元の式に、補助の関数の名前は場所に戻す。 -/
 def reword (ops : Ops) (nums : Option (String × String)) (sp : Split) (temps : List (String × Tree))
@@ -53,7 +56,8 @@ partial def load (text : String) (files : List (String × String)) : Except (Lis
   unless UDep.Sem.progB src.env program {} gs do throw ["核が証明書を通しません"]
   unless UDep.Sem.wfB src.env && UDep.Sem.rulesB src.env do
     throw ["規則の形が、答えの再検査の前提を満たしません"]
-  return { src, queryKinds := sp.queries, aux := c.aux, report, program, clos := c.clos,
+  let checked := Core.validate sp.names sp.eqns src.env program (c.aux.map (·.1))
+  return { src, checked, queryKinds := sp.queries, aux := c.aux, report, program, clos := c.clos,
            fnTys := sp.names.fnTys.reverse.map fun f => (f.ty, f.show ops) }
 where
   /-- 翻訳する。関数を表す入力をデータに入れる所があれば、その入力を値の型にして（`asData`）、やり直す。 -/
