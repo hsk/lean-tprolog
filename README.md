@@ -38,8 +38,8 @@ E1 + E2 ⇓ I
 
 ## ブラウザで試す
 
-入れなくても、ブラウザの中だけで動く版がある（[web/](web/)）。`lprolog` から `ludep` まで、手元の版と同じものを WebAssembly にした。
-作り方と、GitHub Pages に置く手順は [web/README.md](web/README.md)。
+**<https://hsk.github.io/lean-tprolog/>** を開けば、入れなくても、ブラウザの中だけで試せる。`lprolog` から `ludep` まで、手元の版と同じものを WebAssembly にした。
+ソースは [web/](web/)、作り方と、GitHub Pages に置く手順は [web/README.md](web/README.md)。
 
 ## 動かす
 
