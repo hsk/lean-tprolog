@@ -20,11 +20,11 @@ open Mixfix (Label)
 /-- 整数の計算。 -/
 inductive AOp where
   | add | sub | mul | div | mod
-  deriving BEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive COp where
   | lt | gt | le | ge | eq | ne
-  deriving BEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 def aop? : String → Option AOp
   | "_+_" => some .add

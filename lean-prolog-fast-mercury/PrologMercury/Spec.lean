@@ -10,6 +10,9 @@ import PrologMercury.Compile
 見込みは実行時に確かめる: 写し（`uniq`）は、成功しても残りの節を試し、2 つ目の成功があれば打ち切る。打ち切った
 問い合わせは、元の手続きで初めからやり直す（`EmitC.lean`）。だから答えと順と重複は、いつも元の版と同じ。
 
+見込みの版が打ち切らずに終われば、答えの列（順と重複を含む）が元の版と同じであることを証明した
+（`MercuryProofs/Copy.lean` の `spec_sound`）。
+
 すぐ `!` で決める呼び出し（`onceAt`）は 1 つ目の答えしか見ないので、写しに替えない。
 -/
 namespace PrologMercury
@@ -25,6 +28,8 @@ structure Spec where
   prog : Prog
   /-- 問い合わせから呼ぶ手続きの、写しの番号。 -/
   top : Std.HashMap Nat Nat := {}
+  /-- 写しの、元の手続きの番号（写しでなければそのまま）。 -/
+  origin : Nat → Nat := id
 
 /-- 見込みを使う写しを足す。使える所がなければ何も足さない。 -/
 def speculate (P : Prog) : Spec := Id.run do
@@ -65,13 +70,19 @@ def speculate (P : Prog) : Spec := Id.run do
     let clauses := p.clauses.map fun c => { c with body := redirect (to[·]?) c.body }
     let callees := (clauses.toList.flatMap fun c => c.body.toList.filterMap fun | .call q _ _ => some q | _ => none).eraseDups
     { p with clauses, callees := callees.toArray, amo := one[i]!, uniq := check[i]! && one[i]! }
-  return { prog := { P with procs := ps ++ copies }, top }
+  let all := ps ++ copies
+  -- 証明した検査器で、印と、元の手続きとの対応を確かめる。通らないのは上の解析の誤りなので、見込みを使わない
+  let to (i : Nat) : Nat := if i < n then i else src.getD (i - n) i
+  if !(certB all (searchLive all) && copyB all ps to) then return { prog := P }
+  return { prog := { P with procs := all }, top, origin := to }
 
 /-- 問い合わせの、写しを呼ぶ版。替える所がなければ `none`。 -/
 def Spec.query (s : Spec) (q : Code) : Option Code :=
   let hit := q.body.toList.zipIdx.any fun
     | (.call p _ _, i) => s.top.contains p && !onceAt q.body i
     | _ => false
-  if hit then some { q with body := redirect (s.top[·]?) q.body } else none
+  let body := redirect (s.top[·]?) q.body
+  -- 元の問い合わせとの対応を確かめる（`spec_sound` の前提）
+  if hit && copyBody s.origin body.toList q.body.toList then some { q with body } else none
 
 end PrologMercury

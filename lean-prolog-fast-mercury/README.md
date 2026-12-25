@@ -209,7 +209,8 @@ lean-union-dependent-fast-mercury で作った C への書き出しをここに�
 - `PrologMercury.compileQueries`: ファイルの問い合わせをまとめて 1 つの手続きの表にする
 - `PrologMercury.C.program`（`PrologMercury/EmitC.lean`）: 手続きの表を C にする。自然数の表現は、型の検査を通った時だけ呼ぶ側が名前を渡す
 - `PrologMercury.jumps`（`PrologMercury/Jump.lean`）: 自然数を数で持つ時、Peano の足し算や比較の繰り返しをまとめて計算する（C の版だけ。測定は [lean-prolog-trecon](../lean-prolog-trecon/) の段 3）
-- `PrologMercury.speculate`（`PrologMercury/Spec.lean`）: 出力のない手続きの成功は 1 度だけと見込んで、答えが高々 1 つの手続きを増やす。外れたら元の版でやり直す（C の版だけ。同じ README の段 4。2 つの節が両立しないことの判定 `pairsOK` は、どの版にも効く）
+- `PrologMercury.speculate`（`PrologMercury/Spec.lean`）: 出力のない手続きの成功は 1 度だけと見込んで、答えが高々 1 つの手続きを増やす。外れたら元の版でやり直す（C の版だけ。同じ README の段 4。2 つの節が両立しないことの判定は、どの版にも効く）
+- 決定性の証明（`lake build MercuryProofs`）: 印（`amo`、`excl`）と見込みの版は、解析とは別の検査器（`PrologMercury/Disjoint.lean` の `certB`、`copyB`）が確かめる。検査器の健全性を、手続きの表の意味（`PrologMercury/Sem.lean`）について証明した。範囲は lean-prolog-trecon の README の段 4
 - 本体のない節の展開（`EmitC.lean` の `leavesOf`）: 値を返すだけの節を、呼ぶ側に展開した入口で先に試す（C の版だけ。末尾の呼び出しは除く。同じ README の段 5）
 - `PrologMercury.Wasm.program`（`PrologMercury/EmitWasm.lean`）: 同じ手続きの表を WebAssembly のバイト列にする（ブラウザ版の `--native`。[web/](../web/README.md)）
 - `PrologMercury.Native.solveAll`（`PrologMercury/Native.lean`）: C を翻訳して（実行ファイルは取っておく）実行し、答えを読む。答えが出なければ `none`

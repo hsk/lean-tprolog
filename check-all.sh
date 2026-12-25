@@ -33,7 +33,7 @@ run lean-mixfix ok lean-mixfix lake build Mixfix mixfix test fuzz stdtest specch
 run lean-mixfix-schema ok lean-mixfix-schema lake build MixfixSchema MixfixTransform mixfix-check test speccheck SchemaProofs
 run lean-prolog ok lean-prolog lake build Prolog lprolog test PrologProofs
 run lean-prolog-fast ok lean-prolog-fast lake build PrologFast test
-run lean-prolog-fast-mercury ok lean-prolog-fast-mercury lake build PrologMercury lprolog test vsbench
+run lean-prolog-fast-mercury ok lean-prolog-fast-mercury lake build PrologMercury lprolog test vsbench MercuryProofs
 run lean-prolog-trecon ok lean-prolog-trecon lake build Trecon ltrecon trbench test
 run lean-union ok lean-union lake build Union lunion test UnionProofs
 run lean-union-poly ok lean-union-poly lake build Poly lpoly test PolyProofs

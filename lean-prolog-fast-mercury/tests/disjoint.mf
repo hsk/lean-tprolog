@@ -1,4 +1,4 @@
--- 両立しない節の判定（`Compile.lean` の `pairsOK`）と、重複がないと見込む版（`Spec.lean`）。`lake test` が仕様と比べる
+-- 両立しない節の判定（`Disjoint.lean`）と、重複がないと見込む版（`Spec.lean`）。`lake test` が仕様と比べる
 #use prolog
 
 -- 両立しない 2 つの述語。続きに置いても分かれる

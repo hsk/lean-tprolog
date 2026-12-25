@@ -40,12 +40,24 @@ def oneNames (p : Program) (qs : Array Query) : List String :=
   let b := (s.prog.procs.toList.drop P.procs.size).filterMap fun p => if p.amo then some (name p ++ "?") else none
   (a ++ b).eraseDups.mergeSort (· ≤ ·)
 
+/-- 証明で使う意味（`Sem.query`）と、Lean の実行系の答えを比べる。意味の方はすべての答えを出すので、先頭の `limit` 個を見る。
+燃料が尽きたら、それまでの答えが先頭から同じこと。返すのは（合っているか、最後まで出たか）。翻訳できなければ `none`。 -/
+def checkSem (p : Program) (q : Query) (limit fuel : Nat) : Option (Bool × Bool) := do
+  let (P, c) ← (compileQuery p q.names.length q.goal).toOption
+  let got ← exec? {} P c limit
+  let r := Sem.query P.procs fuel c
+  let same (k : Nat) := decide ((r.ans.take k).map List.toArray = (got.toList.take k))
+  if r.st == .stop then return (same (min r.ans.length limit), false)
+  return (same limit, true)
+
 def main (args : List String) : IO UInt32 := do
   let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf", "tests/leaf.mf"] else args
   let mut bad := 0
   let mut total := 0
   let mut nativeN := 0
   let mut modedN := 0
+  let mut semN := 0
+  let mut semFull := 0
   for path in files do
     let src ← Prolog.load path
     let qs := src.queries.toArray
@@ -68,6 +80,12 @@ def main (args : List String) : IO UInt32 := do
     let var' ← Native.solveVar src.program qs (List.range qs.size) 10 (spec := false)
     for (q, i) in qs.toList.zipIdx do
       total := total + 1
+      if let some (ok, full) := checkSem src.program q 10 60 then
+        semN := semN + 1
+        if full then semFull := semFull + 1
+        unless ok do
+          bad := bad + 1
+          IO.println s!"{path} 問い合わせ {i + 1}: 証明で使う意味と答えが違う: {show' src.ops q.goal q.names}"
       let want := summary (Prolog.runQuery src.program q 10 1000000)
       let mut got : List (String × List String) := [("既定", summary (runBest src.program q))]
       for (n, o) in [("索引なし", ({ index := false } : Opts)), ("決定性なし", { det := false }), ("使い回しなし", { share := false })] do
@@ -81,7 +99,7 @@ def main (args : List String) : IO UInt32 := do
         if g != want then
           bad := bad + 1
           IO.println s!"{path} 問い合わせ {i + 1}（{n}）: {show' src.ops q.goal q.names}\n  仕様 {want}\n  {n} {g}"
-  IO.println s!"問い合わせ {total}、C で実行 {nativeN}（うち Mercury 方式 {modedN}）、違い {bad}"
+  IO.println s!"問い合わせ {total}、C で実行 {nativeN}（うち Mercury 方式 {modedN}）、意味と比べた {semN}（最後まで {semFull}）、違い {bad}"
   -- `tests/native.mf` で C にできる問い合わせの数が減ったら、翻訳のどこかが断るようになっている
   if args.isEmpty && nativeN < 64 then IO.println "C で実行した数が少なすぎる"; return 1
   return if bad == 0 then 0 else 1

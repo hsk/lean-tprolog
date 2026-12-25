@@ -6,3 +6,4 @@ import PrologMercury.EmitC
 import PrologMercury.EmitWasm
 import PrologMercury.WasmHost
 import PrologMercury.Native
+import PrologMercury.Sem

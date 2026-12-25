@@ -31,3 +31,7 @@ root = "Test"
 [[lean_exe]]
 name = "vsbench"
 root = "BenchMain"
+
+# 証明。`lake build MercuryProofs` で確かめる
+[[lean_lib]]
+name = "MercuryProofs"
