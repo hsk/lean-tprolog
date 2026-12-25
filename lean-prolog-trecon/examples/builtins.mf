@@ -1,0 +1,19 @@
+-- 組み込みの述語と、型を調べないゴール
+#use prolog
+
+age[taro, 20]
+age[hana, 18]
+
+names[L] :- findall[N, age[N, _], L]
+older[X, Y] :- age[X, A], age[Y, B], A > B
+size[N, K] :- atomChars[N, Cs], length[Cs, K]
+no[X] :- \+ age[X, _]
+all[] :- forall[age[N, A], A >= 18]
+apply[F, X] :- call[F, X]
+
+?- names[L]
+?- older[X, Y]
+?- size[taro, K]
+?- no[jiro]
+?- all[]
+?- apply[no, saburo]

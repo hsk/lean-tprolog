@@ -105,6 +105,7 @@ union 型と依存型を持つ論理型言語を、段階的に作る。
 [lean-union-dependent-fp](lean-union-dependent-fp/) は、5 段目の型を使う関数型言語（`lfp`）。等式で書いた関数を述語に翻訳する。1 階の関数と `let`、`if`、`case`、値と証明の組、`fun`、関数を渡す・返す・データに入れることができる。1 階の関数は、翻訳が等式の意味どおりであることも検証する。
 
 `-fast` の付くフォルダは、その段の高速化を調べる所。
+[lean-prolog-trecon](lean-prolog-trecon/) は、宣言のない Prolog から型を推論する試作（高速化に使うのが目標）。
 
 ## 各段の方針
 

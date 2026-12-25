@@ -1,0 +1,95 @@
+import Trecon
+import PrologMercury
+open Prolog Trecon
+
+/-!
+# テスト
+
+ファイルごとに次を調べる（引数にファイルを書けば、それだけを調べる）。
+
+1. 推論した型を、見直し（`Typing.check`）が通す
+2. 問い合わせを実行し、答えが推論した型に入る
+3. 型の定義から選択肢を 1 つ抜くと、見直しが断る（見直しが何でも通していないか）
+-/
+
+/-- 期待する表示（先頭から、空行を除いた行）。 -/
+def expected : List (String × List String) := [
+  ("examples/plus.mf", ["t1 ::= s[t1] | z   -- 自然数の形", "plus :: t1, t1, t1"]),
+  ("examples/append.mf", ["t1 ::= [t2 | t1] | []", "t2 ::= int | a | b", "app :: t1, t1, t1"]),
+  ("../lean-prolog-fast-mercury/bench/nrev.mf",
+    ["t1 ::= [int | t1] | []", "app :: t1, t1, t1", "nrev :: t1, t1", "range :: int, int, t1"]),
+  -- `v ::= nat | bool` のため、`nat` と `bool` が 1 つの型になる
+  ("../lean-union-dependent/examples/copl/ml1.mf", ["t1 ::= s[t1] | z | tru | fls"])]
+
+def files : List String :=
+  ["plus", "append", "builtins"].map (s!"examples/{·}.mf") ++
+  ["nrev", "queens", "zebra", "tak", "deriv", "crypt"].map (s!"../lean-prolog-fast-mercury/bench/{·}.mf") ++
+  ["det", "eval", "member", "ml4", "nat", "stlc", "string"].map (s!"../lean-prolog/examples/{·}.mf") ++
+  ["../lean-prolog-fast-mercury/tests/native.mf"] ++
+  ["ml1", "ml2", "ml3", "ml4", "ml5", "contml1", "typingml4", "polytypingml4"].map
+    (s!"../lean-union-dependent/examples/copl/{·}.mf")
+
+structure Report where
+  lines : List String
+  bad : Nat
+  answers : Nat
+  mutants : Nat
+
+def testFile (path : String) : IO Report := do
+  let t0 ← IO.monoMsNow
+  let (src, decls) ← Trecon.load path
+  let T := infer src.program src.queries
+  let mut bad := T.check
+  let t1 ← IO.monoMsNow
+  if let some want := expected.lookup path then
+    let got := (T.lines src.ops).filter (!·.isEmpty) |>.take want.length
+    if got != want then bad := bad ++ [s!"表示が違う: {got}"]
+  let mut mutants := 0
+  for (cs, c) in T.defs.toList.zipIdx do
+    for (k, _) in cs do
+      -- `atom` があれば、名前の選択肢はなくても同じ
+      if cs.any (·.1 = .atom) && (match k with | .fn _ 0 => true | _ => false) then continue
+      mutants := mutants + 1
+      if ({ T with defs := T.defs.set! c (cs.filter (·.1 ≠ k)) } : Typing).check.isEmpty then
+        bad := bad ++ [s!"型 {c} の選択肢を抜いても、見直しが通す"]
+  let mut answers := 0
+  let mut stopped := 0
+  for (q, vs) in T.queries do
+    let r := PrologMercury.runBest src.program q
+    if r.truncated || r.error.isSome then stopped := stopped + 1
+    for (_, vals) in r.answers do
+      answers := answers + 1
+      unless T.fits vs vals do
+        bad := bad ++ [s!"答えが型に入らない: {show' src.ops q.goal q.names}"]
+  -- 型を消したプログラムは、どれも最後まで実行できるはず
+  if !decls.isEmpty && stopped > 0 then bad := bad ++ [s!"実行できない問い合わせ {stopped}"]
+  let t2 ← IO.monoMsNow
+  let line := s!"{path}: 型 {T.defs.size}、答え {answers}（打ち切りかエラー {stopped}）、抜いた選択肢 {mutants}、" ++
+    s!"調べないゴール {T.skipped.length}、読み込みと推論 {t1 - t0} ms、残り {t2 - t1} ms"
+  return { lines := line :: bad.map ("  ✗ " ++ ·), bad := bad.length, answers, mutants }
+
+/-- 同時に走らせる数。 -/
+def width : Nat := 4
+
+partial def runAll : List String → IO (List Report)
+  | [] => return []
+  | fs => do
+    let ts ← (fs.take width).mapM fun f => IO.asTask (prio := .dedicated) (testFile f)
+    let rs ← (ts.zip fs).mapM fun (t, f) => do
+      match ← IO.wait t with
+      | .ok r => return r
+      | .error e => return { lines := [s!"{f}: ✗ {e}"], bad := 1, answers := 0, mutants := 0 }
+    for r in rs do r.lines.forM IO.println
+    return rs ++ (← runAll (fs.drop width))
+
+def main (args : List String) : IO UInt32 := do
+  let rs ← runAll (if args.isEmpty then files else args)
+  let mut extra := 0
+  if args.isEmpty then
+    -- 型を消せないファイルは断る
+    let path := "../lean-union-dependent/examples/copl/lazyml3.mf"
+    let refused ← try discard <| Trecon.load path; pure false catch _ => pure true
+    unless refused do IO.println s!"{path}: ✗ 断るはず"; extra := 1
+  let sum (f : Report → Nat) := (rs.map f).foldl (· + ·) 0
+  IO.println s!"ファイル {rs.length}、答え {sum (·.answers)}、抜いた選択肢 {sum (·.mutants)}、失敗 {sum (·.bad) + extra}"
+  return if sum (·.bad) + extra == 0 then 0 else 1

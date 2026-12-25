@@ -1,0 +1,7 @@
+-- 足し算。2 番目の引数に `z` が来ることは、問い合わせからしか分からない
+#use prolog
+
+plus[z, N, N]
+plus[s[M], N, s[K]] :- plus[M, N, K]
+
+?- plus[s[z], s[z], R]

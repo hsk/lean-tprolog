@@ -34,6 +34,7 @@ run lean-mixfix-schema ok lean-mixfix-schema lake build MixfixSchema MixfixTrans
 run lean-prolog ok lean-prolog lake build Prolog lprolog test PrologProofs
 run lean-prolog-fast ok lean-prolog-fast lake build PrologFast test
 run lean-prolog-fast-mercury ok lean-prolog-fast-mercury lake build PrologMercury lprolog test vsbench
+run lean-prolog-trecon ok lean-prolog-trecon lake build Trecon ltrecon test
 run lean-union ok lean-union lake build Union lunion test UnionProofs
 run lean-union-poly ok lean-union-poly lake build Poly lpoly test PolyProofs
 run lean-union-poly-prover ok lean-union-poly-prover lake build Dep ldep test DepProofs
@@ -56,7 +57,7 @@ bin=.lake/build/bin
       echo "mercbench/$f ok lean-union-dependent $bin/mercbench $f"
     done
   fi
-  for d in lean-mixfix lean-mixfix-schema lean-prolog lean-prolog-fast lean-prolog-fast-mercury lean-union \
+  for d in lean-mixfix lean-mixfix-schema lean-prolog lean-prolog-fast lean-prolog-fast-mercury lean-prolog-trecon lean-union \
            lean-union-poly lean-union-poly-prover lean-twelf lean-union-dependent lean-union-dependent-fp; do
     echo "$d/test ok $d $bin/test"
   done

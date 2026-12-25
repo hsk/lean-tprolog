@@ -262,3 +262,13 @@ URL記録のみ（自動取得不可、通常ブラウザで開ける見込み�
 - Kopylov 2004 "Type Theoretical Foundations for Data Structures, Classes, and Objects"（Cornell博士論文、TR2004-1923、63p）— 本人がダウンロード、kopylov-2004-type-theoretical-foundations.pdf として papers 配置済み（2026-12-20）。
 - Ahn & Vezzosi "Executable Relational Specifications of Polymorphic Type Systems using Prolog"（17p）— 本人がダウンロード、ahn-vezzosi-executable-relational-specifications-prolog.pdf として papers 配置済み（2026-12-21）。中身検証済み（表題・著者一致）。
 - Despeyroux 1984 "Executable specification of static semantics"（INRIA RR-0295、19p、HAL inria-00076262）— 本人がダウンロード、despeyroux-1984-executable-specification-static-semantics.pdf として papers 配置済み（2026-12-21）。中身検証済み（表題・著者一致、スキャン版24p）。
+
+### 追記6（2026-12-25、lean-prolog-trecon の関連研究）
+著者・大学ページと arXiv から取得した。内容のメモは lean-prolog-trecon/references.md。
+- bruynooghe-2005-inference-well-typings.pdf — https://rucforsk.ruc.dk/ws/files/116963/bruynooghe-gallagher-vanhumbeeck-SAS05.pdf
+- schrijvers-2008-monomorphic-polymorphic-well-typings.pdf — https://rucforsk.ruc.dk/ws/files/3406201/revisedpaper.pdf
+- bueno-2010-parameterized-regular-type-inference.pdf — https://arxiv.org/pdf/1002.1836
+- vaucheret-bueno-2002-precise-efficient-type-inference.pdf — https://arxiv.org/pdf/cs/0207049
+- morales-2004-improved-compilation-prolog-to-c.pdf — https://cliplab.org/papers/morales04:p-to-c-padl.pdf
+- van-roy-1990-can-logic-programming-execute-fast.pdf — https://webperso.info.ucl.ac.be/~pvr/Thesis/ThesisMain.pdf
+- kriener-king-2011-redalert-determinacy-inference.pdf — https://arxiv.org/pdf/1109.2548
