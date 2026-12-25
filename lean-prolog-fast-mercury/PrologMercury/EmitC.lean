@@ -3,6 +3,7 @@ import PrologMercury.Ints
 import PrologMercury.Jump
 import PrologMercury.Spec
 import PrologMercury.Leaf
+import PrologMercury.JumpRun
 
 /-!
 # C への書き出し
@@ -980,7 +981,7 @@ def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × Stri
   let codes := us.flatMap fun (_, q, u) => q :: u.toList
   let pz := peanoIds P peano
   let mixed := mixed && pz.isSome
-  let js := match jump, pz with | true, some (z, s) => jumps P z s | _, _ => #[]
+  let js := match jump, pz with | true, some (z, s) => JumpRun.checked z s P.procs (jumps P z s) | _, _ => #[]
   let c : Ctx := { P, peano := pz, mixed, jumps := js, tail, byVal := byValOf P, info := inferInts P codes }
   let c := if leaf then { c with leaves := (Array.range P.procs.size).map (leavesOf c) } else c
   let ps := (codes.flatMap (reach P)).eraseDups.mergeSort (· ≤ ·)

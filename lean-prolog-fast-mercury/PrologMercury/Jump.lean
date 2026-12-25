@@ -16,7 +16,10 @@ import PrologMercury.Compile
 合う節はこの節だけなので、`k = min (入力 / c)` 回はこの節が続く。`k` 回進めた残りを元の節で 1 度実行し、
 出力に `d * k`（掛け算の形なら `入力 * k`）を足す。残りで失敗すれば、元も失敗する。
 
-前提は値がどれも数であること。実行時に確かめ、そうでなければ元の節のまま実行する。正しさは未証明（テストで比べる）。
+前提は値がどれも数であること。実行時に確かめ、そうでなければ元の節のまま実行する。
+
+ここで見つけたものは信じない。検査器 `JumpRun.jumpOK` を通ったものだけを使い、まとめて進めた答えが 1 段ずつの繰り返しと
+同じことを、項のままの値について証明した（`MercuryProofs/Jump.lean` の `jump_sound`）。項を機械の数で持つことは未証明。
 -/
 namespace PrologMercury
 
@@ -25,7 +28,7 @@ inductive JOut where
   | const (d : Nat)
   /-- 入力 `i` の値だけ増える。 -/
   | input (i : Nat)
-  deriving BEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 structure Jump where
   /-- 入力ごとの、1 回ではがす `s` の数。 -/
@@ -33,7 +36,7 @@ structure Jump where
   /-- 入力ごとの、1 回で付ける `s` の数。 -/
   grow : Array Nat
   outs : Array JOut
-  deriving BEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- `s^n[変数 r]` なら `(n, r)`。 -/
 def peelPat (s : Nat) : Pat → Option (Nat × Nat)

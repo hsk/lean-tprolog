@@ -576,86 +576,95 @@ theorem copyCs_refl : ∀ cs : List Code, copyCs id cs cs = true
   | [] => rfl
   | c :: cs => by simp [copyCs, copyC_refl, copyCs_refl cs]
 
-theorem solve_fast {ps live} (cert : fastB ps live = true) :
-    ∀ n q v, Upto (Sem.solve ps n q v) (solve ps n q v) := by
+/-- 手続きを 1 回呼ぶ所。中の呼び出しは `fast`。 -/
+def step (ps : Array Proc) (fast : Callee) : Callee := fun q args => match ps[q]? with
+  | none => ⟨[], .stop⟩
+  | some p => if p.bad.isSome then ⟨[], .stop⟩ else proc fast p args
+
+theorem step_fast {ps live} (cert : fastB ps live = true) {n} {fast : Callee}
+    (ih : ∀ q v, Upto (Sem.solve ps n q v) (fast q v)) :
+    ∀ q v, Upto (Sem.solve ps (n + 1) q v) (step ps fast q v) := by
   simp only [fastB, Bool.and_eq_true] at cert
   obtain ⟨cert, fok⟩ := cert
+  intro q args
+  have one := amo_sound cert (n + 1) q args
+  simp only [Sem.solve, step] at one ⊢
+  cases hp : ps[q]? with
+  | none => exact Upto.refl _
+  | some p =>
+    have mp : p ∈ ps.toList := List.mem_of_getElem? (Array.getElem?_toList ▸ hp)
+    simp only [hp] at one ⊢
+    split
+    · exact Upto.refl _
+    · rename_i nb
+      simp only [nb, Bool.false_eq_true, ite_false] at one
+      have ok := List.all_eq_true.1 fok p mp
+      simp only [nb, Bool.false_or, fastOK, Bool.and_eq_true] at ok
+      obtain ⟨hidx, ok⟩ := ok
+      obtain ⟨keep, ck, skip⟩ := cands_ok hidx args
+      have hc : Callees ps (Sem.solve ps n) fast := ⟨ih, fun q v h => amo_sound cert n q v h, solve_ncut ps n⟩
+      have hch := keepIdx_chain (sem := Sem.solve ps n) skip
+      have hoo : oneOf ps q = p.amo := by simp only [oneOf, hp]
+      simp only [proc, ck]
+      by_cases am : p.amo = true
+      · have one := one (hoo.trans am)
+        simp only [am, ite_true, Bool.and_eq_true, List.all_eq_true] at ok ⊢
+        obtain ⟨cl, un⟩ := ok
+        have cok : ClausesOK ps p := by
+          refine ⟨fun c hc => (cl c hc).1.1, fun c hc => (cl c hc).1.2, fun c hc i hi => ?_⟩
+          have := (cl c hc).2
+          simp only [hi] at this
+          split at this
+          · rename_i ci e; exact ⟨ci, e, this⟩
+          · cases this
+        have l0 : LastOK fast p args none := by intro i r h; cases h
+        rw [← hch] at one ⊢
+        by_cases u : p.uniq = true
+        · have res := loopU_result hc cok (by
+              simp only [u, Bool.not_true, Bool.false_or, Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at un
+              exact un) (ks := keepIdx p keep) (got := none) l0
+          simp only [finish, u, ite_true]
+          generalize chain _ _ _ = r at res
+          by_cases h : (if r.st = .cut then St.done else r.st) = .stop ∨ 2 ≤ r.ans.length
+          · simp only [h, ite_true]; exact upto_nil _
+          · simp only [h, ite_false]
+            simp only [not_or] at h
+            rw [res (fun e => h.1 (by simp [e])) (by simp; omega)]
+            refine result_upto ⟨fun x l e => ?_, fun e _ => ?_⟩ (by omega)
+            · simp [e]
+            · simp [e]
+        · have ex : p.excl = true → ∀ (i j : Nat) (ci cj : Code), i < j → p.clauses.toList[i]? = some ci → p.clauses.toList[j]? = some cj →
+              headMatch args ci.head.toList (fun _ => default) = none ∨
+              headMatch args cj.head.toList (fun _ => default) = none :=
+            fun e i j ci cj l h1 h2 => excl_sound cert hp e (orderedPairs_idx l h1 h2) args
+          have res := loopD_result (args := args) hc cok ex (keepIdx_sorted p keep) l0
+          simp only [Bool.not_eq_true] at u
+          simp only [finish, u, Bool.false_eq_true, ite_false] at one ⊢
+          split
+          · -- 1 つ目の答えだけの版
+            generalize chain _ _ _ = r at res
+            obtain ⟨as, st⟩ := r
+            cases as with
+            | nil => exact result_upto (r := ⟨[], st⟩) res (by simp)
+            | cons x l => rw [res.1 x l rfl]; exact Upto.refl _
+          · rename_i nf
+            simp only [nf, Bool.false_eq_true, ite_false] at one
+            exact result_upto res one
+      · simp only [Bool.not_eq_true] at am
+        simp only [am, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.not_eq_true'] at ok ⊢
+        simp only [finish, ok.1, ok.2, Bool.false_eq_true, ite_false]
+        rw [keepIdx_chain skip]
+        have u := clauses_upto (to := id) ih args (copyCs_refl p.clauses.toList)
+        rcases u with ⟨s, e⟩ | ⟨s, pre⟩
+        · rw [← e]; exact Upto.refl _
+        · refine .inr ⟨by simp [s], pre⟩
+
+theorem solve_fast {ps live} (cert : fastB ps live = true) :
+    ∀ n q v, Upto (Sem.solve ps n q v) (solve ps n q v) := by
   intro n
   induction n with
   | zero => intro q v; exact Upto.refl _
-  | succ n ih =>
-    intro q args
-    have one := amo_sound cert (n + 1) q args
-    simp only [Sem.solve, solve] at one ⊢
-    cases hp : ps[q]? with
-    | none => exact Upto.refl _
-    | some p =>
-      have mp : p ∈ ps.toList := List.mem_of_getElem? (Array.getElem?_toList ▸ hp)
-      simp only [hp] at one ⊢
-      split
-      · exact Upto.refl _
-      · rename_i nb
-        simp only [nb, Bool.false_eq_true, ite_false] at one
-        have ok := List.all_eq_true.1 fok p mp
-        simp only [nb, Bool.false_or, fastOK, Bool.and_eq_true] at ok
-        obtain ⟨hidx, ok⟩ := ok
-        obtain ⟨keep, ck, skip⟩ := cands_ok hidx args
-        have hc : Callees ps (Sem.solve ps n) (solve ps n) := ⟨ih, fun q v h => amo_sound cert n q v h, solve_ncut ps n⟩
-        have hch := keepIdx_chain (sem := Sem.solve ps n) skip
-        have hoo : oneOf ps q = p.amo := by simp only [oneOf, hp]
-        simp only [proc, ck]
-        by_cases am : p.amo = true
-        · have one := one (hoo.trans am)
-          simp only [am, ite_true, Bool.and_eq_true, List.all_eq_true] at ok ⊢
-          obtain ⟨cl, un⟩ := ok
-          have cok : ClausesOK ps p := by
-            refine ⟨fun c hc => (cl c hc).1.1, fun c hc => (cl c hc).1.2, fun c hc i hi => ?_⟩
-            have := (cl c hc).2
-            simp only [hi] at this
-            split at this
-            · rename_i ci e; exact ⟨ci, e, this⟩
-            · cases this
-          have l0 : LastOK (solve ps n) p args none := by intro i r h; cases h
-          rw [← hch] at one ⊢
-          by_cases u : p.uniq = true
-          · have res := loopU_result hc cok (by
-                simp only [u, Bool.not_true, Bool.false_or, Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at un
-                exact un) (ks := keepIdx p keep) (got := none) l0
-            simp only [finish, u, ite_true]
-            generalize chain _ _ _ = r at res
-            by_cases h : (if r.st = .cut then St.done else r.st) = .stop ∨ 2 ≤ r.ans.length
-            · simp only [h, ite_true]; exact upto_nil _
-            · simp only [h, ite_false]
-              simp only [not_or] at h
-              rw [res (fun e => h.1 (by simp [e])) (by simp; omega)]
-              refine result_upto ⟨fun x l e => ?_, fun e _ => ?_⟩ (by omega)
-              · simp [e]
-              · simp [e]
-          · have ex : p.excl = true → ∀ (i j : Nat) (ci cj : Code), i < j → p.clauses.toList[i]? = some ci → p.clauses.toList[j]? = some cj →
-                headMatch args ci.head.toList (fun _ => default) = none ∨
-                headMatch args cj.head.toList (fun _ => default) = none :=
-              fun e i j ci cj l h1 h2 => excl_sound cert hp e (orderedPairs_idx l h1 h2) args
-            have res := loopD_result (args := args) hc cok ex (keepIdx_sorted p keep) l0
-            simp only [Bool.not_eq_true] at u
-            simp only [finish, u, Bool.false_eq_true, ite_false] at one ⊢
-            split
-            · -- 1 つ目の答えだけの版
-              generalize chain _ _ _ = r at res
-              obtain ⟨as, st⟩ := r
-              cases as with
-              | nil => exact result_upto (r := ⟨[], st⟩) res (by simp)
-              | cons x l => rw [res.1 x l rfl]; exact Upto.refl _
-            · rename_i nf
-              simp only [nf, Bool.false_eq_true, ite_false] at one
-              exact result_upto res one
-        · simp only [Bool.not_eq_true] at am
-          simp only [am, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.not_eq_true'] at ok ⊢
-          simp only [finish, ok.1, ok.2, Bool.false_eq_true, ite_false]
-          rw [keepIdx_chain skip]
-          have u := clauses_upto (to := id) ih args (copyCs_refl p.clauses.toList)
-          rcases u with ⟨s, e⟩ | ⟨s, pre⟩
-          · rw [← e]; exact Upto.refl _
-          · refine .inr ⟨by simp [s], pre⟩
+  | succ n ih => exact step_fast cert ih
 
 /-- **速い実行の正しさ。** 意味が打ち切らずに終わるなら、速い実行の答えの列（順と重複も）は同じ。
 打ち切るなら、それまでの答えは速い実行の答えの先頭と同じ。 -/

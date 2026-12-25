@@ -45,7 +45,7 @@ def expectedRepr : List (String × NatRepr) := [
 def jumpNames (p : Prolog.Program) (qs : List Prolog.Query) (r : NatRepr) : List String := Id.run do
   let (P, _) := PrologMercury.compileQueries p (qs.map fun q => (q.names.length, q.goal, PrologMercury.dropOf q))
   let some (z, s) := PrologMercury.C.peanoIds P (some r.names) | return []
-  let js := PrologMercury.jumps P z s
+  let js := PrologMercury.JumpRun.checked z s P.procs (PrologMercury.jumps P z s)
   return ((List.range js.size).filterMap fun i => js[i]!.map fun _ => ((P.procs[i]!.key.drop 1).toString.splitOn "/").head!).eraseDups.mergeSort (· ≤ ·)
 
 def expectedJumps : List (String × List String) := [
@@ -53,6 +53,25 @@ def expectedJumps : List (String × List String) := [
   ("examples/arith.mf", ["acc", "acc2", "base", "double", "drop", "even", "first", "half", "half3", "lessThan", "min", "minus", "off",
     "plus", "plusR", "split", "times", "timesR", "timesV"]),
   ("../lean-union-dependent/examples/copl/ml3.mf", ["lessThan", "minus", "plus", "times"])]
+
+/-- 段 3 と段 5 を入れた実行のモデル（`JumpRun.query`）の答えを、Lean の実行系の答えの先頭 `limit` 個と比べる。
+証明で使う意味（`Sem.query`）は `s` 1 つに燃料を 1 つ使うが、モデルはまとめるので少なくて済む。
+返すのは（合っているか、最後まで出たか）。翻訳できなければ `none`。 -/
+def checkModel (p : Prolog.Program) (q : Prolog.Query) (r : NatRepr) (limit fuel : Nat) : Option (Bool × Bool) := do
+  let (P, c) ← (PrologMercury.compileQuery p q.names.length q.goal).toOption
+  let (z, s) ← PrologMercury.C.peanoIds P (some r.names)
+  let got ← PrologMercury.exec? {} P c limit
+  let js := PrologMercury.JumpRun.checked z s P.procs (PrologMercury.jumps P z s)
+  let ctx : PrologMercury.C.Ctx := { P, peano := some (z, s), jumps := js }
+  let leaves := (Array.range P.procs.size).map (PrologMercury.C.leavesOf ctx)
+  -- どの呼び出しも入口を通す
+  let mark (c : PrologMercury.Code) : PrologMercury.Code := { c with body := c.body.map fun
+    | .call q is os => .call (2 * q) is os
+    | i => i }
+  let r := PrologMercury.JumpRun.query z s (P.procs.map fun p => { p with clauses := p.clauses.map mark })
+    (leaves.getD · []) (fun i => (js[i]?).join) fuel (mark c)
+  let k := if r.st == .stop then min r.ans.length limit else limit
+  return (decide ((r.ans.take k).map List.toArray = got.toList.take k), r.st != .stop)
 
 structure Report where
   lines : List String
@@ -92,6 +111,8 @@ def testFile (path : String) : IO Report := do
     | some r => PrologMercury.Native.solveModed src.program src.queries.toArray 1000 (some r.names) r.isMixed
     | none => pure #[]
   let mut nativeN := 0
+  let mut modelN := 0
+  let mut modelFull := 0
   let mut answers := 0
   let mut stopped := 0
   for ((q, vs), i) in T.queries.zipIdx do
@@ -100,6 +121,10 @@ def testFile (path : String) : IO Report := do
       nativeN := nativeN + 1
       unless PrologFast.sameAnswers (shown q r) (shown q r') do
         bad := bad ++ [s!"C の版の答えが違う: {show' src.ops q.goal q.names}"]
+    if let some (ok, full) := repr.bind (checkModel src.program q · 10 40) then
+      modelN := modelN + 1
+      if full then modelFull := modelFull + 1
+      unless ok do bad := bad ++ [s!"段 3 と段 5 のモデルの答えが違う: {show' src.ops q.goal q.names}"]
     if r.truncated || r.error.isSome then stopped := stopped + 1
     for (_, vals) in r.answers do
       answers := answers + 1
@@ -108,7 +133,7 @@ def testFile (path : String) : IO Report := do
   -- 型を消したプログラムは、どれも最後まで実行できるはず
   if !decls.isEmpty && stopped > 0 then bad := bad ++ [s!"実行できない問い合わせ {stopped}"]
   let t2 ← IO.monoMsNow
-  let line := s!"{path}: 型 {T.defs.size}、答え {answers}（打ち切りかエラー {stopped}）、抜いた選択肢 {mutants}、C で実行 {nativeN}、" ++
+  let line := s!"{path}: 型 {T.defs.size}、答え {answers}（打ち切りかエラー {stopped}）、抜いた選択肢 {mutants}、C で実行 {nativeN}、モデルと比べた {modelN}（最後まで {modelFull}）、" ++
     s!"調べないゴール {T.skipped.length}、読み込みと推論 {t1 - t0} ms、残り {t2 - t1} ms"
   return { lines := line :: bad.map ("  ✗ " ++ ·), bad := bad.length, answers, mutants }
 
