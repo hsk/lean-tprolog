@@ -8,3 +8,4 @@ import PrologMercury.WasmHost
 import PrologMercury.Native
 import PrologMercury.Sem
 import PrologMercury.Fast
+import PrologMercury.Leaf

@@ -2,6 +2,7 @@ import PrologMercury.Run
 import PrologMercury.Ints
 import PrologMercury.Jump
 import PrologMercury.Spec
+import PrologMercury.Leaf
 
 /-!
 # C への書き出し
@@ -462,7 +463,10 @@ def jumpC (c : Ctx) (pid : Nat) (j : Jump) : String := Id.run do
 
 索引の構成子 `f` で引いた節を順に見て、先頭から続く本体のない節だけを入口で試す。成功すればそれが答え
 （元の手続きも同じ順に試す）。失敗したら、ほかの節がなければ失敗、あれば元の手続き（`p{pid}_f`）を初めから実行する。
-末尾の呼び出し（`app` のようなループ）は、もともと呼び出しの手間がないので展開しない（`Ctx.direct`）。 -/
+末尾の呼び出し（`app` のようなループ）は、もともと呼び出しの手間がないので展開しない（`Ctx.direct`）。
+
+どの節を展開するか（`leavesOf`）は信じない。証明した検査器 `Leaf.leafOK` を通らなければ、その手続きは展開しない
+（`MercuryProofs/Leaf.lean` の `leaf_sound`）。 -/
 
 partial def buildsCell (c : Ctx) : Exp → Bool
   | .fn f es => !c.isS (c.g f) || c.mixed || es.any (buildsCell c)
@@ -481,7 +485,8 @@ def leavesOf (c : Ctx) (pid : Nat) : List (Nat × List Nat × Bool) :=
     let ls := ks.toList.takeWhile leaf
     if ls.isEmpty || c.isZ (c.g f) || c.isS (c.g f) then none else some (f, ls, ls.length == ks.size)
   -- 入口は呼ぶ所ごとに展開されるので、大きくしない
-  if xs.length ≤ 4 then xs.mergeSort (·.1 ≤ ·.1) else []
+  let xs := if xs.length ≤ 4 then xs.mergeSort (·.1 ≤ ·.1) else []
+  if Leaf.leafOK p xs then xs else []
 
 /-- 節を展開する手続きの名前（テスト用）。 -/
 def leafKeys (P : Prog) : List String :=

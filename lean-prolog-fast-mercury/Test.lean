@@ -40,7 +40,7 @@ def oneNames (p : Program) (qs : Array Query) : List String :=
   let b := (s.prog.procs.toList.drop P.procs.size).filterMap fun p => if p.amo then some (name p ++ "?") else none
   (a ++ b).eraseDups.mergeSort (· ≤ ·)
 
-/-- 証明で使う意味（`Sem.query`）と速い実行のモデル（`Fast.query`）を、Lean の実行系の答えと比べる。意味の方はすべての答えを出すので、先頭の `limit` 個を見る。
+/-- 証明で使う意味（`Sem.query`）と速い実行のモデル（`Fast.query`、`Leaf.query`）を、Lean の実行系の答えと比べる。意味の方はすべての答えを出すので、先頭の `limit` 個を見る。
 燃料が尽きたら、それまでの答えが先頭から同じこと。返すのは（合っているか、最後まで出たか）。翻訳できなければ `none`。 -/
 def checkSem (p : Program) (q : Query) (limit fuel : Nat) : Option (Bool × Bool) := do
   let (P, c) ← (compileQuery p q.names.length q.goal).toOption
@@ -49,7 +49,15 @@ def checkSem (p : Program) (q : Query) (limit fuel : Nat) : Option (Bool × Bool
     let k := if r.st == .stop then min r.ans.length limit else limit
     decide ((r.ans.take k).map List.toArray = (got.toList.take k))
   let r := Sem.query P.procs fuel c
-  return (same r && same (Fast.query P.procs fuel c), r.st != .stop)
+  -- 本体のない節を展開した実行のモデル。すべての呼び出しで入口を通す版と、入口と直接を混ぜた版
+  let ctx : C.Ctx := { P, peano := none }
+  let leaves := (Array.range P.procs.size).map (C.leavesOf ctx)
+  let mark (d : Nat → Nat) (c : Code) : Code := { c with body := c.body.mapIdx fun i ins => match ins with
+    | .call q is os => .call (2 * q + d i) is os
+    | ins => ins }
+  let leaf (d : Nat → Nat) :=
+    Leaf.query (P.procs.map fun p => { p with clauses := p.clauses.map (mark d) }) (leaves.getD · []) fuel (mark d c)
+  return (same r && same (Fast.query P.procs fuel c) && same (leaf fun _ => 0) && same (leaf (· % 2)), r.st != .stop)
 
 def main (args : List String) : IO UInt32 := do
   let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf", "tests/leaf.mf"] else args
