@@ -5,12 +5,13 @@ open Prolog Trecon PrologMercury
 /-!
 # trbench: 自然数の表現ごとの速さ
 
-`trbench [回数] 例.mf ...`: 型の宣言を消したプログラムを C にし、4 通りの作り方で、問い合わせごとに最初の答えまでの時間を測る。
+`trbench [回数] 例.mf ...`: 型の宣言を消したプログラムを C にし、5 通りの作り方で、問い合わせごとに最初の答えまでの時間を測る。
 
 - `そのまま`: `s[..]` をふつうのセルにする（型を使わない）
 - `表現`: 推論した型から選んだ表現（`Typing.natRepr`）で、自然数を機械の数にする（段 2）
 - `計算`: さらに、Peano の足し算や比較をまとめて計算する（段 3、`PrologMercury/Jump.lean`）
 - `決定性`: さらに、出力のない手続きの成功は 1 度だけと見込んで、答えが高々 1 つの手続きを増やす（段 4、`PrologMercury/Spec.lean`）
+- `展開`: さらに、本体のない節を呼ぶ側に展開する（段 5、`EmitC.lean` の `leavesOf`）
 
 `--declared` を付けると、`計算` の代わりに `宣言`（段 2 で、`s` の引数がいつも自然数だとして確かめを省く。人が書いた型で
 正しいと分かっているファイルだけ）を測る。
@@ -53,7 +54,7 @@ def main (args : List String) : IO UInt32 := do
     | [] => (300, [])
   if files.isEmpty then IO.eprintln "使い方: trbench [回数] 例.mf ..."; return 2
   let mut bad := 0
-  IO.println s!"例 | 表現 | 問い合わせ | そのまま | 表現 | {last}{if declared then "" else " | 決定性"} | （隣どうしの比）"
+  IO.println s!"例 | 表現 | 問い合わせ | そのまま | 表現 | {last}{if declared then "" else " | 決定性 | 展開"} | （隣どうしの比）"
   for path in files do
     let (src, _) ← Trecon.load path
     let T := infer src.program src.queries
@@ -61,10 +62,10 @@ def main (args : List String) : IO UInt32 := do
     let (P, codes) := compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, dropOf q))
     let ok := codes.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
     if ok.isEmpty then IO.println s!"{path}: C にできる問い合わせがない（論理変数が残る）"; continue
-    let mk (peano : Option (String × String)) (mixed jump : Bool) (uniq : Bool := false) := C.program P ok peano (mixed := mixed) (jump := jump) (uniq := uniq)
+    let mk (peano : Option (String × String)) (mixed jump : Bool) (uniq leaf : Bool := false) := C.program P ok peano (mixed := mixed) (jump := jump) (uniq := uniq) (leaf := leaf)
     let specs := [("そのまま", none, mk none false false), ("表現", some repr.names, mk (some repr.names) repr.isMixed false),
       (last, some repr.names, mk (some repr.names) (!declared && repr.isMixed) (!declared))] ++
-      if declared then [] else [("決定性", some repr.names, mk (some repr.names) repr.isMixed true true)]
+      if declared then [] else [("決定性", some repr.names, mk (some repr.names) repr.isMixed true true), ("展開", some repr.names, mk (some repr.names) repr.isMixed true true true)]
     let ts ← specs.mapM fun (_, _, c) => IO.asTask (prio := .dedicated) (build c)
     let mut vs : List Variant := []
     for ((name, peano, _), t) in specs.zip ts do

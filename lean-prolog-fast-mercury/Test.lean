@@ -41,7 +41,7 @@ def oneNames (p : Program) (qs : Array Query) : List String :=
   (a ++ b).eraseDups.mergeSort (· ≤ ·)
 
 def main (args : List String) : IO UInt32 := do
-  let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf"] else args
+  let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf", "tests/leaf.mf"] else args
   let mut bad := 0
   let mut total := 0
   let mut nativeN := 0
@@ -54,6 +54,13 @@ def main (args : List String) : IO UInt32 := do
       if got != expectedOne then
         bad := bad + 1
         IO.println s!"{path}: 答えが高々 1 つの手続きが違う\n  期待 {expectedOne}\n  結果 {got}"
+    if path == "tests/leaf.mf" then
+      let (P, _) := compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, dropOf q))
+      let got := (C.leafKeys P).map fun k => ((k.drop 1).toString.splitOn "/").head!
+      let want := ["after", "ev", "shared", "swap", "twice", "un"]
+      if got != want then
+        bad := bad + 1
+        IO.println s!"{path}: 節を展開する手続きが違う\n  期待 {want}\n  結果 {got}"
     let moded ← Native.solveModed src.program qs
     let native ← Native.solveAll src.program qs
     -- Mercury 方式で翻訳できるものも、論理変数のある版でも実行する（特殊化ありとなし）

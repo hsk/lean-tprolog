@@ -30,6 +30,8 @@ structure Ctx where
   mixed : Bool := false
   /-- 手続きごとの、Peano の繰り返しをまとめて進める方法。 -/
   jumps : Array (Option Jump) := #[]
+  /-- 手続きごとの、呼ぶ側に展開する節（`leavesOf`）。空なら展開しない。 -/
+  leaves : Array (List (Nat × List Nat × Bool)) := #[]
   /-- レジスタをフレーム（`f->r[..]`）に置く（段 3 の区切った関数の中）。 -/
   frame : Bool := false
   /-- 末尾呼び出し（段 4）を使う。 -/
@@ -66,6 +68,9 @@ def Ctx.isS (c : Ctx) (g : Nat) : Bool := c.peano.any (·.2 == g)
 def Ctx.succ (c : Ctx) (x : String) : String := if c.mixed then s!"succ({x})" else s!"({x} + 4)"
 
 def pName (pid : Nat) : String := s!"p{pid}"
+
+/-- 入口（本体のない節の展開）を通らずに呼ぶ名前。末尾の呼び出しは飛ぶだけで、省ける手間がないので、こちらを使う。 -/
+def Ctx.direct (c : Ctx) (q : Nat) : String := pName q ++ if (c.leaves.getD q []).isEmpty then "" else "_f"
 
 def Ctx.val (c : Ctx) (q : Nat) : Bool := c.byVal.getD q false
 
@@ -351,9 +356,9 @@ def lastCallC (c : Ctx) (cl : Code) (q : Nat) (is : Array Exp) (os : Array Pat) 
     let [o] := outs | return none
     if o != "o0" then return none
     -- 失敗したら後の節を試さないと分かっていれば、呼んだ結果（失敗なら 0）をそのまま返す
-    if final then return some (stmts ++ [s!"*o0 = {pName q}({", ".intercalate es}); return 1;"])
-    return some (stmts ++ [s!"return (*o0 = {pName q}({", ".intercalate es})) ? 1 : {failC};"])
-  return some (stmts ++ [s!"return {pName q}({", ".intercalate (es ++ outs)}) ? 1 : {failC};"])
+    if final then return some (stmts ++ [s!"*o0 = {c.direct q}({", ".intercalate es}); return 1;"])
+    return some (stmts ++ [s!"return (*o0 = {c.direct q}({", ".intercalate es})) ? 1 : {failC};"])
+  return some (stmts ++ [s!"return {c.direct q}({", ".intercalate (es ++ outs)}) ? 1 : {failC};"])
 
 /-- 節 `k` の後に試す節がない（索引のどの並びでも）。 -/
 def lastTried (p : Proc) (k : Nat) : Bool :=
@@ -450,11 +455,68 @@ def jumpC (c : Ctx) (pid : Nat) (j : Jump) : String := Id.run do
   let all := args ++ if val then [] else (List.range nout).map (s!"o{·}")
   return out ++ s!"  return {pName pid}_0({", ".intercalate all});\n}\n"
 
+/-! ### 本体のない節を呼ぶ側に展開する
+
+`eval[C, int[N], N]` のように本体のない節は、値を返すだけで終わる。大きな手続きでは、その 1 つのために呼び出しと
+レジスタの退避を払うことになるので、小さな入口を呼ぶ側に展開して先に試す。
+
+索引の構成子 `f` で引いた節を順に見て、先頭から続く本体のない節だけを入口で試す。成功すればそれが答え
+（元の手続きも同じ順に試す）。失敗したら、ほかの節がなければ失敗、あれば元の手続き（`p{pid}_f`）を初めから実行する。
+末尾の呼び出し（`app` のようなループ）は、もともと呼び出しの手間がないので展開しない（`Ctx.direct`）。 -/
+
+partial def buildsCell (c : Ctx) : Exp → Bool
+  | .fn f es => !c.isS (c.g f) || c.mixed || es.any (buildsCell c)
+  | _ => false
+
+/-- 入口で試す（構成子、節、残りの節がないか）。項を作る節は、手間が呼び出しに比べて小さくないので入れない。 -/
+def leavesOf (c : Ctx) (pid : Nat) : List (Nat × List Nat × Bool) :=
+  let p := c.P.procs[pid]!
+  let leaf (k : Nat) : Bool := match p.clauses[k]? with
+    -- 索引の引数が変数の節（どの構成子からも引かれる）は、ほかの引数で決まる。試しても外れやすいので入れない
+    | some cl => cl.body.isEmpty && !cl.outs.any (buildsCell c) && !p.dflt.contains k
+    | none => false
+  -- 数の入力（Peano）で引く手続きや、呼び出しのない小さな手続きは、そのままでよい
+  if !p.amo || p.uniq || p.idxArg.isNone || (c.jumps[pid]?).join.isSome || p.clauses.all (·.body.isEmpty) then [] else
+  let xs := p.index.toList.filterMap fun (f, ks) =>
+    let ls := ks.toList.takeWhile leaf
+    if ls.isEmpty || c.isZ (c.g f) || c.isS (c.g f) then none else some (f, ls, ls.length == ks.size)
+  -- 入口は呼ぶ所ごとに展開されるので、大きくしない
+  if xs.length ≤ 4 then xs.mergeSort (·.1 ≤ ·.1) else []
+
+/-- 節を展開する手続きの名前（テスト用）。 -/
+def leafKeys (P : Prog) : List String :=
+  let P := (speculate P).prog
+  let c : Ctx := { P, peano := none }
+  ((List.range P.procs.size).filter fun i => !(leavesOf c i).isEmpty).map (P.procs[·]!.key) |>.eraseDups |>.mergeSort (· ≤ ·)
+
+/-- 入口。元の手続きと同じ名前で、呼ぶ側に展開される。 -/
+def entryC (c : Ctx) (pid : Nat) (ls : List (Nat × List Nat × Bool)) : EM String := do
+  let p := c.P.procs[pid]!
+  let nin := (p.mode.toList.filter id).length
+  let nout := p.mode.size - nin
+  let val := c.val pid
+  let ins := (List.range nin).map (s!"i{·}")
+  let outs := (List.range nout).map (s!"o{·}")
+  let args := ", ".intercalate (ins ++ (if val then ["&v"] else outs) ++ ["NULL"])
+  let mut out := sigOf c pid "_f" ++ ";\n"
+  for k in (ls.flatMap (·.2.1)).eraseDups do
+    out := out ++ (← clauseC c pid k p.clauses[k]!)
+  let x := s!"i{p.idxArg.getD 0}"
+  out := out ++ (sigOf c pid).replace "static " "static inline __attribute__((always_inline)) " ++ s!" \{\n{if val then "  W v;\n" else ""}"
+  for (f, ks, all) in ls do
+    -- 引数のない構成子は名前の値、あればセル
+    let is := if (c.P.names[f]!).2 == 0 then s!"{x} == CON({c.g f})" else s!"ISPTR({x}) && TAG({x}) == {c.g f}"
+    let tries := String.join (ks.map fun k => s!"    if ({clauseName pid k}({args}) == 1) {if val then "return v" else "return true"};\n")
+    out := out ++ s!"  if ({is}) \{\n{tries}{if all then "    return false;\n" else ""}  }\n"
+  return out ++ s!"  return {pName pid}_f({", ".intercalate (ins ++ if val then [] else outs)});\n}\n"
+
 def procC (c : Ctx) (pid : Nat) : EM String := do
   let p := c.P.procs[pid]!
+  let entry := c.leaves.getD pid []
   let mut out := ""
   for (cl, k) in p.clauses.toList.zipIdx do
-    out := out ++ (← clauseC c pid k cl)
+    -- 入口で試す節は、入口の前に書いてある
+    unless entry.any (·.2.1.contains k) do out := out ++ (← clauseC c pid k cl)
   let nin := (p.mode.toList.filter id).length
   let nout := p.mode.size - nin
   let val := c.val pid
@@ -469,7 +531,7 @@ def procC (c : Ctx) (pid : Nat) : EM String := do
     if p.uniq then s!"    if ({clauseName pid k}({callArgs}) == 1) \{ if (got) stopq(\"dup\"); got = true; }\n" else
     s!"    r = {clauseName pid k}({callArgs}); if (r == 1) {ok};{if last then "" else if p.excl then " if (r >= 2) return false;" else if hasCut p.clauses[k]! then " if (r == 3) return false;" else ""}{if reset && !last && allocates p.clauses[k]! then " hp = h0;" else ""}\n") ++ (if p.uniq then "    return got;\n" else "    return false;\n")
   let jump := (c.jumps[pid]?).join
-  out := out ++ s!"{sigOf c pid (if jump.isSome then "_0" else "")} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if p.uniq then " bool got = false;" else ""}{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
+  out := out ++ s!"{sigOf c pid (if jump.isSome then "_0" else if entry.isEmpty then "" else "_f")} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if p.uniq then " bool got = false;" else ""}{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
   match p.idxArg with
   | some j =>
     out := out ++ s!"  switch (FUN(i{j})) \{\n"
@@ -602,6 +664,9 @@ def procsC (c : Ctx) (ps : List Nat) : EM String := do
   for i in ps do
     let p := c.P.procs[i]!
     out := out ++ (if p.amo then sigOf c i ++ ";\n" else s!"static int {pName i}({nsigArgs p});\n")
+  for i in ps do
+    let ls := c.leaves.getD i []
+    unless ls.isEmpty do out := out ++ (← entryC c i ls)
   for i in ps do
     out := out ++ (← if c.P.procs[i]!.amo then procC c i else procN c i)
   return out
@@ -891,6 +956,7 @@ int main(int argc, char **argv) {
 `peano` は自然数として表す構成子の名前（段 2）。`mixed` が偽なら、`s` の引数がいつも自然数であること（型の検査）が前提。
 `jump` は、Peano の足し算や比較をまとめて計算する（`Jump.lean`）。
 `uniq` は、出力のない手続きの成功が 1 度だけと見込む版を先に実行する（`Spec.lean`）。
+`leaf` は、本体のない節を呼ぶ側に展開する（`leavesOf`）。
 `mixed` が真なら何も前提にせず、`s` を作る時と照らし合わせる時に確かめる（lean-prolog-trecon が使う）。
 
 実行ファイルは 2 通りに使う。
@@ -902,7 +968,7 @@ int main(int argc, char **argv) {
   `r番号`（同じ答えの中で前に出したセル。番号はセルを出し終えた順）。
   打ち切るのは、時間（問い合わせごと。既定 10 秒）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
-    (tail : Bool := true) (mixed : Bool := false) (jump : Bool := true) (uniq : Bool := true) : String := Id.run do
+    (tail : Bool := true) (mixed : Bool := false) (jump : Bool := true) (uniq : Bool := true) (leaf : Bool := true) : String := Id.run do
   let sp : Spec := if uniq then speculate P else { prog := P }
   let P := sp.prog
   let us := qs.map fun (qi, q) => (qi, q, sp.query q)
@@ -911,6 +977,7 @@ def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × Stri
   let mixed := mixed && pz.isSome
   let js := match jump, pz with | true, some (z, s) => jumps P z s | _, _ => #[]
   let c : Ctx := { P, peano := pz, mixed, jumps := js, tail, byVal := byValOf P, info := inferInts P codes }
+  let c := if leaf then { c with leaves := (Array.range P.procs.size).map (leavesOf c) } else c
   let ps := (codes.flatMap (reach P)).eraseDups.mergeSort (· ≤ ·)
   let (body, st) := (do
     let a ← procsC c ps

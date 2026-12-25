@@ -1,0 +1,69 @@
+-- 本体のない節を呼ぶ側に展開する（`EmitC.lean` の `leavesOf`）。`lake test` が仕様と比べる
+#use prolog
+
+id[a, a]
+id[b, b]
+id[c, c]
+
+-- 値を返すだけの節と、呼び出しのある節。引数のない構成子もある
+ev[_, lit[N], N]
+ev[_, unit, u]
+ev[env[_, V], here, V]
+ev[env[E, _], there[X], V] :- ev[E, X, V]
+ev[E, both[X, Y], r[A, B]] :- ev[E, X, A], ev[E, Y, B]
+ev[E, same[X, Y], ok] :- ev[E, X, A], ev[E, Y, A]
+?- ev[env[env[nil, a], b], both[here, there[here]], V]
+?- ev[env[nil, a], both[lit[c], unit], V]
+?- ev[nil, here, V]
+?- ev[nil, both[unit, here], V]
+?- ev[env[nil, a], both[here, lit[b]], r[a, b]]
+?- ev[env[nil, a], both[here, lit[b]], r[a, c]]
+?- ev[env[nil, a], same[here, lit[a]], V]
+?- ev[env[nil, a], same[here, lit[b]], V]
+?- ev[env[nil, a], nothing, V]
+
+-- 同じ構成子に、本体のない節が 2 つと、ある節が 1 つ。前の節が合わなければ次へ
+twice[f[a], 1]
+twice[f[b], 2]
+twice[f[g[X]], R] :- id[X, Y], twice[f[Y], R]
+twice[h[X], R] :- twice[f[X], R]
+?- twice[f[a], R]
+?- twice[f[b], R]
+?- twice[f[g[b]], R]
+?- twice[h[g[a]], R]
+?- twice[h[c], R]
+?- twice[f[c], R]
+
+-- 本体のある節が先。本体のない節を先に試してはいけない
+after[p[X], R] :- id[X, a], !, R = first
+after[p[_], second]
+after[q[X], R] :- after[p[X], R]
+after[w, third]
+?- after[p[a], R]
+?- after[p[b], R]
+?- after[q[a], R]
+?- after[q[b], R]
+?- after[w, R]
+
+-- 索引の引数が変数の節は、どの構成子からも引かれる
+shared[k[X], X, one] :- id[X, _]
+shared[m[a], a, two]
+shared[_, b, three]
+shared[l[X], Y, R] :- shared[X, Y, R]
+?- shared[m[a], a, R]
+?- shared[m[a], b, R]
+?- shared[l[m[a]], b, R]
+
+-- 索引が 2 番目の入力でも、2 つの出力でも
+swap[X, s1, X, l]
+swap[X, s2, r, X]
+swap[X, s3[Y], A, B] :- swap[X, Y, B, A]
+?- swap[a, s1, A, B]
+?- swap[a, s3[s2], A, B]
+?- swap[a, s3[s3[s1]], A, B]
+
+-- 同じ変数が 2 度出てくる頭（比べる）
+un[eq[X, X], yes]
+un[no[X], R] :- un[X, R]
+?- un[no[eq[p[a], p[a]]], R]
+?- un[no[eq[p[a], p[b]]], R]
