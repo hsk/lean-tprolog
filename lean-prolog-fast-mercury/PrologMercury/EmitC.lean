@@ -24,6 +24,8 @@ structure Ctx where
   P : Prog
   /-- 自然数として表す `z` と `s` の共通の番号。 -/
   peano : Option (Nat × Nat)
+  /-- `s` の引数が自然数とは限らない（型で言えない）。`s[X]` は、`X` が数なら数、そうでなければふつうのセルにする。 -/
+  mixed : Bool := false
   /-- レジスタをフレーム（`f->r[..]`）に置く（段 3 の区切った関数の中）。 -/
   frame : Bool := false
   /-- 末尾呼び出し（段 4）を使う。 -/
@@ -56,6 +58,9 @@ def Ctx.g (_ : Ctx) (f : Nat) : Nat := f
 def Ctx.isZ (c : Ctx) (g : Nat) : Bool := c.peano.any (·.1 == g)
 def Ctx.isS (c : Ctx) (g : Nat) : Bool := c.peano.any (·.2 == g)
 
+/-- `s[x]` の値。 -/
+def Ctx.succ (c : Ctx) (x : String) : String := if c.mixed then s!"succ({x})" else s!"({x} + 4)"
+
 def pName (pid : Nat) : String := s!"p{pid}"
 
 def Ctx.val (c : Ctx) (q : Nat) : Bool := c.byVal.getD q false
@@ -72,21 +77,21 @@ partial def vExpr (c : Ctx) : V → EM String
   | .mk f as => do
     let g := c.g f
     if c.isZ g then return "NAT(0)"
-    if c.isS g then return s!"({← vExpr c as[0]!} + 4)"
+    if c.isS g then return c.succ (← vExpr c as[0]!)
     if as.isEmpty then return s!"CON({g})"
     useMk as.size
     let es ← as.toList.mapM (vExpr c)
     return s!"mk{as.size}({g}, {", ".intercalate es})"
 
-/-- 箱に入れずに書ける値か。 -/
-partial def immediate (c : Ctx) : V → Bool
-  | .int _ => true
-  | .mk f as => as.isEmpty || (c.isS (c.g f) && immediate c as[0]!)
-
 /-- `s^d[z]` なら `(d, true)`。 -/
 partial def natDepth (c : Ctx) : V → Nat × Bool
   | .int _ => (0, false)
   | .mk f as => if c.isS (c.g f) then let (d, ok) := natDepth c as[0]!; (d + 1, ok) else (0, c.isZ (c.g f))
+
+/-- 箱に入れずに書ける値か。 -/
+partial def immediate (c : Ctx) : V → Bool
+  | .int _ => true
+  | v@(.mk f as) => as.isEmpty || (c.isS (c.g f) && if c.mixed then (natDepth c v).2 else immediate c as[0]!)
 
 def constE (c : Ctx) (v : V) : EM String := do
   if immediate c v then
@@ -107,7 +112,7 @@ partial def expC (c : Ctx) : Exp → EM String
   | .fn f es => do
     let g := c.g f
     if c.isZ g then return "NAT(0)"
-    if c.isS g then return s!"({← expC c es[0]!} + 4)"
+    if c.isS g then return c.succ (← expC c es[0]!)
     if es.isEmpty then return s!"CON({g})"
     useMk es.size
     let xs ← es.toList.mapM (expC c)
@@ -125,6 +130,8 @@ partial def patC (c : Ctx) (x : String) (p : Pat) (L : String) : EM (List String
     if c.isS g then
       let t ← fresh
       let sub ← patC c t ps[0]! L
+      if c.mixed then
+        return [s!"W {t}; if (ISNAT({x}) && {x} != NAT(0)) {t} = {x} - 4; else if (ISPTR({x}) && TAG({x}) == SG) {t} = ARG({x}, 0); else goto {L};"] ++ sub
       return [s!"if (!ISNAT({x}) || {x} == NAT(0)) goto {L};", s!"W {t} = {x} - 4;"] ++ sub
     if ps.isEmpty then return [s!"if ({x} != CON({g})) goto {L};"]
     let mut out := [s!"if (!ISPTR({x}) || TAG({x}) != {g}) goto {L};"]
@@ -590,7 +597,7 @@ def peanoIds (P : Prog) (peano : Option (String × String)) : Option (Nat × Nat
 /-- 実行時の部品と `main` を付けて、C のプログラムにする（論理変数のある版（`EmitVar`）も使う）。
 `qs` は（問い合わせの番号、答えの値の数）。 -/
 def wrap (names0 : Array (Label × Nat)) (pz : Option (Nat × Nat)) (kinit : Array String) (init0 body : String)
-    (qs : List (Nat × Nat)) (reps : Nat) : String := Id.run do
+    (qs : List (Nat × Nat)) (reps : Nat) (mixed : Bool := false) : String := Id.run do
   let arity := names0.map (·.2)
   let maxAr := arity.foldl max 0
   let mks := String.join ((List.range (maxAr + 1)).filter (· > 0) |>.map fun n =>
@@ -759,7 +766,7 @@ static void emitAns(W *o, int n) \{
   oput(\"\\n\", 1);
   fwrite(ob, 1, on, stdout);
 }
-{mks}{ks}"
+{mks}{if mixed then "/* `s[x]`: 数なら数、そうでなければセル（形は 1 通りに決まるので、`eqW` はそのままでよい） */\nstatic inline W succ(W x) { return ISNAT(x) ? x + 4 : mk1(SG, x); }\n" else ""}{ks}"
   let init := s!"static void init(void) \{\n{init0}{String.join (kinit.toList.map (s!"  {·}\n"))}}\n"
   let mut main := s!"static size_t stack_size = (size_t)1 << 30;
 static void *run(void *arg) \{
@@ -801,7 +808,7 @@ static void *run(void *arg) \{
   return NULL;
 }
 int main(int argc, char **argv) {
-  if (argc >= 3 && strcmp(argv[1], \"bench\") == 0) { breps = atol(argv[2]); lim = 1 << 30; }
+  if (argc >= 3 && strcmp(argv[1], \"bench\") == 0) { breps = atol(argv[2]); lim = argc >= 4 ? atoi(argv[3]) : 1 << 30; }
   if (argc >= 3 && strcmp(argv[1], \"run\") == 0) {
     printing = 1;
     lim = atoi(argv[2]);
@@ -826,24 +833,27 @@ int main(int argc, char **argv) {
   return pre ++ body ++ init ++ main
 
 /-- C のプログラム全体。`P` は `compileQueries` の手続きの表、`qs` は（番号、問い合わせ）。
-`peano` は自然数として表す構成子の名前（型の検査が前提。段 2）。
+`peano` は自然数として表す構成子の名前（段 2）。`mixed` が偽なら、`s` の引数がいつも自然数であること（型の検査）が前提。
+真なら何も前提にせず、`s` を作る時と照らし合わせる時に確かめる（lean-prolog-trecon が使う）。
 
 実行ファイルは 2 通りに使う。
 - 引数なし: 問い合わせごとに `reps` 回の時間を測り、最初の答えを表示する（`udmc`）
-- `bench 回数`: 問い合わせごとに、すべての答えを探し尽くす時間（回数の平均、ns）と答えの数を出す
+- `bench 回数 [個数]`: 問い合わせごとに、すべての答えを探し尽くす（個数があれば、その数の答えで止める）時間（回数の平均、ns）と
+  答えの数を出す
 - `run 個数 [秒]`: 問い合わせごとに `Q 番号`、答えごとに `A 値…`、終われば `E`、打ち切れば `X 理由` を出す。
   値は前置の語の列で、`n数`（自然数）、`c番号`（引数のない構成子）、`p番号`（続けて引数）、
   `r番号`（同じ答えの中で前に出したセル。番号はセルを出し終えた順）。
   打ち切るのは、時間（問い合わせごと。既定 10 秒）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
-    (tail : Bool := true) : String := Id.run do
+    (tail : Bool := true) (mixed : Bool := false) : String := Id.run do
   let pz := peanoIds P peano
-  let c : Ctx := { P, peano := pz, tail, byVal := byValOf P, info := inferInts P (qs.map (·.2)) }
+  let mixed := mixed && pz.isSome
+  let c : Ctx := { P, peano := pz, mixed, tail, byVal := byValOf P, info := inferInts P (qs.map (·.2)) }
   let ps := (qs.flatMap fun (_, q) => reach P q).eraseDups.mergeSort (· ≤ ·)
   let (body, st) := (do
     let a ← procsC c ps
     let bs ← qs.mapM fun (qi, q) => queryC c qi q
     return a ++ String.join bs : EM String).run {}
-  return wrap P.names pz st.kinit "" body (qs.map fun (qi, q) => (qi, q.outs.size)) reps
+  return wrap P.names pz st.kinit "" body (qs.map fun (qi, q) => (qi, q.outs.size)) reps mixed
 
 end PrologMercury.C

@@ -9,7 +9,8 @@ open Prolog Trecon
 
 1. 推論した型を、見直し（`Typing.check`）が通す
 2. 問い合わせを実行し、答えが推論した型に入る
-3. 型の定義から選択肢を 1 つ抜くと、見直しが断る（見直しが何でも通していないか）
+3. 自然数の表現を選べたファイルは、その表現の C の版でも同じ答えが出る
+4. 型の定義から選択肢を 1 つ抜くと、見直しが断る（見直しが何でも通していないか）
 -/
 
 /-- 期待する表示（先頭から、空行を除いた行）。 -/
@@ -22,18 +23,32 @@ def expected : List (String × List String) := [
   ("../lean-union-dependent/examples/copl/ml1.mf", ["t1 ::= s[t1] | z | tru | fls"])]
 
 def files : List String :=
-  ["plus", "append", "builtins"].map (s!"examples/{·}.mf") ++
+  ["plus", "append", "builtins", "mixed"].map (s!"examples/{·}.mf") ++
   ["nrev", "queens", "zebra", "tak", "deriv", "crypt"].map (s!"../lean-prolog-fast-mercury/bench/{·}.mf") ++
   ["det", "eval", "member", "ml4", "nat", "stlc", "string"].map (s!"../lean-prolog/examples/{·}.mf") ++
   ["../lean-prolog-fast-mercury/tests/native.mf"] ++
   ["ml1", "ml2", "ml3", "ml4", "ml5", "contml1", "typingml4", "polytypingml4"].map
     (s!"../lean-union-dependent/examples/copl/{·}.mf")
 
+/-- 選ぶはずの表現。 -/
+def expectedRepr : List (String × NatRepr) := [
+  ("examples/plus.mf", .plain "z" "s"),
+  ("examples/mixed.mf", .mixed "z" "s"),
+  ("../lean-prolog/examples/nat.mf", .plain "zero" "succ"),
+  ("../lean-union-dependent/examples/copl/ml1.mf", .mixed "z" "s"),
+  ("../lean-union-dependent/examples/copl/ml5.mf", .mixed "z" "s"),
+  -- 数のリテラルが 1 段ごとに別の型でも、どれも自然数の仲間
+  ("../lean-union-dependent/examples/copl/typingml4.mf", .plain "z" "s")]
+
 structure Report where
   lines : List String
   bad : Nat
   answers : Nat
   mutants : Nat
+
+/-- 答え。`_` の値は作らないので除く。 -/
+def shown (q : Prolog.Query) (r : Prolog.Result) : List (Term × List Term) :=
+  r.answers.map fun (_, vals) => (.var 0, ((q.names.zip vals).filter (·.1 != "_")).map (·.2))
 
 def testFile (path : String) : IO Report := do
   let t0 ← IO.monoMsNow
@@ -52,10 +67,22 @@ def testFile (path : String) : IO Report := do
       mutants := mutants + 1
       if ({ T with defs := T.defs.set! c (cs.filter (·.1 ≠ k)) } : Typing).check.isEmpty then
         bad := bad ++ [s!"型 {c} の選択肢を抜いても、見直しが通す"]
+  -- C の版（自然数の表現を選べた時だけ）
+  let repr := T.natRepr
+  if let some want := expectedRepr.lookup path then
+    if repr != some want then bad := bad ++ ["選んだ自然数の表現が違う"]
+  let native ← match repr with
+    | some r => PrologMercury.Native.solveModed src.program src.queries.toArray 10 (some r.names) r.isMixed
+    | none => pure #[]
+  let mut nativeN := 0
   let mut answers := 0
   let mut stopped := 0
-  for (q, vs) in T.queries do
+  for ((q, vs), i) in T.queries.zipIdx do
     let r := PrologMercury.runBest src.program q
+    if let some r' := native[i]?.join then
+      nativeN := nativeN + 1
+      unless PrologFast.sameAnswers (shown q r) (shown q r') do
+        bad := bad ++ [s!"C の版の答えが違う: {show' src.ops q.goal q.names}"]
     if r.truncated || r.error.isSome then stopped := stopped + 1
     for (_, vals) in r.answers do
       answers := answers + 1
@@ -64,7 +91,7 @@ def testFile (path : String) : IO Report := do
   -- 型を消したプログラムは、どれも最後まで実行できるはず
   if !decls.isEmpty && stopped > 0 then bad := bad ++ [s!"実行できない問い合わせ {stopped}"]
   let t2 ← IO.monoMsNow
-  let line := s!"{path}: 型 {T.defs.size}、答え {answers}（打ち切りかエラー {stopped}）、抜いた選択肢 {mutants}、" ++
+  let line := s!"{path}: 型 {T.defs.size}、答え {answers}（打ち切りかエラー {stopped}）、抜いた選択肢 {mutants}、C で実行 {nativeN}、" ++
     s!"調べないゴール {T.skipped.length}、読み込みと推論 {t1 - t0} ms、残り {t2 - t1} ms"
   return { lines := line :: bad.map ("  ✗ " ++ ·), bad := bad.length, answers, mutants }
 

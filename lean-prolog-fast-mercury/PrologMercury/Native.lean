@@ -144,8 +144,10 @@ def runC (mk : Unit → String) (limit : Nat) (prof : Bool) : IO (Option String)
   return if r.exitCode == 0 then some r.stdout else none
 
 /-- 問い合わせをまとめて C（ブラウザ版では WebAssembly）の版で実行する。答えの出た問い合わせだけ `some`。
-`peano` は自然数として表す構成子の名前（型の検査を通ったプログラムだけ。lean-union-dependent の `findPeano`）。 -/
-def solveModed (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none) :
+`peano` は自然数として表す構成子の名前（型の検査を通ったプログラムだけ。lean-union-dependent の `findPeano`）。
+`mixed` なら、`s` の引数が自然数かを実行時に確かめる（型の検査が要らない。C の版だけ）。 -/
+def solveModed (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Option (String × String) := none)
+    (mixed : Bool := false) :
     IO (Array (Option Result)) := do
   let none' := qs.map fun _ => none
   let prof := (← IO.getEnv "LTP_NATIVE_PROF").isSome
@@ -156,10 +158,10 @@ def solveModed (p : Program) (qs : Array Query) (limit : Nat := 10) (peano : Opt
   if ok.isEmpty then return none'
   let t3 ← IO.monoNanosNow
   let out ← if System.Platform.isEmscripten then
-      match Wasm.program P ok peano with
+      match Wasm.program P ok (if mixed then none else peano) with
       | .ok m => runWasm m limit
       | .error _ => pure none
-    else runC (fun _ => C.program P ok peano) limit prof
+    else runC (fun _ => C.program P ok peano (mixed := mixed)) limit prof
   let some out := out | return none'
   if prof then IO.eprintln s!"実行 {(← IO.monoNanosNow) - t3} ns"
   let t4 ← IO.monoNanosNow

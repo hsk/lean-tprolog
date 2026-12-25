@@ -29,3 +29,8 @@ root = "Main"
 [[lean_exe]]
 name = "test"
 root = "Test"
+
+# 値の表現ごとの速さの比べ
+[[lean_exe]]
+name = "trbench"
+root = "BenchMain"
