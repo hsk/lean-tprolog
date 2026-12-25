@@ -184,7 +184,7 @@ doi:10.1145/767193.767195（lean-union / lean-mixfix-schema 両方に出現）�
 
 ### 書誌なしの言及（記録のみ）
 - Shapiro の宣言的デバッグ、Statix、Makam（lean-prolog「まだ調べていないもの」）
-- ron（lean-prolog-fast「場所は未確認」）
+- ron（lean-prolog-fast。論文ではなく言語: https://github.com/mitsuchi/ron ）
 - Peyton Jones の distfix、Missura の高階 mixfix（lean-mixfix survey 付録）
 
 ## 注意
