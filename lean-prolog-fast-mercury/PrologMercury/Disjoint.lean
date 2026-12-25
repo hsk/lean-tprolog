@@ -332,7 +332,7 @@ def copyCs (to : Nat → Nat) : List Code → List Code → Bool
 
 def copyB (ps' ps : Array Proc) (to : Nat → Nat) : Bool :=
   (List.range ps'.size).all fun i => match ps'[i]?, ps[to i]? with
-    | some p', some p => p'.first == p.first && !p.uniq && copyCs to p'.clauses.toList p.clauses.toList
+    | some p', some p => p'.first == p.first && p'.bad.isSome == p.bad.isSome && !p.uniq && copyCs to p'.clauses.toList p.clauses.toList
     | _, _ => false
 
 /-- 証明書を探す（信じなくてよい）。 -/

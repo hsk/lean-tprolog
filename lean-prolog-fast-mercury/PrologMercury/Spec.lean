@@ -73,7 +73,7 @@ def speculate (P : Prog) : Spec := Id.run do
   let all := ps ++ copies
   -- 証明した検査器で、印と、元の手続きとの対応を確かめる。通らないのは上の解析の誤りなので、見込みを使わない
   let to (i : Nat) : Nat := if i < n then i else src.getD (i - n) i
-  if !(certB all (searchLive all) && copyB all ps to) then return { prog := P }
+  if !(Fast.fastB all (searchLive all) && copyB all ps to) then return { prog := P }
   return { prog := { P with procs := all }, top, origin := to }
 
 /-- 問い合わせの、写しを呼ぶ版。替える所がなければ `none`。 -/

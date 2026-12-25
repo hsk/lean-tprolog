@@ -265,6 +265,8 @@ theorem fires_of_solve {ps n p args} (h : (solve ps n p args).ans ≠ []) :
     split at h
     · simp at h
     · rename_i pr e
+      split at h
+      · simp at h
       obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (finish_ne h)
       obtain ⟨c, hc, hx⟩ := chain_mem hx
       exact ⟨m, pr, rfl, e, c, hc, List.ne_nil_of_mem hx⟩
@@ -463,7 +465,10 @@ theorem amo_sound {ps : Array Proc} {live : List Meet} (cert : certB ps live = t
     simp only [solve]
     split at one
     · rename_i pr hp
-      rw [hp]; simp only [finish]
+      rw [hp]; simp only
+      split
+      · simp
+      simp only [finish]
       split
       · rename_i h _
         generalize (if _ = St.cut then _ else _ : St) = st

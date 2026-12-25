@@ -139,7 +139,8 @@ def solve (ps : Array Proc) : Nat → Callee
   | 0, _, _ => ⟨[], .stop⟩
   | n + 1, p, args => match ps[p]? with
     | none => ⟨[], .stop⟩
-    | some p => finish p (chain (clause (solve ps n) args) p.clauses.toList .done)
+    -- 使えない手続きは節がそろっていないので、打ち切りとみる（実際には呼ばれない）
+    | some p => if p.bad.isSome then ⟨[], .stop⟩ else finish p (chain (clause (solve ps n) args) p.clauses.toList .done)
 
 /-- 問い合わせの答えの列。 -/
 def query (ps : Array Proc) (n : Nat) (q : Code) : Res (List V) :=

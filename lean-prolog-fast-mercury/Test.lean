@@ -40,15 +40,16 @@ def oneNames (p : Program) (qs : Array Query) : List String :=
   let b := (s.prog.procs.toList.drop P.procs.size).filterMap fun p => if p.amo then some (name p ++ "?") else none
   (a ++ b).eraseDups.mergeSort (· ≤ ·)
 
-/-- 証明で使う意味（`Sem.query`）と、Lean の実行系の答えを比べる。意味の方はすべての答えを出すので、先頭の `limit` 個を見る。
+/-- 証明で使う意味（`Sem.query`）と速い実行のモデル（`Fast.query`）を、Lean の実行系の答えと比べる。意味の方はすべての答えを出すので、先頭の `limit` 個を見る。
 燃料が尽きたら、それまでの答えが先頭から同じこと。返すのは（合っているか、最後まで出たか）。翻訳できなければ `none`。 -/
 def checkSem (p : Program) (q : Query) (limit fuel : Nat) : Option (Bool × Bool) := do
   let (P, c) ← (compileQuery p q.names.length q.goal).toOption
   let got ← exec? {} P c limit
+  let same (r : Sem.Res (List V)) :=
+    let k := if r.st == .stop then min r.ans.length limit else limit
+    decide ((r.ans.take k).map List.toArray = (got.toList.take k))
   let r := Sem.query P.procs fuel c
-  let same (k : Nat) := decide ((r.ans.take k).map List.toArray = (got.toList.take k))
-  if r.st == .stop then return (same (min r.ans.length limit), false)
-  return (same limit, true)
+  return (same r && same (Fast.query P.procs fuel c), r.st != .stop)
 
 def main (args : List String) : IO UInt32 := do
   let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf", "tests/leaf.mf"] else args
@@ -85,7 +86,7 @@ def main (args : List String) : IO UInt32 := do
         if full then semFull := semFull + 1
         unless ok do
           bad := bad + 1
-          IO.println s!"{path} 問い合わせ {i + 1}: 証明で使う意味と答えが違う: {show' src.ops q.goal q.names}"
+          IO.println s!"{path} 問い合わせ {i + 1}: 証明で使う意味かモデルと答えが違う: {show' src.ops q.goal q.names}"
       let want := summary (Prolog.runQuery src.program q 10 1000000)
       let mut got : List (String × List String) := [("既定", summary (runBest src.program q))]
       for (n, o) in [("索引なし", ({ index := false } : Opts)), ("決定性なし", { det := false }), ("使い回しなし", { share := false })] do

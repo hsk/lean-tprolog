@@ -166,7 +166,10 @@ theorem solve_upto {ps' ps : Array Proc} {to : Nat → Nat} (h : copyB ps' ps to
         cases e1
         simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at c
         rw [e2]
-        exact finish_upto c.1.1 c.1.2 (clauses_upto ih args c.2)
+        simp only [c.1.1.2]
+        split
+        · exact upto_nil _
+        · exact finish_upto c.1.1.1 c.1.2 (clauses_upto ih args c.2)
       · cases c
 
 /-- **見込みの版の正しさ。** 写しの表で問い合わせを実行して、打ち切らずに終われば、答えの列（順と重複も）は元の表と同じ。 -/

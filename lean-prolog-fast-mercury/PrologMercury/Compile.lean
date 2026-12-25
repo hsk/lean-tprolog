@@ -1,7 +1,7 @@
 import Prolog
 import PrologFast
 import Std.Data.HashMap
-import PrologMercury.Disjoint
+import PrologMercury.Fast
 
 /-!
 # モードの解析と、手続きへの翻訳（Mercury の手法）
@@ -540,8 +540,8 @@ def finish (st : CState) : Prog := Id.run do
   let (qs, first) := firstOnly ps
   return { procs := qs, names := st.names, ints := st.ints, first }
 
-/-- 決定性の印（`amo` と `excl`）を、証明した検査器（`certB`）で確かめる。通らないのは解析の誤り。 -/
-def Prog.certified (P : Prog) : Bool := certB P.procs (searchLive P.procs)
+/-- 速い実行の使う印（`amo`、`excl`、使い回し、索引）を、証明した検査器（`fastB`）で確かめる。通らないのは解析の誤り。 -/
+def Prog.certified (P : Prog) : Bool := Fast.fastB P.procs (searchLive P.procs)
 
 /-- 問い合わせの変数の出てくる回数。捨てる変数（`drop`）は答えに出さないので、ゴールの中だけを数える。 -/
 def queryOcc (nq : Nat) (goal : Term) (drop : Array Bool) : Array Nat :=
