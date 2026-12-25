@@ -59,6 +59,8 @@ partial def parseT (P : Prog) (pz : Option (Nat × Nat)) (b : ByteArray) (i : Na
   | 109 => return (Prolog.int (-(n : Int)), i, t) -- m
   | 110 => -- n
     let some (z, s) := pz | return (Prolog.int n, i, t)
+    -- 機械の計算では大きい数がすぐ出る。項にすると領域を使い切るので、答えにしない（別の実行系に回す）
+    if n > 10000000 then none
     let (x, t) := natTerm P z s n t
     return (x, i, t)
   | 99 => -- c

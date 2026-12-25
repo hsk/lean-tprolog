@@ -1,5 +1,6 @@
 import PrologMercury.Run
 import PrologMercury.Ints
+import PrologMercury.Jump
 
 /-!
 # C への書き出し
@@ -26,6 +27,8 @@ structure Ctx where
   peano : Option (Nat × Nat)
   /-- `s` の引数が自然数とは限らない（型で言えない）。`s[X]` は、`X` が数なら数、そうでなければふつうのセルにする。 -/
   mixed : Bool := false
+  /-- 手続きごとの、Peano の繰り返しをまとめて進める方法。 -/
+  jumps : Array (Option Jump) := #[]
   /-- レジスタをフレーム（`f->r[..]`）に置く（段 3 の区切った関数の中）。 -/
   frame : Bool := false
   /-- 末尾呼び出し（段 4）を使う。 -/
@@ -407,10 +410,44 @@ def clauseC (c : Ctx) (pid k : Nat) (cl : Code) : EM String := do
   let sig := sigArgs p ++ (if p.mode.size > 0 then ", " else "") ++ "Sh *sh"
   return s!"static inline int {clauseName pid k}({sig}) \{\n{regs}{String.join (lines.map (s!"  {·}\n"))}nomatch: return 0;\nfail: return 2;\n{if hasCut cl then "cfail: return 3;\n" else ""}}\n"
 
-def sigOf (c : Ctx) (pid : Nat) : String :=
+def sigOf (c : Ctx) (pid : Nat) (suffix : String := "") : String :=
   let p := c.P.procs[pid]!
-  if c.val pid then s!"static W {pName pid}({", ".intercalate ((List.range (p.mode.size - 1)).map (s!"W i{·}"))})"
-  else s!"static bool {pName pid}({sigArgs p})"
+  if c.val pid then s!"static W {pName pid}{suffix}({", ".intercalate ((List.range (p.mode.size - 1)).map (s!"W i{·}"))})"
+  else s!"static bool {pName pid}{suffix}({sigArgs p})"
+
+/-- 繰り返しをまとめて進める手続き。元の節の本体は `p{pid}_0`。 -/
+def jumpC (c : Ctx) (pid : Nat) (j : Jump) : String := Id.run do
+  let nin := j.peel.size
+  let nout := j.outs.size
+  let val := c.val pid
+  let ins := List.range nin
+  let args := ins.map (s!"i{·}")
+  -- 数でなければならない入力
+  let need := ins.filter fun i => j.peel[i]! > 0 || j.grow[i]! > 0 || j.outs.contains (.input i)
+  let mut out := s!"{sigOf c pid} \{\n  if ({" && ".intercalate (need.map (s!"ISNAT(i{·})"))}) \{\n    I k = INTPTR_MAX, m; (void)m;\n"
+  for i in ins do
+    let n := j.peel[i]!
+    if n > 0 then out := out ++ s!"    m = ((I)i{i} >> 2){if n == 1 then "" else s!" / {n}"}; if (m < k) k = m;\n"
+  let next := ins.map fun i =>
+    if j.peel[i]! > 0 then s!"i{i} - ((W)k << 2) * {j.peel[i]!}"
+    else if j.grow[i]! > 0 then s!"nadd(i{i}, xmul(k, {j.grow[i]!}))"
+    else s!"i{i}"
+  let vs := (List.range nout).map (s!"v{·}")
+  let decl := if vs.isEmpty then "" else s!"W {", ".intercalate vs}; "
+  let call := if val then s!"(v0 = {pName pid}_0({", ".intercalate next})) != 0"
+    else s!"{pName pid}_0({", ".intercalate (next ++ vs.map ("&" ++ ·))})"
+  -- 残りで失敗すれば、元も失敗する
+  out := out ++ s!"    if (k > 0) \{\n      {decl}if (!({call})) return 0;\n"
+  let grows := (List.range nout).filter fun k => j.outs[k]! != .const 0
+  let res (k : Nat) := match j.outs[k]! with
+    | .const 0 => s!"v{k}"
+    | .const d => s!"nadd(v{k}, xmul(k, {d}))"
+    | .input i => s!"nadd(v{k}, xmul(k, (I)i{i} >> 2))"
+  let done := if val then s!"return {res 0};"
+    else String.join ((List.range nout).map fun k => s!"*o{k} = {res k}; ") ++ "return true;"
+  out := out ++ s!"      {if grows.isEmpty then "" else s!"if ({" && ".intercalate (grows.map (s!"ISNAT(v{·})"))}) "}\{ {done} }\n    }\n  }\n"
+  let all := args ++ if val then [] else (List.range nout).map (s!"o{·}")
+  return out ++ s!"  return {pName pid}_0({", ".intercalate all});\n}\n"
 
 def procC (c : Ctx) (pid : Nat) : EM String := do
   let p := c.P.procs[pid]!
@@ -428,7 +465,8 @@ def procC (c : Ctx) (pid : Nat) : EM String := do
   let tries (ks : Array Nat) : String := String.join (ks.toList.zipIdx.map fun (k, i) =>
     let last := i + 1 == ks.size
     s!"    r = {clauseName pid k}({callArgs}); if (r == 1) {ok};{if last then "" else if p.excl then " if (r >= 2) return false;" else if hasCut p.clauses[k]! then " if (r == 3) return false;" else ""}{if reset && !last && allocates p.clauses[k]! then " hp = h0;" else ""}\n") ++ "    return false;\n"
-  out := out ++ s!"{sigOf c pid} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
+  let jump := (c.jumps[pid]?).join
+  out := out ++ s!"{sigOf c pid (if jump.isSome then "_0" else "")} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
   match p.idxArg with
   | some j =>
     out := out ++ s!"  switch (FUN(i{j})) \{\n"
@@ -436,7 +474,7 @@ def procC (c : Ctx) (pid : Nat) : EM String := do
       out := out ++ s!"  case {c.g f}:\n" ++ tries ks
     out := out ++ "  default:\n" ++ tries p.dflt ++ "  }\n"
   | none => out := out ++ tries p.all
-  return out ++ "}\n"
+  return out ++ "}\n" ++ (match jump with | some j => jumpC c pid j | none => "")
 
 /-! ## 答えが複数ありうる手続き（段 3）
 
@@ -679,6 +717,8 @@ static inline I emod(I a, I b) \{ I r = a % b; return r < 0 ? r + (b < 0 ? -b : 
 static inline I xmod(I a, I b) \{ if (b == 0) stopq(\"zero\"); return emod(a, b); }
 static inline W box(I a) \{ W r = INT(a); if (((I)r >> 2) != a) stopq(\"overflow\"); return r; }
 static inline W addk(W x, I k) \{ I r; if (__builtin_add_overflow((I)x, k * 4, &r)) stopq(\"overflow\"); return (W)r; }
+/* 自然数の値に足す */
+static inline W nadd(W x, I d) \{ return box(xadd((I)x >> 2, d)); }
 static int printing, nans, lim = 1; static long breps;
 static inline W FUN(W x) \{ return ISPTR(x) ? TAG(x) : ISNAT(x) ? (x == NAT(0) ? ZG : SG) : (x >> 2); }
 #define ISREF(x) (((x) & 3) == 2)
@@ -834,7 +874,8 @@ int main(int argc, char **argv) {
 
 /-- C のプログラム全体。`P` は `compileQueries` の手続きの表、`qs` は（番号、問い合わせ）。
 `peano` は自然数として表す構成子の名前（段 2）。`mixed` が偽なら、`s` の引数がいつも自然数であること（型の検査）が前提。
-真なら何も前提にせず、`s` を作る時と照らし合わせる時に確かめる（lean-prolog-trecon が使う）。
+`jump` は、Peano の足し算や比較をまとめて計算する（`Jump.lean`）。
+`mixed` が真なら何も前提にせず、`s` を作る時と照らし合わせる時に確かめる（lean-prolog-trecon が使う）。
 
 実行ファイルは 2 通りに使う。
 - 引数なし: 問い合わせごとに `reps` 回の時間を測り、最初の答えを表示する（`udmc`）
@@ -845,10 +886,11 @@ int main(int argc, char **argv) {
   `r番号`（同じ答えの中で前に出したセル。番号はセルを出し終えた順）。
   打ち切るのは、時間（問い合わせごと。既定 10 秒）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
-    (tail : Bool := true) (mixed : Bool := false) : String := Id.run do
+    (tail : Bool := true) (mixed : Bool := false) (jump : Bool := true) : String := Id.run do
   let pz := peanoIds P peano
   let mixed := mixed && pz.isSome
-  let c : Ctx := { P, peano := pz, mixed, tail, byVal := byValOf P, info := inferInts P (qs.map (·.2)) }
+  let js := match jump, pz with | true, some (z, s) => jumps P z s | _, _ => #[]
+  let c : Ctx := { P, peano := pz, mixed, jumps := js, tail, byVal := byValOf P, info := inferInts P (qs.map (·.2)) }
   let ps := (qs.flatMap fun (_, q) => reach P q).eraseDups.mergeSort (· ≤ ·)
   let (body, st) := (do
     let a ← procsC c ps

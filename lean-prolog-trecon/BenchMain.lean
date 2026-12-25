@@ -5,11 +5,14 @@ open Prolog Trecon PrologMercury
 /-!
 # trbench: 自然数の表現ごとの速さ
 
-`trbench [回数] 例.mf ...`: 型の宣言を消したプログラムを C にし、3 通りの表現で、問い合わせごとに最初の答えまでの時間を測る。
+`trbench [回数] 例.mf ...`: 型の宣言を消したプログラムを C にし、3 通りの作り方で、問い合わせごとに最初の答えまでの時間を測る。
 
 - `そのまま`: `s[..]` をふつうのセルにする（型を使わない）
-- `推論`: 推論した型から選んだ表現（`Typing.natRepr`）
-- `宣言`: `s` の引数がいつも自然数だとして、確かめを省く（人が書いた型で正しいと分かっているファイルだけ。目標の速さ）
+- `表現`: 推論した型から選んだ表現（`Typing.natRepr`）で、自然数を機械の数にする（段 2）
+- `計算`: さらに、Peano の足し算や比較をまとめて計算する（段 3、`PrologMercury/Jump.lean`）
+
+`--declared` を付けると、`計算` の代わりに `宣言`（段 2 で、`s` の引数がいつも自然数だとして確かめを省く。人が書いた型で
+正しいと分かっているファイルだけ）を測る。
 
 `LTP_GC=ディレクトリ`（`inc/gc.h` と `lib/libgc.a` のある所。Mercury の `lib/mercury`）で、確保を Boehm GC にして測る。
 
@@ -41,12 +44,15 @@ structure Variant where
   peano : Option (String × String)
 
 def main (args : List String) : IO UInt32 := do
+  let declared := args.contains "--declared"
+  let args := args.filter (· != "--declared")
+  let last := if declared then "宣言" else "計算"
   let (reps, files) := match args with
     | a :: as => match a.toNat? with | some n => (n, as) | none => (300, args)
     | [] => (300, [])
   if files.isEmpty then IO.eprintln "使い方: trbench [回数] 例.mf ..."; return 2
   let mut bad := 0
-  IO.println "例 | 表現 | 問い合わせ | そのまま | 推論 | 宣言 | そのまま÷推論 | 推論÷宣言"
+  IO.println s!"例 | 表現 | 問い合わせ | そのまま | 表現 | {last} | そのまま÷表現 | 表現÷{last}"
   for path in files do
     let (src, _) ← Trecon.load path
     let T := infer src.program src.queries
@@ -54,9 +60,9 @@ def main (args : List String) : IO UInt32 := do
     let (P, codes) := compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, dropOf q))
     let ok := codes.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
     if ok.isEmpty then IO.println s!"{path}: C にできる問い合わせがない（論理変数が残る）"; continue
-    let mk (peano : Option (String × String)) (mixed : Bool) := C.program P ok peano (mixed := mixed)
-    let specs := [("そのまま", none, mk none false), ("推論", some repr.names, mk (some repr.names) repr.isMixed),
-      ("宣言", some repr.names, mk (some repr.names) false)]
+    let mk (peano : Option (String × String)) (mixed jump : Bool) := C.program P ok peano (mixed := mixed) (jump := jump)
+    let specs := [("そのまま", none, mk none false false), ("表現", some repr.names, mk (some repr.names) repr.isMixed false),
+      (last, some repr.names, mk (some repr.names) (!declared && repr.isMixed) (!declared))]
     let ts ← specs.mapM fun (_, _, c) => IO.asTask (prio := .dedicated) (build c)
     let mut vs : List Variant := []
     for ((name, peano, _), t) in specs.zip ts do

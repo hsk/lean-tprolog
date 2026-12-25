@@ -23,7 +23,7 @@ def expected : List (String × List String) := [
   ("../lean-union-dependent/examples/copl/ml1.mf", ["t1 ::= s[t1] | z | tru | fls"])]
 
 def files : List String :=
-  ["plus", "append", "builtins", "mixed"].map (s!"examples/{·}.mf") ++
+  ["plus", "append", "builtins", "mixed", "arith"].map (s!"examples/{·}.mf") ++
   ["nrev", "queens", "zebra", "tak", "deriv", "crypt"].map (s!"../lean-prolog-fast-mercury/bench/{·}.mf") ++
   ["det", "eval", "member", "ml4", "nat", "stlc", "string"].map (s!"../lean-prolog/examples/{·}.mf") ++
   ["../lean-prolog-fast-mercury/tests/native.mf"] ++
@@ -34,11 +34,25 @@ def files : List String :=
 def expectedRepr : List (String × NatRepr) := [
   ("examples/plus.mf", .plain "z" "s"),
   ("examples/mixed.mf", .mixed "z" "s"),
+  ("examples/arith.mf", .mixed "z" "s"),
   ("../lean-prolog/examples/nat.mf", .plain "zero" "succ"),
   ("../lean-union-dependent/examples/copl/ml1.mf", .mixed "z" "s"),
   ("../lean-union-dependent/examples/copl/ml5.mf", .mixed "z" "s"),
   -- 数のリテラルが 1 段ごとに別の型でも、どれも自然数の仲間
   ("../lean-union-dependent/examples/copl/typingml4.mf", .plain "z" "s")]
+
+/-- 繰り返しをまとめて進める述語（モードごとの手続きの、名前の部分）。 -/
+def jumpNames (p : Prolog.Program) (qs : List Prolog.Query) (r : NatRepr) : List String := Id.run do
+  let (P, _) := PrologMercury.compileQueries p (qs.map fun q => (q.names.length, q.goal, PrologMercury.dropOf q))
+  let some (z, s) := PrologMercury.C.peanoIds P (some r.names) | return []
+  let js := PrologMercury.jumps P z s
+  return ((List.range js.size).filterMap fun i => js[i]!.map fun _ => ((P.procs[i]!.key.drop 1).toString.splitOn "/").head!).eraseDups.mergeSort (· ≤ ·)
+
+def expectedJumps : List (String × List String) := [
+  -- `drop` は、使わない出力を捨てた版（自分を呼ぶのはこちら）だけ
+  ("examples/arith.mf", ["acc", "acc2", "base", "double", "drop", "even", "first", "half", "half3", "lessThan", "min", "minus", "off",
+    "plus", "plusR", "split", "times", "timesR", "timesV"]),
+  ("../lean-union-dependent/examples/copl/ml3.mf", ["lessThan", "minus", "plus", "times"])]
 
 structure Report where
   lines : List String
@@ -71,14 +85,17 @@ def testFile (path : String) : IO Report := do
   let repr := T.natRepr
   if let some want := expectedRepr.lookup path then
     if repr != some want then bad := bad ++ ["選んだ自然数の表現が違う"]
+  if let some want := expectedJumps.lookup path then
+    let got := jumpNames src.program src.queries (repr.getD default)
+    if got != want then bad := bad ++ [s!"まとめて進める述語が違う: {got}"]
   let native ← match repr with
-    | some r => PrologMercury.Native.solveModed src.program src.queries.toArray 10 (some r.names) r.isMixed
+    | some r => PrologMercury.Native.solveModed src.program src.queries.toArray 1000 (some r.names) r.isMixed
     | none => pure #[]
   let mut nativeN := 0
   let mut answers := 0
   let mut stopped := 0
   for ((q, vs), i) in T.queries.zipIdx do
-    let r := PrologMercury.runBest src.program q
+    let r := PrologMercury.runBest src.program q 1000
     if let some r' := native[i]?.join then
       nativeN := nativeN + 1
       unless PrologFast.sameAnswers (shown q r) (shown q r') do
