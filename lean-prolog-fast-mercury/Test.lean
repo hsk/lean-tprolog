@@ -22,8 +22,26 @@ def summary (r : Result) : List String :=
   (r.events.filterMap fun | .answer _ vs _ => some (toString ((canon vs).map showT)) | _ => none) ++
   (match r.error with | some e => [e] | none => [])
 
+/-- `tests/disjoint.mf` の、答えが高々 1 つと分かるはずの手続き（重複がないと見込む版だけのものは `?` を付ける）。
+並んでいないものは、両立する節があるもの。 -/
+def expectedOne : List String :=
+  ["big", "cut", "even", "first", "flag", "le", "loops?", "lt", "match", "nomatch?", "odd", "once1?", "once2", "order",
+    "p", "parity", "prog", "run?", "small", "two", "via"]
+
+def oneNames (p : Program) (qs : Array Query) : List String :=
+  let (P, _) := compileQueries p (qs.toList.map fun q => (q.names.length, q.goal, dropOf q))
+  let s := speculate P
+  -- 1 つ目の答えだけの版は除く
+  let first := P.first.toList.map (·.2)
+  let name (p : Proc) := ((p.key.drop 1).toString.splitOn "/").head!
+  let a := (List.range P.procs.size).filterMap fun i =>
+    let p := P.procs[i]!
+    if p.amo && !first.contains i then some (name p) else none
+  let b := (s.prog.procs.toList.drop P.procs.size).filterMap fun p => if p.amo then some (name p ++ "?") else none
+  (a ++ b).eraseDups.mergeSort (· ≤ ·)
+
 def main (args : List String) : IO UInt32 := do
-  let files := if args.isEmpty then ["tests/native.mf"] else args
+  let files := if args.isEmpty then ["tests/native.mf", "tests/disjoint.mf"] else args
   let mut bad := 0
   let mut total := 0
   let mut nativeN := 0
@@ -31,6 +49,11 @@ def main (args : List String) : IO UInt32 := do
   for path in files do
     let src ← Prolog.load path
     let qs := src.queries.toArray
+    if path == "tests/disjoint.mf" then
+      let got := oneNames src.program qs
+      if got != expectedOne then
+        bad := bad + 1
+        IO.println s!"{path}: 答えが高々 1 つの手続きが違う\n  期待 {expectedOne}\n  結果 {got}"
     let moded ← Native.solveModed src.program qs
     let native ← Native.solveAll src.program qs
     -- Mercury 方式で翻訳できるものも、論理変数のある版でも実行する（特殊化ありとなし）

@@ -1,0 +1,114 @@
+-- 両立しない節の判定（`Compile.lean` の `pairsOK`）と、重複がないと見込む版（`Spec.lean`）。`lake test` が仕様と比べる
+#use prolog
+
+-- 両立しない 2 つの述語。続きに置いても分かれる
+even[z]
+even[s[s[X]]] :- even[X]
+odd[s[z]]
+odd[s[s[X]]] :- odd[X]
+parity[X, e] :- even[X]
+parity[X, o] :- odd[X]
+?- parity[s[s[s[z]]], P]
+?- parity[s[s[z]], P]
+
+-- 引数の位置が入れ替わっていても分かる
+lt[z, s[_]]
+lt[s[X], s[Y]] :- lt[X, Y]
+le[z, _]
+le[s[X], s[Y]] :- le[X, Y]
+order[X, Y, less] :- lt[X, Y]
+order[X, Y, geq] :- le[Y, X]
+?- order[s[z], s[s[z]], O]
+?- order[s[z], s[z], O]
+
+-- 同じ位置に渡すと両立する（等しい時は答えが 1 つ、小さい時は 2 つ）
+both[X, Y, less] :- lt[X, Y]
+both[X, Y, leq] :- le[X, Y]
+?- both[z, s[z], O]
+?- both[z, z, O]
+
+-- 1 つの形だけで両立する
+small[z]
+small[s[z]]
+big[s[z]]
+big[s[s[_]]]
+size[X, sm] :- small[X]
+size[X, bg] :- big[X]
+?- size[z, S]
+?- size[s[z], S]
+?- size[s[s[z]], S]
+
+-- 最初ではない呼び出しの出力で分かれる
+flag[a, tru]
+flag[b, fls]
+two[X, 1] :- even[z], flag[X, F], F = tru
+two[X, 2] :- flag[X, F], F = fls
+?- two[a, N]
+?- two[b, N]
+
+-- 呼び出しの答えが複数あると、出力が食い違っても両方成功する
+many[a, tru]
+many[a, fls]
+wide[X, 1] :- even[z], many[X, F], F = tru
+wide[X, 2] :- even[z], many[X, F], F = fls
+?- wide[a, N]
+
+-- パターンマッチ。合わない所が 2 つあると、`nomatch` は 2 通りに導ける（答えも重複する）
+match[pvar, V, cons[V, nil]]
+match[pnil, nil, nil]
+match[pcons[P, Q], cons[V, W], pair[B, C]] :- match[P, V, B], match[Q, W, C]
+nomatch[pnil, cons[_, _]]
+nomatch[pcons[_, _], nil]
+nomatch[pcons[P, _], cons[V, _]] :- nomatch[P, V]
+nomatch[pcons[_, Q], cons[_, W]] :- nomatch[Q, W]
+run[V, case[P, K, _], r[K, B]] :- match[P, V, B]
+run[V, case[P, _, Cs], R] :- nomatch[P, V], run[V, Cs, R]
+val[1, nil]
+val[2, cons[nil, nil]]
+val[3, cons[cons[nil, nil], cons[nil, nil]]]
+val[4, nil]
+prog[case[pnil, one, case[pcons[pvar, pnil], two, case[pcons[pnil, pnil], three, case[pvar, four, end]]]]]
+-- 重複しない
+?- run[cons[nil, nil], case[pnil, one, case[pcons[pvar, pnil], two, end]], R]
+-- 2 重に合わない: 同じ答えが 2 つ
+?- run[cons[cons[nil, nil], cons[nil, nil]], case[pcons[pnil, pnil], one, case[pvar, two, end]], R]
+-- 答えをいくつか出した後で重複が見つかる
+?- val[N, V], prog[P], run[V, P, R]
+-- 重複した枝が、後で失敗する
+?- run[cons[cons[nil, nil], cons[nil, nil]], case[pcons[pnil, pnil], one, end], R]
+
+-- 見込みの版を呼ぶ、答えが複数ありうる手続き
+each[N, R] :- val[N, V], prog[P], run[V, P, R]
+?- each[N, R]
+-- `!` で決めるなら、1 つ目だけ
+first[V, P, R] :- run[V, P, R], !
+?- first[cons[cons[nil, nil], cons[nil, nil]], case[pcons[pnil, pnil], one, case[pvar, two, end]], R]
+?- val[N, V], prog[P], first[V, P, R]
+
+-- 1 つ目の答えの後が止まらない: `!` で決めるので、2 つ目を探してはいけない
+loops[a]
+loops[X] :- loops[X]
+once1[X, y] :- loops[X]
+once2[X, Y] :- once1[X, Y], !
+?- once2[a, Y]
+
+-- 入力を出力に直すと答えが変わる（`!` のある述語）
+p[1]
+cut[X, 1] :- p[X], !
+cut[X, 2]
+arm[X, r1] :- cut[X, 1]
+arm[X, r2] :- cut[X, 2]
+-- 呼んだ先に `!` がある
+via[X, Y] :- cut[X, Y]
+arm2[X, r1] :- via[X, 1]
+arm2[X, r2] :- via[X, 2]
+?- arm[1, R]
+?- arm[5, R]
+?- arm2[1, R]
+-- 片方だけ直す組
+arm3[X, r1] :- cut[X, Y], Y = 1
+arm3[X, r2] :- cut[X, 2]
+arm4[X, r1] :- cut[X, 1]
+arm4[X, r2] :- cut[X, Y], Y = 2
+?- arm3[1, R]
+?- arm4[1, R]

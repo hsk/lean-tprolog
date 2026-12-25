@@ -1,6 +1,7 @@
 import PrologMercury.Run
 import PrologMercury.Ints
 import PrologMercury.Jump
+import PrologMercury.Spec
 
 /-!
 # C への書き出し
@@ -464,9 +465,11 @@ def procC (c : Ctx) (pid : Nat) : EM String := do
   let reset := !sharing && !p.excl
   let tries (ks : Array Nat) : String := String.join (ks.toList.zipIdx.map fun (k, i) =>
     let last := i + 1 == ks.size
-    s!"    r = {clauseName pid k}({callArgs}); if (r == 1) {ok};{if last then "" else if p.excl then " if (r >= 2) return false;" else if hasCut p.clauses[k]! then " if (r == 3) return false;" else ""}{if reset && !last && allocates p.clauses[k]! then " hp = h0;" else ""}\n") ++ "    return false;\n"
+    -- 2 つ目の成功がないかを確かめる手続き（出力はない）
+    if p.uniq then s!"    if ({clauseName pid k}({callArgs}) == 1) \{ if (got) stopq(\"dup\"); got = true; }\n" else
+    s!"    r = {clauseName pid k}({callArgs}); if (r == 1) {ok};{if last then "" else if p.excl then " if (r >= 2) return false;" else if hasCut p.clauses[k]! then " if (r == 3) return false;" else ""}{if reset && !last && allocates p.clauses[k]! then " hp = h0;" else ""}\n") ++ (if p.uniq then "    return got;\n" else "    return false;\n")
   let jump := (c.jumps[pid]?).join
-  out := out ++ s!"{sigOf c pid (if jump.isSome then "_0" else "")} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
+  out := out ++ s!"{sigOf c pid (if jump.isSome then "_0" else "")} \{\n{if val then "  W v;\n" else ""}{if p.callees.isEmpty then "" else "  CHK();\n"}  Sh sh; sh.d = -1; int r; (void)r;{if p.uniq then " bool got = false;" else ""}{if reset then " W *h0 = hp; (void)h0;" else ""}\n"
   match p.idxArg with
   | some j =>
     out := out ++ s!"  switch (FUN(i{j})) \{\n"
@@ -605,12 +608,18 @@ def procsC (c : Ctx) (ps : List Nat) : EM String := do
 
 /-- 問い合わせ 1 つ分の C。`q{qi}(res)` が答えを順に `top{qi}` に渡す（`lim` 個で止める）。
 `res` には最後の答えが入り、答えの数は `nans`。 -/
-def queryC (c : Ctx) (qi : Nat) (q : Code) : EM String := do
-  let base := s!"q{qi}"
+def queryC (c : Ctx) (qi : Nat) (q : Code) (spec : Option Code := none) : EM String := do
+  if let some u := spec then
+    let a ← one s!"u{qi}" u
+    let b ← one s!"x{qi}" q
+    -- 見込みの版が打ち切ったら、元の版で初めからやり直す（`Q` をもう 1 度出すと、読む側は前の答えを捨てる）
+    return a ++ b ++ s!"static int q{qi}(W *res) \{ W *h0 = hp; if (_setjmp(dj) == 0) \{ spec = true; int r = u{qi}(res); spec = false; return r; }\n  hp = h0; if (printing) printf(\"Q {qi}\\n\"); return x{qi}(res); }\n"
+  one s!"q{qi}" q
+where one (base : String) (q : Code) : EM String := do
   let mut out := s!"/* 問い合わせ {qi} */\n"
   out := out ++ (← segmentsC c base q.nregs q.body q.outs)
-  out := out ++ s!"static int top{qi}(void *env, W *o) \{ W *res = env; for (int v = 0; v < {q.outs.size}; v++) res[v] = o[v]; if (printing) emitAns(o, {q.outs.size}); return ++nans >= lim; }\n"
-  out := out ++ s!"static int {base}(W *res) \{ nans = 0; stack_lo = stack_lo0; F_{base} fr; F_{base} *f = &fr; fr.k = (Cont)\{top{qi}, res}; return {base}_s0(f); }\n"
+  out := out ++ s!"static int top_{base}(void *env, W *o) \{ W *res = env; for (int v = 0; v < {q.outs.size}; v++) res[v] = o[v]; if (printing) emitAns(o, {q.outs.size}); return ++nans >= lim; }\n"
+  out := out ++ s!"static int {base}(W *res) \{ nans = 0; stack_lo = stack_lo0; F_{base} fr; F_{base} *f = &fr; fr.k = (Cont)\{top_{base}, res}; return {base}_s0(f); }\n"
   return out
 
 def cStr (s : String) : String :=
@@ -686,9 +695,15 @@ static W *hp, *hend;
 static char *volatile stack_lo; static char *stack_lo0;
 static long seconds = 10;
 static void on_alarm(int s) \{ (void)s; stack_lo = (char *)UINTPTR_MAX; }
-static jmp_buf jb;
+static jmp_buf jb, dj;
+static bool spec;
 static const char *why;
-__attribute__((noreturn, cold, noinline)) static void stopq(const char *w) \{ why = w; longjmp(jb, 1); }
+__attribute__((noreturn, cold, noinline)) static void stopq(const char *w) \{
+  why = w;
+  /* 見込みの版（Spec.lean）の打ち切りは、元の版でやり直す。時間切れだけはそのまま終わる */
+  if (spec) \{ spec = false; if (strcmp(w, \"time\")) _longjmp(dj, 1); }
+  longjmp(jb, 1);
+}
 #define CHK() do \{ if (__builtin_expect((char *)__builtin_frame_address(0) < stack_lo, 0)) stopq(stack_lo == stack_lo0 ? \"stack\" : \"time\"); } while (0)
 /* -DUSE_GC で Boehm GC（Mercury と同じ libgc）。既定は一括で捨てる領域 */
 #ifdef USE_GC
@@ -875,6 +890,7 @@ int main(int argc, char **argv) {
 /-- C のプログラム全体。`P` は `compileQueries` の手続きの表、`qs` は（番号、問い合わせ）。
 `peano` は自然数として表す構成子の名前（段 2）。`mixed` が偽なら、`s` の引数がいつも自然数であること（型の検査）が前提。
 `jump` は、Peano の足し算や比較をまとめて計算する（`Jump.lean`）。
+`uniq` は、出力のない手続きの成功が 1 度だけと見込む版を先に実行する（`Spec.lean`）。
 `mixed` が真なら何も前提にせず、`s` を作る時と照らし合わせる時に確かめる（lean-prolog-trecon が使う）。
 
 実行ファイルは 2 通りに使う。
@@ -886,15 +902,19 @@ int main(int argc, char **argv) {
   `r番号`（同じ答えの中で前に出したセル。番号はセルを出し終えた順）。
   打ち切るのは、時間（問い合わせごと。既定 10 秒）、C のスタック、領域が上限に達した時（呼ぶ側が別の実行系でやり直す）。 -/
 def program (P : Prog) (qs : List (Nat × Code)) (peano : Option (String × String)) (reps : Nat := 1000)
-    (tail : Bool := true) (mixed : Bool := false) (jump : Bool := true) : String := Id.run do
+    (tail : Bool := true) (mixed : Bool := false) (jump : Bool := true) (uniq : Bool := true) : String := Id.run do
+  let sp : Spec := if uniq then speculate P else { prog := P }
+  let P := sp.prog
+  let us := qs.map fun (qi, q) => (qi, q, sp.query q)
+  let codes := us.flatMap fun (_, q, u) => q :: u.toList
   let pz := peanoIds P peano
   let mixed := mixed && pz.isSome
   let js := match jump, pz with | true, some (z, s) => jumps P z s | _, _ => #[]
-  let c : Ctx := { P, peano := pz, mixed, jumps := js, tail, byVal := byValOf P, info := inferInts P (qs.map (·.2)) }
-  let ps := (qs.flatMap fun (_, q) => reach P q).eraseDups.mergeSort (· ≤ ·)
+  let c : Ctx := { P, peano := pz, mixed, jumps := js, tail, byVal := byValOf P, info := inferInts P codes }
+  let ps := (codes.flatMap (reach P)).eraseDups.mergeSort (· ≤ ·)
   let (body, st) := (do
     let a ← procsC c ps
-    let bs ← qs.mapM fun (qi, q) => queryC c qi q
+    let bs ← us.mapM fun (qi, q, u) => queryC c qi q u
     return a ++ String.join bs : EM String).run {}
   return wrap P.names pz st.kinit "" body (qs.map fun (qi, q) => (qi, q.outs.size)) reps mixed
 
