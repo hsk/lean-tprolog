@@ -1,0 +1,8 @@
+-- 引き算の互除法。3 つの節は重ならない（衝突はない）
+#use prolog
+
+gcd[X, Y, X] :- X =:= Y
+gcd[X, Y, G] :- X < Y, Z is Y - X, gcd[X, Z, G]
+gcd[X, Y, G] :- X > Y, Z is X - Y, gcd[Z, Y, G]
+
+?- gcd[1000, 7, G]

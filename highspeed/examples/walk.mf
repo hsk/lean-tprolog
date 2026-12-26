@@ -1,0 +1,11 @@
+-- 敵が 1000 歩、こちらへ近づく。2 番目と 3 番目の節が X = P の時に重なる
+#use prolog
+
+chase[X, P, Y] :- X < P, Y is X + 1
+chase[X, P, Y] :- X >= P, Y is X - 1
+chase[X, P, Y] :- X =:= P, Y = X
+
+walk[N, X, _, X] :- N <= 0
+walk[N, X, P, R] :- N > 0, chase[X, P, Y], M is N - 1, walk[M, Y, P, R]
+
+?- walk[1000, 0, 500, R]

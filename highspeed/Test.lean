@@ -74,6 +74,45 @@ def one (cs : List Clause) (n : Count) : Count := Id.run do
       if on.any fun h => !h.any id then n := { n with err := n.err + 1 }
   return n
 
+/-- 確かめの後に、計算と、失敗しうる確かめを足した節。 -/
+def randTail (c : Clause) : StateM StdGen Clause := do
+  let z : Term := .var 2
+  match ← pick #[0, 0, 1, 2] with
+  | 0 => return c
+  | 1 => return { c with nvars := 3, body := c.body ++ [op2 "_is_" z (← side')] }
+  | _ => return { c with nvars := 3, body := c.body ++ [op2 "_is_" z (← side'), op2 (← pick #["_<_", "_>=_"]) z (← side')] }
+
+structure FixCount where
+  (all first err : Nat := 0)
+
+/-- 推論した所に `!` を入れても、答えが変わらない（`first` は 1 つ目だけ）。 -/
+def oneFix (cs : List Clause) (n : FixCount) : FixCount := Id.run do
+  let .ok I := analyze cs [] [((.sym "p", 3), [true, true, false])] | return { n with err := n.err + 1 }
+  let ms := commits I I.live
+  if ms.isEmpty then return n
+  let new := cs.zipIdx.map fun (c, i) => match ms.find? (·.i == i) with
+    | some m => { c with body := commitTerm c m.after }
+    | none => c
+  let onlyAll := ms.all (·.keep == .all)
+  let mut n := if onlyAll then { n with all := n.all + 1 } else { n with first := n.first + 1 }
+  for (x, y) in grid do
+    if x.natAbs ≤ 4 && y.natAbs ≤ 4 then
+      let run (P : List Clause) := (PrologFast.solve P 1 (.node none (.sym "p") [Prolog.int x, Prolog.int y, .var 0]) 10 10000).answers
+      let (a, b) := (run cs, run new)
+      let k := if onlyAll then 10 else 1
+      if !PrologFast.sameAnswers (a.take k) (b.take k) then n := { n with err := n.err + 1 }
+  return n
+
+/-- 例の写しを作り、読み直して、`!` を入れただけの形か。 -/
+def fixes (path : String) (count : Nat) : IO Nat := do
+  let text ← IO.FS.readFile path
+  let src ← Prolog.load path
+  let (.ok f, .ok I) := (fix src text, analyze src.program src.queries src.modes) | IO.eprintln s!"{path}: 直せない"; return 1
+  let .ok new := Prolog.parseSource f.text (← Mixfix.collectUsed ["../lean-prolog/lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ f.text))
+    | IO.eprintln s!"{path}: 写しが読めない\n{f.text}"; return 1
+  if f.count == count && checkFix src new I then return 0
+  IO.eprintln s!"{path}: 直し方が違う（{f.count} か所）\n{f.text}"; return 1
+
 def has (path : String) (want ban : List String) : IO Nat := do
   let src ← Prolog.load path
   let .ok o := Conflict.run src (← IO.FS.readFile path) | IO.eprintln s!"{path}: 失敗"; return 1
@@ -99,5 +138,13 @@ def main (args : List String) : IO UInt32 := do
     c := one cs c
   IO.println s!"乱数のプログラム {n} 個: 重ならない {c.sep} 組、重なる {c.over} 組（重なるのに例なし {c.missed}、範囲の中では重ならない {c.noex}）、必ず成功 {c.full} 個、誤り {c.err}"
   bad := bad + c.err
+  let m := n / 3
+  let mut h : FixCount := {}
+  for _ in [0:m] do
+    let (cs, g') := (do (List.range (← pick #[2, 3, 3])).mapM fun k => do randTail (← randClause k) : StateM StdGen _).run g
+    g := g'
+    h := oneFix cs h
+  IO.println s!"`!` を入れたプログラム（{m} 個のうち）: 全部の答えが同じはず {h.all}、1 つ目が同じはず {h.first}、誤り {h.err}"
+  bad := bad + h.err + (← fixes "examples/gcd.mf" 2) + (← fixes "examples/walk.mf" 2) + (← fixes "examples/chase-ok.mf" 2)
   IO.println (if bad == 0 then "すべて通った" else s!"失敗 {bad}")
   return if bad == 0 then 0 else 1

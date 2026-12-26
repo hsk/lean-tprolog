@@ -273,6 +273,8 @@ structure Info where
   det : Array Bool
   nofail : Array Bool
   retry : Array (Option Retry)
+  /-- 両立しない呼び出しの組。 -/
+  live : List Meet
 
 def analyze (P : Program) (queries : List Prolog.Query) (modes : Prolog.Modes) : Except String Info := do
   let T ← build P queries modes
@@ -281,7 +283,7 @@ def analyze (P : Program) (queries : List Prolog.Query) (modes : Prolog.Modes) :
     (orderedPairs p.clauses.toList).flatMap fun (ci, cj) => (meets true ci cj (diag ci)).getD [])
   let clash := T.procs.map fun p => if p.bad.isSome then [] else clashes T.procs live p
   let nofail := nofailProcs T.procs
-  return { T, clash, det := detProcs T.procs clash, nofail, retry := retries T nofail }
+  return { T, clash, det := detProcs T.procs clash, nofail, retry := retries T nofail, live }
 
 /-- 先の節に決めた後、その節の中で失敗しうる命令（先頭の確かめは除く）。 -/
 def Info.failIn (I : Info) (p : Proc) (i : Nat) : Option Nat :=
