@@ -54,6 +54,7 @@ def allFile (path : String) : IO UInt32 := do
   let qs := cs.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
   let some v := versions P qs | IO.eprintln "C を直せない"; return 1
   (loopReport { I, ops := src.ops, lines := (text.splitOn "\n").toArray, values := [] } v.loops).forM IO.println
+  if let .ok (_, c) := Raw.full P qs then (Raw.report c).forM IO.println
   return if ← compareAll src then 0 else 1
 
 /-- `lconflict ファイル …`: 決定的でない所を、yacc の衝突のように報告する。動かし方は変えない。

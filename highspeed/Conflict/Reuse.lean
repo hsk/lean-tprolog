@@ -138,8 +138,8 @@ def Own.meet : Own → Own → Own
 inductive Mark where
   /-- 形 `f` を確かめた後、そのセルをレジスタ `r` に覚える。 -/
   | pat (f r : Nat)
-  /-- 構成子 `f` の値を、レジスタ `r` のセルに上書きする。`keep` は、同じ値なので書かなくてよい引数。 -/
-  | con (f r size : Nat) (keep : List Nat)
+  /-- 構成子 `f` の値を、レジスタ `r` のセルに上書きする。`keep` は、同じ値なので書かなくてよい引数。`was` は、セルの元の構成子。 -/
+  | con (f r size : Nat) (keep : List Nat) (was : Nat)
   deriving Inhabited
 
 /-- ほどいたセル。 -/
@@ -259,7 +259,7 @@ partial def goE (E : Env) (A : At) (e : Exp) : M (Own × Exp) := do
       let keep := keepOf c
       set { s with cells := s.cells.set! i { c with used := true }
                    rows := s.rows.push ⟨A.key, A.clause, f, .ok keep.length, es.size, A.owned⟩ }
-      return (own, .fn (← newMark (.con f c.reg es.size keep)) out)
+      return (own, .fn (← newMark (.con f c.reg es.size keep c.f)) out)
     | none =>
       let why := match same.findSome? fun i => match s.cells[i]!.own with | .no w => some w | .input => if s.cells[i]!.used then none else some again | .mine => none with
         | some w => w
@@ -436,7 +436,7 @@ def markIn (line : String) : List Nat :=
 
 /-- 印の付いた C を、上書きする C に直す。 -/
 def patchC (marks : Array Mark) (text : String) : String := Id.run do
-  let sizes := (marks.toList.filterMap fun | .con _ _ n _ => some n | _ => none).eraseDups
+  let sizes := (marks.toList.filterMap fun | .con _ _ n _ _ => some n | _ => none).eraseDups
   let helper (n : Nat) : String :=
     let ps := (List.range n).map (s!"W a{·}")
     let sets := String.join ((List.range n).map fun i => s!" if (!(keep >> {i} & 1)) p[{i} + HDR] = a{i};")
@@ -451,7 +451,7 @@ def patchC (marks : Array Mark) (text : String) : String := Id.run do
       | .pat f r =>
         let x := between line "TAG(" ")"
         l := l.replace m (toString f) ++ s!" r{r} = {x};"
-      | .con f r n keep =>
+      | .con f r n keep _ =>
         if (l.splitOn s!"mk{n}({m}, ").length > 1 then
           l := l.replace s!"mk{n}({m}, " s!"ow{n}(r{r}, {bits keep}, {f}, "
         else

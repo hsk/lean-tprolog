@@ -1,4 +1,5 @@
 import Conflict
+import Conflict.Quiet
 
 /-!
 `lake exe looptest [ファイルの数] [壊し方] [最初の種]`: 自分を最後に呼ぶ乱数の述語を、ループにする前とした後の C で比べる。
@@ -80,8 +81,6 @@ def batch (used : List (String × String)) (seed per broken : Nat) : IO Count :=
   let qs := cs.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
   let some (over, R) := overwriteC P qs | throw <| IO.userError "印を C に直せない"
   let some l := loopC R.P over broken | throw <| IO.userError "ループに直せない"
-  let small (c : String) := c.replace "malloc((size_t)1 << 32)" "malloc((size_t)1 << 26)" |>.replace "base + ((size_t)1 << 29)" "base + ((size_t)1 << 23)"
-    |>.replace "stack_size = (size_t)1 << 30" "stack_size = (size_t)1 << 26"
   let go (c : String) : IO (Std.HashMap String String) := do
     let some b ← Native.binaryFor (small c) | throw <| IO.userError "C の翻訳に失敗"
     let o ← IO.Process.output { cmd := "/bin/sh", args := #["-c", s!"ulimit -t 5; '{b}' run 2 2"] }

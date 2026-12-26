@@ -5,4 +5,6 @@ import Conflict.Fix
 import Conflict.Reuse
 import Conflict.Select
 import Conflict.Loop
+import Conflict.Range
+import Conflict.Emit
 import Conflict.Time

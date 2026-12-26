@@ -44,3 +44,8 @@ root = "SelectTest"
 [[lean_exe]]
 name = "looptest"
 root = "LoopTest"
+
+# 札なしの整数を使う C を、解釈系と比べて確かめる（cc を使う）
+[[lean_exe]]
+name = "rawtest"
+root = "RawTest"

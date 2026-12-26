@@ -1,6 +1,6 @@
 import Conflict.Fix
 import Conflict.Reuse
-import Conflict.Loop
+import Conflict.Emit
 
 /-!
 # 元の版と変えた版の比べ
@@ -172,8 +172,9 @@ def compareAll (src : Prolog.Source) : IO Bool := do
     let (P, cs) := compileQueries src.program [(q.names.length, q.goal, dropOf q)]
     let some (.ok c) := cs.head? | IO.println "  C にできない"; continue
     let some v := versions P [(0, c)] | IO.println "  C を直せない"; good := false; continue
+    let .ok (raw, _) := Raw.full P [(0, c)] | IO.println "  札なしの C にできない"; good := false; continue
     let mut xs := #[]
-    for (name, text) in [("元の C", v.plain), ("＋上書き", v.over), ("＋ループ", v.loop), ("＋分岐なし", v.select)] do
+    for (name, text) in [("元の C", v.plain), ("＋上書き", v.over), ("＋ループ", v.loop), ("＋分岐なし", v.select), ("＋札なし", raw)] do
       let some b ← Native.binaryFor text | throw <| IO.userError "C の翻訳に失敗"
       xs := xs.push (name, b, ← answer b)
     let a := xs[0]!.2.2

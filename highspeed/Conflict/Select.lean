@@ -31,7 +31,18 @@ def SVal.c : SVal → String
   | .inp j => s!"i{j}" | .int c | .atom c => c
   | .off j n => s!"s_addk(i{j}, {n}LL, &bad)"
 
+/-- 手続きの、札なしの値を使う版（`Emit.lean`）での、入力と出力の持ち方。`raw` でなければ、すべて札あり。 -/
+structure Mode where
+  raw : Bool := false
+  ins : Nat → Bool := fun _ => false
+  out : Bool := false
+  deriving Inhabited
+
+/-- 入力 `j` の、計算に使う形。 -/
+def Mode.input (m : Mode) (j : Nat) : String := if m.raw && !m.ins j then s!"((I)i{j} >> 2)" else s!"i{j}"
+
 structure SS where
+  mode : Mode := {}
   env : Std.HashMap Nat SVal := {}
   /-- 計算に使う入力。 -/
   need : List Nat := []
@@ -50,7 +61,11 @@ abbrev SM := StateT SS (Except String)
 
 def SM.reg (r : Nat) : SM String := do
   match (← get).env[r]? with
-  | some (.inp j) => modify fun s => { s with need := if s.need.contains j then s.need else s.need ++ [j], now := j :: s.now }; return s!"i{j}"
+  | some (.inp j) =>
+    let m := (← get).mode
+    if m.raw && m.ins j then return s!"i{j}"
+    modify fun s => { s with need := if s.need.contains j then s.need else s.need ++ [j], now := j :: s.now }
+    return m.input j
   | some (.int c) => return c
   | _ => throw "整数でない値を計算に使う"
 
@@ -60,7 +75,7 @@ def SM.num (n : Int) : SM Unit := do if n.natAbs ≥ 2 ^ 59 then throw "定数�
 /-- 札のない値。 -/
 def SM.raw : AExp → SM String
   | .num n => do SM.num n; return s!"((I){n}LL)"
-  | .reg r => do return s!"((I){← SM.reg r} >> 2)"
+  | .reg r => do if (← get).mode.raw then return s!"((I){← SM.reg r})" else return s!"((I){← SM.reg r} >> 2)"
   | .neg a => do modify fun s => { s with ops := s.ops + 1, ahead := true }; return s!"s_sub(0, {← SM.raw a}, &bad)"
   | .bin op a b => do
     let f ← match op with
@@ -69,17 +84,17 @@ def SM.raw : AExp → SM String
     modify fun s => { s with ops := s.ops + 1, ahead := true }
     return s!"{f}({← SM.raw a}, {← SM.raw b}, &bad)"
 
-/-- 札のある値。 -/
+/-- レジスタに置く値（札のある版では、札のある値）。 -/
 def SM.tagged : AExp → SM String
-  | .num n => do SM.num n; return s!"INT({n}LL)"
+  | .num n => do SM.num n; if (← get).mode.raw then return s!"((I){n}LL)" else return s!"INT({n}LL)"
   | .reg r => SM.reg r
   | .bin .add (.reg r) (.num n) | .bin .add (.num n) (.reg r) => addk r n
   | .bin .sub (.reg r) (.num n) => addk r (-n)
-  | e => do return s!"s_box({← SM.raw e}, &bad)"
+  | e => do if (← get).mode.raw then SM.raw e else return s!"s_box({← SM.raw e}, &bad)"
 where addk (r : Nat) (n : Int) : SM String := do
   SM.num n
   modify fun s => { s with ops := s.ops + 1 }
-  return s!"s_addk({← SM.reg r}, {n}LL, &bad)"
+  return s!"{if (← get).mode.raw then "s_add" else "s_addk"}({← SM.reg r}, {n}LL, &bad)"
 
 def SM.cmp (op : COp) (a b : AExp) : SM String := do
   let o := match op with | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">=" | .eq => "==" | .ne => "!="
@@ -89,7 +104,7 @@ def SM.cmp (op : COp) (a b : AExp) : SM String := do
 
 def SM.exp : Exp → SM SVal
   | .reg r => do match (← get).env[r]? with | some v => return v | none => throw "決まっていない変数がある"
-  | .const (.int n) => do SM.num n; return .int s!"INT({n}LL)"
+  | .const (.int n) => do SM.num n; return .int (if (← get).mode.raw then s!"((I){n}LL)" else s!"INT({n}LL)")
   | .const (.mk f as) => if as.isEmpty then return .atom s!"CON({f})" else throw "項を作る"
   | .fn .. => throw "項を作る"
 
@@ -141,7 +156,7 @@ def SM.clause (k : Nat) (c : Code) : SM (String × SVal) := do
   let v ← SM.exp e
   -- 使わない計算も、桁あふれすれば元の関数は打ち切る
   if let some l := last then
-    if !(v matches .off ..) then modify fun s => { s with lines := s.lines.push s!"(void){l.c};", ahead := true }
+    if !(v matches .off ..) then modify fun s => { s with lines := s.lines.push s!"(void){if s.mode.raw then "0" else l.c};", ahead := true }
   let g := if conds.isEmpty then "1" else " & ".intercalate conds
   modify fun s => { s with prior := s.prior ++ [g] }
   return (g, v)
@@ -156,18 +171,18 @@ def offsets (vs : List SVal) : Option (Nat × List Int) := do
 abbrev Broken := Nat
 
 /-- 手続きを、分岐のない関数にする。できなければ理由。 -/
-def selectProc (info : IntInfo) (nofail : Bool) (pid : Nat) (p : Proc) (broken : Broken := 0) : Except String String := do
+def selectProc (info : IntInfo) (nofail : Bool) (pid : Nat) (p : Proc) (broken : Broken := 0) (mode : Mode := {}) : Except String String := do
   if p.clauses.size < 2 then throw "節が 1 つしかない"
   if !p.amo || p.uniq || p.bad.isSome then throw "答えが複数ありうる"
   if (p.mode.filter (!·)).size != 1 then throw "出力が 1 つでない"
   if p.idxArg.isSome then throw "頭で値の形を見る"
   let run : SM (List (String × SVal)) := p.all.toList.mapM fun k => SM.clause k p.clauses[k]!
-  let (alts, s) ← run.run {}
+  let (alts, s) ← run.run { mode }
   if s.ops > maxOps then throw s!"比べと計算が多い（{s.ops} 個。{maxOps} 個まで）"
   let nin := (p.mode.filter id).size
   let args := ", ".intercalate ((List.range nin).map (s!"i{·}"))
-  let slow := s!"return p{pid}_b({args});"
-  let unknown (j : Nat) : Bool := broken != 2 && !(info.ins.getD pid #[]).getD j false
+  let slow := s!"return p{pid}_b({args}{if mode.out then ", o0" else ""});"
+  let unknown (j : Nat) : Bool := broken != 2 && if mode.raw then !mode.ins j else !(info.ins.getD pid #[]).getD j false
   let need := s.need.filter unknown
   let alts := if broken == 3 then alts.reverse else alts
   -- 必ずどれかの節が成り立つなら、最後の節は比べなくてよい
@@ -177,14 +192,26 @@ def selectProc (info : IntInfo) (nofail : Bool) (pid : Nat) (p : Proc) (broken :
   let total := conds.contains "1"
   let choose (vs : List String) (other : String) : String :=
     conds.zip vs |>.foldr (fun (c, v) rest => if c == "1" then v else s!"SEL({c}, {v}, {rest})") other
-  let value := match offsets vals with
+  -- 値を、出力の持ち方に直す。札を付けて収まるかは、元の関数なら選ばれた時だけ調べる
+  let boxes := mode.raw && !mode.out && vals.any fun | .inp j => mode.ins j | .off .. => true | _ => false
+  if mode.out && vals.any (· matches .atom _) then throw "出力の持ち方が合わない"
+  let show' : SVal → String
+    | .inp j => if !mode.raw then s!"i{j}" else if mode.out then s!"(W){mode.input j}" else if mode.ins j then s!"s_box((I)i{j}, &bad)" else s!"i{j}"
+    | .off j n => if !mode.raw then s!"s_addk(i{j}, {n}LL, &bad)" else
+      let x := s!"s_add({mode.input j}, {n}LL, &bad)"
+      if mode.out then s!"(W){x}" else s!"s_box({x}, &bad)"
+    | .int c => if !mode.raw then c else if mode.out then s!"(W){c}" else s!"s_box({c}, &bad)"
+    | .atom c => c
+  let shift := if mode.raw && !mode.out then none else offsets vals
+  let value := match shift with
     | some (j, ns) =>
-      let v := s!"s_addk(i{j}, {choose (ns.map (s!"(I){·}LL")) "(I)0"}, &bad)"
-      if total then v else s!"s_or0({" | ".intercalate conds}, {v})"
-    | none => choose (vals.map SVal.c) "(W)0"
+      let d := choose (ns.map (s!"(I){·}LL")) "(I)0"
+      let v := if mode.raw then s!"(W)s_add({mode.input j}, {d}, &bad)" else s!"s_addk(i{j}, {d}, &bad)"
+      if total || mode.raw then v else s!"s_or0({" | ".intercalate conds}, {v})"
+    | none => choose (vals.map show') "(W)0"
   let work := String.join (s.lines.toList.map (s!"  {·}\n"))
   let stray (js : List Nat) := s!"(({" | ".intercalate (js.map fun j => s!"(i{j} ^ 1)")}) & 3)"
-  let ahead := s.ahead || ((offsets vals).isNone && vals.any (· matches .off ..))
+  let ahead := s.ahead || boxes || (shift.isNone && vals.any (· matches .off ..))
   let types := if need.isEmpty then "" else if ahead then s!"  if (__builtin_expect({stray need}, 0)) {slow}\n" else
     -- いつも調べる入力と、条件しだいで調べる入力
     let always := need.filter fun j => s.uses.any fun (i, cs) => i == j && cs.isEmpty
@@ -193,6 +220,9 @@ def selectProc (info : IntInfo) (nofail : Bool) (pid : Nat) (p : Proc) (broken :
     (if always.isEmpty then "" else s!"  if (__builtin_expect({stray always}, 0)) stopq(\"type\");\n") ++
       String.join (some'.map fun j => s!"  if (__builtin_expect(({stray [j]} != 0) & ({when' j}), 0)) stopq(\"type\");\n")
   let over := if broken == 1 then "" else s!"  if (__builtin_expect(bad, 0)) {if ahead then slow else "stopq(\"overflow\");"}\n"
+  if mode.out then
+    let ok := if total then "true" else " | ".intercalate conds
+    return s!"static bool p{pid}({", ".intercalate ((List.range nin).map (s!"W i{·}"))}, W *o0) \{\n{types}  int bad = 0;\n{work}  W v = {value};\n{over}  *o0 = v;\n  return {ok};\n}\n"
   return s!"static W p{pid}({", ".intercalate ((List.range nin).map (s!"W i{·}"))}) \{\n{types}  int bad = 0;\n{work}  W v = {value};\n{over}  return v;\n}\n"
 
 def selectHelpers : String := "/* 分岐のない計算（Conflict/Select.lean） */
@@ -215,10 +245,10 @@ structure Selected where
   got : Except String String
 
 /-- 表のすべての手続きを調べる。`P` と `qs` は、C に書き出すもの。 -/
-def selects (P : Prog) (qs : List Code) (broken : Broken := 0) : List Selected :=
+def selects (P : Prog) (qs : List Code) (broken : Broken := 0) (mode : Nat → Mode := fun _ => {}) : List Selected :=
   let info := inferInts P qs
   let nofail := nofailProcs P.procs
-  P.procs.toList.zipIdx.map fun (p, i) => { pid := i, key := p.key, got := selectProc info nofail[i]! i p broken }
+  P.procs.toList.zipIdx.map fun (p, i) => { pid := i, key := p.key, got := selectProc info nofail[i]! i p broken (mode i) }
 
 /-- C の関数を差し替える。元の関数は `_b` を付けて残す。形が思ったものと違えば `none`。 -/
 def patchSelect (ss : List Selected) (text : String) : Option String := do
@@ -233,7 +263,7 @@ def patchSelect (ss : List Selected) (text : String) : Option String := do
     let [pre, rest] := t.splitOn (sig ++ " {\n") | none
     let body :: more := rest.splitOn "\n}\n" | none
     if more.isEmpty then none
-    let old := (sig.replace "static W" "static __attribute__((noinline, cold)) W").replace s!"p{s.pid}(" s!"p{s.pid}_b("
+    let old := (sig.replace "static " "static __attribute__((noinline, cold)) ").replace s!"p{s.pid}(" s!"p{s.pid}_b("
     t := pre ++ old ++ " {\n" ++ body ++ "\n}\n" ++ c ++ "\n}\n".intercalate more
   return t
 

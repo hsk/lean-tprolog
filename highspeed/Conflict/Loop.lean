@@ -86,12 +86,13 @@ def loopProc (P : Prog) (pid : Nat) (broken : Nat) (text : String) : Option (Str
   let mut t := text
   let mut n := 0
   for k in ks do
+    -- 呼ぶ側
+    let call := s!"r = {C.clauseName pid k}({", ".intercalate ((List.range nin).map (s!"i{·}") ++ (List.range nout).map (fun i => if val then "&v" else s!"o{i}") ++ ["&sh"])});"
+    -- どこからも試さない節は、そのまま
+    if (t.splitOn call).length < 2 then continue
     if let some t' := loopClause pid k nin nout broken t then
-      -- 呼ぶ側
-      let call := s!"r = {C.clauseName pid k}({", ".intercalate ((List.range nin).map (s!"i{·}") ++ (List.range nout).map (fun i => if val then "&v" else s!"o{i}") ++ ["&sh"])});"
       let names := (List.range nin).map (s!"i{·}") ++ if val then [] else (List.range nout).map (s!"o{·}")
       let next := s!" if (r == 9) \{ {String.join (names.map fun x => s!"{x} = nx.{x}; ")}goto again; }"
-      if (t'.splitOn call).length < 2 then none
       t := t'.replace call (call.replace "&sh);" "&sh, &nx);" ++ next)
       n := n + 1
   if n == 0 then return (text, 0)
