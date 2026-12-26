@@ -1,5 +1,6 @@
 import Conflict.Fix
 import Conflict.Reuse
+import Conflict.Select
 
 /-!
 # 元の版と変えた版の比べ
@@ -141,6 +142,26 @@ def compareReuse (src : Prolog.Source) : IO Bool := do
     let (p, q) ← timeBoth x y
     IO.println s!"  答え: 同じ"
     IO.println s!"  時間: {showUs p}（写す） → {showUs q}（上書き）  {ratio p q} 倍速い"
+  return good
+
+/-- 分岐のない計算を使う版と使わない版（どちらも上書きは使う）を、問い合わせごとに比べる。答えが違えば偽。 -/
+def compareSelect (src : Prolog.Source) : IO Bool := do
+  let mut good := true
+  for q in src.queries do
+    IO.println s!"?- {Prolog.show' src.ops q.goal q.names}"
+    let (P, cs) := compileQueries src.program [(q.names.length, q.goal, dropOf q)]
+    let some (.ok c) := cs.head? | IO.println "  C にできない"; continue
+    let some (old, new, ss) := selectC P [(0, c)] | IO.println "  C を直せない"; good := false; continue
+    if !ss.any (·.got matches .ok _) then IO.println "  分岐をなくす所がない"; continue
+    let tx ← IO.asTask (prio := .dedicated) (Native.binaryFor old)
+    let some y ← Native.binaryFor new | good := false; continue
+    let some x ← IO.ofExcept (← IO.wait tx) | good := false; continue
+    if !sameOutput P.names (← answer x) (← answer y) then IO.println "  ✗ 答えが違う"; good := false; continue
+    IO.println "  答え: 同じ"
+    try
+      let (p, q) ← timeBoth x y
+      IO.println s!"  時間: {showUs p}（分岐あり） → {showUs q}（分岐なし）  {ratio p q} 倍速い"
+    catch e => IO.println s!"  時間: {e}"
   return good
 
 end Conflict

@@ -34,3 +34,8 @@ root = "Test"
 [[lean_exe]]
 name = "reusetest"
 root = "ReuseTest"
+
+# 分岐のない計算を、元の関数と比べて確かめる（cc を使う）
+[[lean_exe]]
+name = "selecttest"
+root = "SelectTest"

@@ -132,6 +132,16 @@ def overwrites (path : String) (yes no : Nat) : IO Nat := do
   if n == yes && r.rows.size - n == no then return 0
   IO.eprintln s!"{path}: 上書き {n} か所、写し {r.rows.size - n} か所（{yes} と {no} のはず）"; return 1
 
+/-- 分岐をなくした手続きの名前。 -/
+def branchless (path : String) (want : List String) : IO Nat := do
+  let src ← Prolog.load path
+  let (P, cs) := compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, dropOf q))
+  let qs := cs.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
+  let some (_, _, ss) := selectC P qs | IO.eprintln s!"{path}: C を直せない"; return 1
+  let got := (ss.filterMap fun s => if s.got matches .ok _ then some s.key else none).eraseDups
+  if got == want then return 0
+  IO.eprintln s!"{path}: 分岐をなくした手続き {got}（{want} のはず）"; return 1
+
 def main (args : List String) : IO UInt32 := do
   let mut bad := 0
   bad := bad + (← has "examples/chase.mf" ["衝突 1 件（", "6 行目", "7 行目", "chase[0, 0, _]", "先の節に決めてよい"] ["5 行目"])
@@ -157,5 +167,6 @@ def main (args : List String) : IO UInt32 := do
   IO.println s!"`!` を入れたプログラム（{m} 個のうち）: 全部の答えが同じはず {h.all}、1 つ目が同じはず {h.first}、誤り {h.err}"
   bad := bad + h.err + (← fixes "examples/gcd.mf" 2) + (← fixes "examples/walk.mf" 2) + (← fixes "examples/chase-ok.mf" 2)
   bad := bad + (← overwrites "examples/game-fix.mf" 3 3) + (← overwrites "examples/game-undo.mf" 0 5) + (← overwrites "examples/cpu.mf" 4 4)
+  bad := bad + (← branchless "examples/game-fix.mf" ["stoward/3", "shit/5"]) + (← branchless "examples/walk-fix.mf" ["schase/3"]) + (← branchless "examples/cpu.mf" [])
   IO.println (if bad == 0 then "すべて通った" else s!"失敗 {bad}")
   return if bad == 0 then 0 else 1
