@@ -39,3 +39,8 @@ root = "ReuseTest"
 [[lean_exe]]
 name = "selecttest"
 root = "SelectTest"
+
+# 自分を最後に呼ぶ手続きをループにした C を、直す前の C と比べて確かめる（cc を使う）
+[[lean_exe]]
+name = "looptest"
+root = "LoopTest"

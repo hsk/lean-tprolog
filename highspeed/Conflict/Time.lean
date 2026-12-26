@@ -1,6 +1,6 @@
 import Conflict.Fix
 import Conflict.Reuse
-import Conflict.Select
+import Conflict.Loop
 
 /-!
 # 元の版と変えた版の比べ
@@ -161,6 +161,34 @@ def compareSelect (src : Prolog.Source) : IO Bool := do
     try
       let (p, q) ← timeBoth x y
       IO.println s!"  時間: {showUs p}（分岐あり） → {showUs q}（分岐なし）  {ratio p q} 倍速い"
+    catch e => IO.println s!"  時間: {e}"
+  return good
+
+/-- 直しを 1 つずつ足した版を並べて測る。答えが違えば偽。 -/
+def compareAll (src : Prolog.Source) : IO Bool := do
+  let mut good := true
+  for q in src.queries do
+    IO.println s!"?- {Prolog.show' src.ops q.goal q.names}"
+    let (P, cs) := compileQueries src.program [(q.names.length, q.goal, dropOf q)]
+    let some (.ok c) := cs.head? | IO.println "  C にできない"; continue
+    let some v := versions P [(0, c)] | IO.println "  C を直せない"; good := false; continue
+    let mut xs := #[]
+    for (name, text) in [("元の C", v.plain), ("＋上書き", v.over), ("＋ループ", v.loop), ("＋分岐なし", v.select)] do
+      let some b ← Native.binaryFor text | throw <| IO.userError "C の翻訳に失敗"
+      xs := xs.push (name, b, ← answer b)
+    let a := xs[0]!.2.2
+    if (a.splitOn "\nX ").length > 1 then IO.println "  元の C が打ち切られた"; continue
+    if !xs.all fun (_, _, b) => sameOutput P.names a b then IO.println "  ✗ 答えが違う"; good := false; continue
+    IO.println "  答え: 同じ"
+    try
+      let t0 ← bench xs[0]!.2.1 20
+      let reps := max 20 (min 200000 (0.7e8 / (max t0 100)).toUInt64.toNat)
+      let mut ts := xs.map fun _ => ([] : List Float)
+      for _ in [0:7] do
+        for (_, b, _) in xs, i in [0:xs.size] do
+          let t ← bench b reps
+          ts := ts.modify i (t :: ·)
+      for (name, _, _) in xs, t in ts do IO.println s!"  {showUs (median t)}  {ratio (median ts[0]!) (median t)} 倍  {name}"
     catch e => IO.println s!"  時間: {e}"
   return good
 
