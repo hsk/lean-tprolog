@@ -37,8 +37,10 @@ E ⊢ E1 ⇓ V1   bind[X, V1, E] ⊢ E2 ⇓ V
 ------------------------- E-Let
 E ⊢ (let X be E1 in E2) ⇓ V
 
-lookup[X, bind[X, V, E], V] :- !
+-- 値を頭に書くと、値が合わない時に `!` の前で失敗し、外側の束縛まで探してしまう
+lookup[X, bind[X, W, E], V] :- !, V = W
 lookup[X, bind[Y, W, E], V] :- lookup[X, E, V]
 
 ?- empty ⊢ 1 + 2 + 3 ⇓ V
 ?- empty ⊢ (let x be 4 in (if x < 5 then x + x else 0)) ⇓ V
+?- empty ⊢ (let x be 1 < 0 in (let x be 0 < 1 in (if x then 1 else 2))) ⇓ V
