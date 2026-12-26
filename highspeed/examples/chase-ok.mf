@@ -1,0 +1,8 @@
+-- 重なりを直した版
+#use prolog
+
+chase :: in, in, out
+det chase[_, _, _]
+chase[X, P, Y] :- X < P, Y is X + 1
+chase[X, P, Y] :- X > P, Y is X - 1
+chase[X, P, Y] :- X =:= P, Y = X

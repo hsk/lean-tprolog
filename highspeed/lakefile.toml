@@ -1,0 +1,31 @@
+name = "highspeed"
+defaultTargets = ["Conflict", "lconflict"]
+testDriver = "test"
+
+[[require]]
+name = "mixfix"
+path = "../lean-mixfix"
+
+[[require]]
+name = "prolog"
+path = "../lean-prolog"
+
+[[require]]
+name = "prolog-fast"
+path = "../lean-prolog-fast"
+
+[[require]]
+name = "prolog-mercury"
+path = "../lean-prolog-fast-mercury"
+
+[[lean_lib]]
+name = "Conflict"
+
+# 衝突を報告する道具
+[[lean_exe]]
+name = "lconflict"
+root = "Main"
+
+[[lean_exe]]
+name = "test"
+root = "Test"

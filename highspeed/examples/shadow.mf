@@ -1,0 +1,14 @@
+-- 内側の束縛が外側を隠すはずの環境。`lookup` の `!` は、値が合わない時には効かない。
+-- そのため x の値は tt だけなのに、branch は yes と no の両方を通る（lean-prolog の eval.mf で見つかった）
+#use prolog
+
+lookup[X, bind[X, V, E], V] :- !
+lookup[X, bind[Y, W, E], V] :- lookup[X, E, V]
+
+lookup :: in, in, out
+branch :: in, in, out
+branch[X, E, yes] :- lookup[X, E, tt]
+branch[X, E, no] :- lookup[X, E, ff]
+
+?- lookup[x, bind[x, tt, bind[x, ff, empty]], V]
+?- branch[x, bind[x, tt, bind[x, ff, empty]], R]

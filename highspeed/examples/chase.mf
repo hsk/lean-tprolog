@@ -1,0 +1,7 @@
+-- 敵がこちらへ近づく規則。2 番目と 3 番目が X = P の時に重なる
+#use prolog
+
+chase :: in, in, out
+chase[X, P, Y] :- X < P, Y is X + 1
+chase[X, P, Y] :- X >= P, Y is X - 1
+chase[X, P, Y] :- X =:= P, Y = X

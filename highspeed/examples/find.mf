@@ -1,0 +1,7 @@
+-- 戻ることを期待している例: X > 3 が失敗すると、member に次の答えを求める
+#use prolog
+
+find :: in, out
+find[L, X] :- member[X, L], X > 3
+
+?- find[[1, 5, 2, 7], X]
