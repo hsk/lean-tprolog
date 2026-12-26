@@ -40,7 +40,7 @@ union 型のあるファイル（lean-union-dependent）。データの形で節
 
 見つけたもの（2026-12-26）: `lean-prolog/examples/eval.mf` の `if` は、同じ変数を違う値で束縛し直すと、then と else の両方の答えを出す。
 `lookup[X, bind[X, V, E], V] :- !` は、値が合わないと `!` の前で失敗し、外側の束縛を探しに行くため。小さい再現は `examples/shadow.mf`。
-eval.mf は直していない。
+eval.mf は変えず、`!` の後で値を比べる形に直した写しを `examples/eval-ok.mf` に置いた。
 
 ## 問い
 

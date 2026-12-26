@@ -1,0 +1,47 @@
+-- lean-prolog/examples/eval.mf の写しで、lookup を直したもの
+-- CoPL の評価の判断。規則は横線で書ける
+#use prolog
+#op 5 none _⊢_⇓_              -- 環境 ⊢ 式 ⇓ 値
+#op 10 none if_then_else_
+#op 10 none let_be_in_
+
+integer[I]
+------------------------- E-Int
+E ⊢ I ⇓ I
+
+atom[X]   lookup[X, E, V]
+------------------------- E-Var
+E ⊢ X ⇓ V
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2
+I is I1 + I2
+------------------------- E-Plus
+E ⊢ E1 + E2 ⇓ I
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2   I1 < I2
+------------------------- E-LtT
+E ⊢ (E1 < E2) ⇓ tt
+
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2   I1 >= I2
+------------------------- E-LtF
+E ⊢ (E1 < E2) ⇓ ff
+
+E ⊢ C ⇓ tt   E ⊢ E1 ⇓ V
+------------------------- E-IfT
+E ⊢ (if C then E1 else E2) ⇓ V
+
+E ⊢ C ⇓ ff   E ⊢ E2 ⇓ V
+------------------------- E-IfF
+E ⊢ (if C then E1 else E2) ⇓ V
+
+E ⊢ E1 ⇓ V1   bind[X, V1, E] ⊢ E2 ⇓ V
+------------------------- E-Let
+E ⊢ (let X be E1 in E2) ⇓ V
+
+-- 値を頭に書くと、値が合わない時に `!` の前で失敗し、外側の束縛まで探してしまう
+lookup[X, bind[X, W, E], V] :- !, V = W
+lookup[X, bind[Y, W, E], V] :- lookup[X, E, V]
+
+?- empty ⊢ 1 + 2 + 3 ⇓ V
+?- empty ⊢ (let x be 4 in (if x < 5 then x + x else 0)) ⇓ V
+?- empty ⊢ (let x be 1 < 0 in (let x be 0 < 1 in (if x then 1 else 2))) ⇓ V
