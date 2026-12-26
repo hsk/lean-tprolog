@@ -29,3 +29,8 @@ root = "Main"
 [[lean_exe]]
 name = "test"
 root = "Test"
+
+# 上書きの推論を、乱数のプログラムを C にして確かめる（cc を使う）
+[[lean_exe]]
+name = "reusetest"
+root = "ReuseTest"

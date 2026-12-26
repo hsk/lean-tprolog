@@ -20,10 +20,22 @@ def fixFile (path out : String) : IO UInt32 := do
     return if ← compare src new then 0 else 1
   | .error e, _ | _, .error e => IO.eprintln e; return 1
 
+open Conflict in
+/-- `--overwrite ファイル`: 作り直さずに上書きしてよい所を推論し、できない所は理由を出す。プログラムは変えない。 -/
+def overwriteFile (path : String) : IO UInt32 := do
+  let text ← IO.FS.readFile path
+  let src ← Prolog.load path
+  let I ← IO.ofExcept ((analyze src.program src.queries src.modes).mapError IO.userError)
+  let (P, cs) := PrologMercury.compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, PrologMercury.dropOf q))
+  let codes := cs.filterMap fun | .ok c => some c | .error _ => none
+  if codes.isEmpty then IO.eprintln "モードの付く問い合わせがない"; return 1
+  (reuseReport { I, ops := src.ops, lines := (text.splitOn "\n").toArray, values := [] } (reuse P codes)).forM IO.println
+  return if ← compareReuse src then 0 else 1
+
 /-- `lconflict ファイル …`: 決定的でない所を、yacc の衝突のように報告する。動かし方は変えない。
 `det` と宣言した述語が決定的と言えなければ、終了コードは 1。 -/
 def reportAll (args : List String) : IO UInt32 := do
-  if args.isEmpty then IO.eprintln "使い方: lconflict ファイル … | lconflict --fix 元 写し | lconflict --time 元 変えた版"; return 2
+  if args.isEmpty then IO.eprintln "使い方: lconflict ファイル … | lconflict --fix 元 写し | lconflict --time 元 変えた版 | lconflict --overwrite ファイル"; return 2
   let mut code := 0
   for path in args do
     if args.length > 1 then IO.println s!"== {path}"
@@ -44,4 +56,5 @@ def main : List String → IO UInt32
   | ["--time", a, b] => try
       return if ← Conflict.compare (← Prolog.load a) (← Prolog.load b) then 0 else 1
     catch e => do IO.eprintln e.toString; return 1
+  | ["--overwrite", a] => try overwriteFile a catch e => do IO.eprintln e.toString; return 1
   | args => reportAll args

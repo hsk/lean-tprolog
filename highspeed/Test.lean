@@ -122,6 +122,16 @@ def has (path : String) (want ban : List String) : IO Nat := do
   for w in ban do if (text.splitOn w).length > 1 then IO.eprintln s!"{path}: 報告に「{w}」がある\n{text}"; bad := bad + 1
   return bad
 
+/-- 上書きする所と写す所の数（手続きの版ごと）。 -/
+def overwrites (path : String) (yes no : Nat) : IO Nat := do
+  let src ← Prolog.load path
+  let (P, cs) := compileQueries src.program (src.queries.map fun q => (q.names.length, q.goal, dropOf q))
+  let qs := cs.zipIdx.filterMap fun (c, i) => match c with | .ok c => some (i, c) | .error _ => none
+  let some (_, r) := overwriteC P qs | IO.eprintln s!"{path}: 印を C に直せない"; return 1
+  let n := (r.rows.filter (·.got matches .ok _)).size
+  if n == yes && r.rows.size - n == no then return 0
+  IO.eprintln s!"{path}: 上書き {n} か所、写し {r.rows.size - n} か所（{yes} と {no} のはず）"; return 1
+
 def main (args : List String) : IO UInt32 := do
   let mut bad := 0
   bad := bad + (← has "examples/chase.mf" ["衝突 1 件（", "6 行目", "7 行目", "chase[0, 0, _]", "先の節に決めてよい"] ["5 行目"])
@@ -146,5 +156,6 @@ def main (args : List String) : IO UInt32 := do
     h := oneFix cs h
   IO.println s!"`!` を入れたプログラム（{m} 個のうち）: 全部の答えが同じはず {h.all}、1 つ目が同じはず {h.first}、誤り {h.err}"
   bad := bad + h.err + (← fixes "examples/gcd.mf" 2) + (← fixes "examples/walk.mf" 2) + (← fixes "examples/chase-ok.mf" 2)
+  bad := bad + (← overwrites "examples/game-fix.mf" 3 3) + (← overwrites "examples/game-undo.mf" 0 5) + (← overwrites "examples/cpu.mf" 4 4)
   IO.println (if bad == 0 then "すべて通った" else s!"失敗 {bad}")
   return if bad == 0 then 0 else 1

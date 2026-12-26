@@ -1,0 +1,24 @@
+-- game-fix.mf を 3000 万コマ。写す版は、捨てた状態で領域が尽きる
+#use prolog
+
+play[N, S, S] :- N <= 0
+play[N, S, R] :- N > 0, step[S, T], M is N - 1, play[M, T, R]
+
+step[st[X, Y, Hp, Score, Seed, Es], st[X2, Y, Hp2, Score2, Seed2, Es2]] :-
+  Seed2 is (Seed * 75 + 74) % 65537, X2 is X + Seed2 % 3 - 1,
+  foes[Es, X2, Y, 0, Hit, Es2], Hp2 is Hp - Hit, Score2 is Score + 1
+
+-- 敵を 1 歩ずつ近づけ、重なった数を数える
+foes[nil, _, _, H, H, nil]
+foes[cons[foe[X, Y], Es], PX, PY, H, R, cons[foe[X2, Y2], Es2]] :-
+  toward[X, PX, X2], toward[Y, PY, Y2], hit[X2, Y2, PX, PY, D], H2 is H + D,
+  foes[Es, PX, PY, H2, R, Es2]
+
+toward[X, P, Y] :- X < P, !, Y is X + 1
+toward[X, P, Y] :- X > P, !, Y is X - 1
+toward[X, P, X] :- X =:= P
+
+hit[X, Y, PX, PY, D] :- X =:= PX, Y =:= PY, !, D = 1
+hit[_, _, _, _, 0]
+
+?- play[30000000, st[50, 50, 100, 0, 1, cons[foe[9, 9], cons[foe[90, 5], cons[foe[7, 80], cons[foe[99, 99], nil]]]]], R]

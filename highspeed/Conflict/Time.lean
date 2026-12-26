@@ -1,4 +1,5 @@
 import Conflict.Fix
+import Conflict.Reuse
 
 /-!
 # 元の版と変えた版の比べ
@@ -19,11 +20,13 @@ def binary (src : Prolog.Source) (q : Prolog.Query) : IO (Option (String × Syst
     if let some b ← Native.binaryFor c then return some ("論理変数あり", b)
   return none
 
-/-- 1 つ目の答えまでの時間（ns）。 -/
+/-- 1 つ目の答えまでの時間（ns）。途中で打ち切られたら、エラー（時間ではない）。 -/
 def bench (b : System.FilePath) (reps : Nat) : IO Float := do
   let r ← IO.Process.output { cmd := b.toString, args := #["bench", toString reps, "1"] }
   let ws := ((r.stdout.splitOn "\n").headD "").splitOn " "
-  return (((ws[1]?.getD "").toNat?).getD 0).toFloat
+  match (ws[1]?.getD "").toNat? with
+  | some n => return n.toFloat
+  | none => throw <| IO.userError s!"C の版が打ち切られた（{" ".intercalate (ws.drop 2)}）"
 
 def median (xs : List Float) : Float := (xs.mergeSort (· ≤ ·))[xs.length / 2]!
 
@@ -34,6 +37,17 @@ def showUs (x : Float) : String :=
 def ratio (a b : Float) : String :=
   let n := (a / b * 100).round.toUInt64.toNat
   s!"{n / 100}.{if n % 100 < 10 then "0" else ""}{n % 100}"
+
+/-- 2 つの実行ファイルを、交互に 7 回測った中央値。1 回の測定が 0.1 秒くらいになる回数にする。 -/
+def timeBoth (x y : System.FilePath) : IO (Float × Float) := do
+  let t0 ← bench x 20
+  let reps := max 20 (min 200000 (1.0e8 / (max t0 100)).toUInt64.toNat)
+  let mut xs := []
+  let mut ys := []
+  for _ in [0:7] do
+    xs := (← bench x reps) :: xs
+    ys := (← bench y reps) :: ys
+  return (median xs, median ys)
 
 /-- 答えの比べ: 1 つ目が同じか、全部が同じか。答えは 1000 個まで。 -/
 def sameAnswers (a b : Prolog.Source) (q r : Prolog.Query) : Bool × Bool × Nat × Nat :=
@@ -55,17 +69,78 @@ def compare (a b : Prolog.Source) : IO Bool := do
     let tb ← IO.asTask (prio := .dedicated) (binary b r)
     match ← IO.ofExcept (← IO.wait ta), ← IO.ofExcept (← IO.wait tb) with
     | some (ka, x), some (kb, y) =>
-      -- 1 回の測定が 0.1 秒くらいになる回数
-      let t0 ← bench x 20
-      let reps := max 20 (min 200000 (1.0e8 / (max t0 100)).toUInt64.toNat)
-      let mut xs := []
-      let mut ys := []
-      for _ in [0:7] do
-        xs := (← bench x reps) :: xs
-        ys := (← bench y reps) :: ys
-      let (p, q) := (median xs, median ys)
-      IO.println s!"  時間: {showUs p}（{ka}） → {showUs q}（{kb}）  {ratio p q} 倍速い"
+      try
+        let (p, q) ← timeBoth x y
+        IO.println s!"  時間: {showUs p}（{ka}） → {showUs q}（{kb}）  {ratio p q} 倍速い"
+      catch e => IO.println s!"  時間: {e}"
     | _, _ => IO.println "  時間: C にできない"
+  return good
+
+/-- 実行ファイルの出した答え（1 個）。 -/
+def answer (b : System.FilePath) : IO String := do
+  return (← IO.Process.output { cmd := b.toString, args := #["run", "1"] }).stdout
+
+/-- 答えの値を番号にしたもの。同じ値には同じ番号を付ける（セルをどう共有しているかは見ない）。
+値は前置の語の列で、`p番号` の後に引数が続き、`r番号` は、同じ答えで前に出したセル。 -/
+partial def valueIds (names : Array (Mixfix.Label × Nat)) (line : String) (t : Std.HashMap (List String) Nat) :
+    List Nat × Std.HashMap (List String) Nat :=
+  let rec one (ws : List String) (cells : Array Nat) (t : Std.HashMap (List String) Nat) :
+      Nat × List String × Array Nat × Std.HashMap (List String) Nat :=
+    match ws with
+    | [] => (0, [], cells, t)
+    | w :: ws =>
+      let n := ((w.drop 1).toString.toNat?).getD 0
+      let intern (k : List String) (t : Std.HashMap (List String) Nat) := match t[k]? with
+        | some i => (i, t)
+        | none => (t.size + 1, t.insert k (t.size + 1))
+      if w.startsWith "r" then (cells[n]?.getD 0, ws, cells, t)
+      else if w.startsWith "p" then Id.run do
+        let mut (ws, cells, t, ks) := (ws, cells, t, ([] : List String))
+        for _ in [0:(names[n]?.map (·.2)).getD 0] do
+          let (i, ws', cells', t') := one ws cells t
+          (ws, cells, t, ks) := (ws', cells', t', ks ++ [toString i])
+        let (i, t') := intern (w :: ks) t
+        return (i, ws, cells.push i, t')
+      else let (i, t) := intern [w] t; (i, ws, cells, t)
+  let rec all (ws : List String) (cells : Array Nat) (t : Std.HashMap (List String) Nat) (acc : List Nat) :=
+    if ws.isEmpty then (acc, t) else let (i, ws, cells, t) := one ws cells t; all ws cells t (acc ++ [i])
+  all ((line.splitOn " ").drop 1) #[] t []
+
+/-- 2 つの実行ファイルの出力が、値として同じか。 -/
+def sameOutput (names : Array (Mixfix.Label × Nat)) (a b : String) : Bool := Id.run do
+  let ls (s : String) := (s.splitOn "\n").map (·.trimAscii.toString) |>.filter (· != "")
+  let (x, y) := (ls a, ls b)
+  if x.length != y.length then return false
+  let mut t := {}
+  for (u, v) in x.zip y do
+    if u.startsWith "A" && v.startsWith "A" then
+      let (i, t1) := valueIds names u t
+      let (j, t2) := valueIds names v t1
+      t := t2
+      if i != j then return false
+    else if u != v then return false
+  return true
+
+/-- 上書きを使う版と使わない版を、問い合わせごとに比べる。答えが違えば偽。 -/
+def compareReuse (src : Prolog.Source) : IO Bool := do
+  let mut good := true
+  for q in src.queries do
+    IO.println s!"?- {Prolog.show' src.ops q.goal q.names}"
+    let (P, cs) := compileQueries src.program [(q.names.length, q.goal, dropOf q)]
+    let some (.ok c) := cs.head? | IO.println "  C にできない"; continue
+    let some (text, R) := overwriteC P [(0, c)] | IO.println "  印を C に直せない"; good := false; continue
+    if !R.rows.any (·.got matches .ok _) then IO.println "  上書きする所がない"; continue
+    let ta ← IO.asTask (prio := .dedicated) (Native.binaryFor (C.program P [(0, c)] none))
+    let some y ← Native.binaryFor text | good := false; continue
+    let some x ← IO.ofExcept (← IO.wait ta) | continue
+    let (a, b) := (← answer x, ← answer y)
+    if (a.splitOn "\nX ").length > 1 then
+      IO.println s!"  元の版は打ち切られた（{((a.splitOn "\nX ")[1]!.trimAscii).toString}）。上書きの版は{if (b.splitOn "\nE").length > 1 then "答えが出た" else "これも打ち切られた"}"
+      continue
+    if !sameOutput P.names a b then IO.println "  ✗ 答えが違う"; good := false; continue
+    let (p, q) ← timeBoth x y
+    IO.println s!"  答え: 同じ"
+    IO.println s!"  時間: {showUs p}（写す） → {showUs q}（上書き）  {ratio p q} 倍速い"
   return good
 
 end Conflict

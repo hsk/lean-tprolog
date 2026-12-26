@@ -1,0 +1,21 @@
+-- 小さい CPU。状態は 12 個（レジスタ、フラグ、番地、命令の数）で、1 命令で変わるのは 2 個から 4 個
+#use prolog
+
+run[N, S, S] :- N <= 0
+run[N, S, R] :- N > 0, S = cpu[_, _, _, _, _, _, _, _, _, _, PC, _], op[PC, I], exec[I, S, T], M is N - 1, run[M, T, R]
+
+op[0, incA]
+op[1, addB]
+op[2, decC]
+op[3, jrnz]
+
+exec[incA, cpu[A, B, C, D, E, H, L, X, Y, _, PC, T], cpu[A2, B, C, D, E, H, L, X, Y, A2, PC2, T2]] :-
+  A2 is (A + 1) % 256, PC2 is PC + 1, T2 is T + 4
+exec[addB, cpu[A, B, C, D, E, H, L, X, Y, _, PC, T], cpu[A, B2, C, D, E, H, L, X, Y, B2, PC2, T2]] :-
+  B2 is (A + B) % 256, PC2 is PC + 1, T2 is T + 4
+exec[decC, cpu[A, B, C, D, E, H, L, X, Y, _, PC, T], cpu[A, B, C2, D, E, H, L, X, Y, C2, PC2, T2]] :-
+  C2 is (C + 255) % 256, PC2 is PC + 1, T2 is T + 4
+exec[jrnz, cpu[A, B, C, D, E, H, L, X, Y, F, _, T], cpu[A, B, C, D, E, H, L, X, Y, F, 0, T2]] :-
+  T2 is T + 12
+
+?- run[1000, cpu[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], R]
