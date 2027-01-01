@@ -198,15 +198,20 @@ def markDirectives (text : String) : String × List Nat :=
   ("\n".intercalate (ls.map fun l => if isD l then "?" ++ String.ofList (l.toList.drop 1) else l),
     (ls.zipIdx 1).filterMap fun (l, i) => if isD l then some i else none)
 
-def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
+/-- 読んだ木。`:- G` は、見出しを `:-_` に直してある。 -/
+def readTrees (text : String) (files : List (String × String)) : Except Error (Ops × List Tree) := do
   let find := fun n => List.lookup n files
   -- `#use` が 1 つもなければ、`#use prolog` があるとみなす
   let base ← if (usedNamesText text).isEmpty then (·.1) <$> readProgram "#use prolog\n" [] find else pure []
   let (text, directives) := markDirectives text
   let (ops, trees) ← readProgram text base find
-  let src ← trees.foldlM (init := { ops }) fun src t => addItem src <| match t with
+  return (ops, trees.map fun t => match t with
     | .node sp (.mix "?-_") [g] => if directives.contains sp.start.line then .node sp (.mix ":-_") [g] else t
-    | t => t
+    | t => t)
+
+def parseSource (text : String) (files : List (String × String)) : Except Error Source := do
+  let (ops, trees) ← readTrees text files
+  let src ← trees.foldlM (init := { ops }) addItem
   let (_, lib) ← readProgram prelude' [] (fun n => List.lookup n files)
   let lib ← lib.foldlM addItem {}
   -- 組み込みの節は、位置を持たない
@@ -214,10 +219,14 @@ def parseSource (text : String) (files : List (String × String)) : Except Error
     fun c => { c with head := c.head.strip, body := c.body.map Term.strip }
   return { src with program := src.program ++ extra }
 
-def load (path : String) : IO Source := do
+/-- ファイルと、`#use` で使うファイルの中身。 -/
+def readFiles (path : String) : IO (String × List (String × String)) := do
   let text ← IO.FS.readFile path
   let dir := (System.FilePath.mk path).parent.getD "."
-  let files ← collectUsed [dir, "lib", "../lean-prolog/lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ text)
+  return (text, ← collectUsed [dir, "lib", "../lean-prolog/lib", "../lean-mixfix/lib"] [] ("#use prolog\n" ++ text))
+
+def load (path : String) : IO Source := do
+  let (text, files) ← readFiles path
   match parseSource text files with
   | .ok s => return s
   | .error e => throw (IO.userError s!"{path}:{e}")

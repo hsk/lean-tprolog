@@ -1,6 +1,7 @@
 import Prolog.Load
 import Prolog.Explain
 import Prolog.Det
+import Prolog.Swi
 
 /-!
 # `lprolog` の本体
@@ -16,17 +17,30 @@ abbrev Runner := Program → Query → Nat → Bool → List (String × String) 
 /-- 問い合わせをまとめて先に実行する関数。答えの出なかったもの（`none`）は `Runner` で実行する。 -/
 abbrev Batch := Program → Array Query → IO (Array (Option Result))
 
-/-- ファイルの節を読み、`?-` の問い合わせと `:-` の指示を順に実行する。戻り値は終了コード。
-指示は 1 回だけ実行し、`write` の出力だけを出す。失敗した時は、わけを標準エラーに出す。 -/
-def runFile (run : Runner) (tracing quiet : Bool) (path : String) (batch : Batch := fun _ _ => return #[]) : IO UInt32 := do
-  let src ← load path
+/-- モードと決定性の宣言を調べる。 -/
+def hasErrors (path : String) (src : Source) : IO Bool := do
   let mut bad := false
   for c in src.program do
     if let .error e := checkClause src.modes c then
       IO.eprintln s!"{path}:{e}"; bad := true
   for e in checkDet src.modes src.dets src.program do
     IO.eprintln s!"{path}:{e}"; bad := true
-  if bad then return 1
+  return bad
+
+/-- `--swi`: SWI-Prolog のソースを標準出力に出す。`-q` なら、問い合わせを付けない。 -/
+def swiFile (quiet : Bool) (path : String) : IO UInt32 := do
+  let src ← load path
+  if ← hasErrors path src then return 1
+  let (text, files) ← readFiles path
+  let (_, trees) ← IO.ofExcept ((readTrees text files).mapError fun e => IO.userError s!"{path}:{e}")
+  IO.print ((Swi.write path src trees).text !quiet)
+  return 0
+
+/-- ファイルの節を読み、`?-` の問い合わせと `:-` の指示を順に実行する。戻り値は終了コード。
+指示は 1 回だけ実行し、`write` の出力だけを出す。失敗した時は、わけを標準エラーに出す。 -/
+def runFile (run : Runner) (tracing quiet : Bool) (path : String) (batch : Batch := fun _ _ => return #[]) : IO UInt32 := do
+  let src ← load path
+  if ← hasErrors path src then return 1
   let ops := src.ops
   let mut failed := false
   -- `assertz` などの書き換えは、後の問い合わせに残る
@@ -70,14 +84,16 @@ def runFile (run : Runner) (tracing quiet : Bool) (path : String) (batch : Batch
       for line in why do IO.println s!"    {line}"
   return if failed then 1 else 0
 
-/-- `lprolog` の入り口。`flags` は、`-t` と `-q` のほかに使えるフラグ。 -/
+/-- `lprolog` の入り口。`flags` は、`-t`、`-q`、`--swi` のほかに使えるフラグ。 -/
 def cli (flags : List String) (run : List String → Runner) (args : List String)
     (batch : List String → Batch := fun _ _ _ => return #[]) : IO UInt32 := do
-  let flags := ["-t", "-q"] ++ flags
+  let flags := ["-t", "-q", "--swi"] ++ flags
   let (opts, paths) := args.partition flags.contains
   let [path] := paths
     | IO.eprintln s!"使い方: lprolog {" ".intercalate (flags.map (s!"[{·}]"))} ファイル"; return 2
-  try runFile (run opts) (opts.contains "-t") (opts.contains "-q") path (batch opts)
+  try
+    if opts.contains "--swi" then swiFile (opts.contains "-q") path else
+      runFile (run opts) (opts.contains "-t") (opts.contains "-q") path (batch opts)
   catch e => IO.eprintln e.toString; return 1
 
 end Prolog

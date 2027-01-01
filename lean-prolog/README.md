@@ -9,6 +9,7 @@ lake test
 lake build PrologProofs
 lake exe lprolog examples/eval.mf     # このフォルダで実行する
 lake exe lprolog -t examples/eval.mf  # 呼んだゴールを順に表示する
+lake exe lprolog --swi examples/eval.mf > eval.pl  # 普通の Prolog（SWI-Prolog）に書き出す。`swipl eval.pl` で動く
 lake exe lprolog -q examples/eval.mf  # 出力（write と writeln）だけを出す。普通のプログラムとして使うとき
 ```
 
@@ -46,6 +47,24 @@ add[succ[M], N, succ[R]] :- add[M, N, R]
 - `assertz` などの書き換えは、後の問い合わせに残る
 - 単一化は出現検査をする
 - 深さ優先で、節は書いた順。答えは 10 個まで、歩数は 1000000 まで
+
+## 普通の Prolog への書き出し
+
+`lprolog --swi 例.mf` は、SWI-Prolog で動くソースを標準出力に出す（`Prolog/Swi.lean`）。問い合わせも付き、`swipl` で読むと答えを 10 個まで表示する。`-q` を足すと節だけになる。
+
+```
+E ⊢ E1 ⇓ I1   E ⊢ E2 ⇓ I2          % E-Plus
+I is I1 + I2                         eval(E, E1 + E2, I) :-
+------------------------- E-Plus         eval(E, E1, I1),
+E ⊢ E1 + E2 ⇓ I                          eval(E, E2, I2),
+                                         I is I1 + I2.
+```
+
+- 演算子の形には名前を付ける（`_⊢_⇓_` は `eval`、`if_then_else_` は `if_then_else`）。知らない記号や、名前が重なる時は `'_⊗_'` のように形を引用符で囲む。付けた名前の一覧は、先頭のコメントに出る
+- SWI-Prolog が定義し直させない述語（`length/2` など）と重なる名前には、後ろに `_` を付ける
+- 出現検査をする設定（`occurs_check`）を先頭に置く。`/` は `//`、`%` は負にならない余り、`when` は `( -> ; )` に直す
+- `lake test` が、例とテストの答えを SWI-Prolog の答えと見比べる（`swipl` がある時だけ）。書き出しの正しさは証明していない
+- 違いが残る所: `write` の表示（`f[a]` でなく `f(a)`）、`throw` した項の中の変数（SWI-Prolog は写す）、`atom[[]]`（SWI-Prolog では偽）、`!=` の両側に変数が残る時（lean-prolog はエラー）、変数に入れた式の中の `/`（SWI-Prolog では小数になりうる）、プログラム自身が組み立ててから呼ぶ条件分岐や計算
 
 ## 実行の仕組み
 

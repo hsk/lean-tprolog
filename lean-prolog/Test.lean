@@ -98,6 +98,49 @@ def errors : List (String × String × String) := [
 
 def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 
+/-- `--swi` の書き出しを SWI-Prolog で動かして、答えを見比べる。違いを返す。 -/
+def swiCheck (name text : String) (files : List (String × String)) : IO (List String) := do
+  let .ok src := parseSource text files | return [s!"{name}: 読めない"]
+  let .ok (_, trees) := readTrees text files | return [s!"{name}: 読めない"]
+  let out := Swi.write name src trees
+  let mut db := src.program
+  let mut expected := []
+  for (q, i) in src.queries.zipIdx do
+    let r := runQuery db q (limit := if q.directive then 1 else 10)
+    db := r.db
+    let shown := (List.range q.names.length).filter fun j => q.names[j]! != "_"
+    -- 打ち切った問い合わせは見比べない
+    unless r.truncated do
+      expected := expected ++ [(i, if r.error.isSome then none
+        else some (r.answers.map fun (_, vals) => shown.map fun j => vals[j]!))]
+  IO.FS.withTempFile fun h path => do
+    h.putStr (out.program ++ out.queries ++ Swi.checker out.env expected); h.flush
+    let r ← IO.Process.output { cmd := "swipl", args := #["-q", "-l", path.toString, "-g", "halt"] }
+    let bad := (r.stdout.splitOn "\n").filter (·.startsWith "違う")
+    let done := has r.stdout "済み"
+    return (bad ++ (if done then [] else ["最後まで動かない"]) ++ (if r.stderr.isEmpty then [] else [r.stderr])).map (s!"{name}: {·}")
+
+
+/-- 書き出しで間違えやすいもの。 -/
+def swiCases : List (String × String) := [
+  ("括弧と優先順位", "p[X] :- X = (1 - (2 - 3)) * 4\n?- p[X]\n?- X is (1 - (2 - 3)) * 4 - 5 - 6\n?- X = [(a , b), (c | d)]"),
+  ("引き算と負の数", "?- X is 3 - -2\n?- X = -3\n?- X is - (2 + 3)"),
+  ("割り算と余り", "?- X is -7 / 2\n?- X is -7 % 3\n?- X is 7 % (0 - 3)\n?- X is 7 // 2\n?- X = a / b"),
+  ("SWI が断る名前", "length[a, b]\nonce[x]\nfloat[1]\nclause[p, q]\n?- length[X, Y]\n?- once[X]\n?- float[X]\n?- clause[X, Y]"),
+  ("ライブラリと同じ名前", "plus[a, b, c]\napply[a, b, c]\nforall[z, z]\nwriteln[q, q]\n?- plus[X, Y, Z]\n?- apply[X, Y, Z]\n?- forall[X, Y]"),
+  ("引数の数が違う同じ名前", "f[1]\nf[1, 2]\n?- f[X]\n?- f[X, Y]"),
+  ("とびとびの節", "p[1]\nq[1]\np[2]\n?- p[X]"),
+  ("重なる演算子の名前", "#op 5 none _⇓_\n#op 15 right _=>_\n#op 15 right _→_\na ⇓ b\neval[c, d]\nt[(x => y), (x → y)]\n?- X ⇓ Y\n?- eval[X, Y]\n?- t[A, B]\n?- t[(A → B), C]"),
+  ("知らない記号の判断", "#op 5 none _⊗_\na ⊗ b\nc -> d\n?- X ⊗ Y\n?- X -> Y"),
+  ("変数の名前", "p[X', Γ, _] :- X' = Γ\n?- p[a, Γ, b]\n?- p[A', a, c]"),
+  ("文字列と名前", "?- \"abc\" = abc\n?- X = 'a\n?- X = [世界, \"it's\", \"a\\\\b\"]"),
+  ("条件分岐の入れ子", "s[X, Y] :- when X > 0 then (when X > 5 then Y = big else Y = small) else (Y = zero | Y = neg)\n?- s[9, Y]\n?- s[1, Y]\n?- s[0, Y]\n?- s[1, Y], ! | Y = no"),
+  ("否定とカット", "p[1]\np[2]\nq[X] :- p[X], \\+ (X = 1 | X = 3), !\n?- q[X]\n?- \\+ \\+ p[X]"),
+  ("revappend", "?- revappend[[a, b], [c], R]"),
+  ("数字の文字", "?- atomChars[12, L]\n?- atomChars[A, [x, 1]]\n?- atomChars[A, [1, 2]], B is A + 1"),
+  ("書き換える述語が変数", "p[1]\nadd[T] :- assertz[T]\n?- add[p[2]], p[X]\n?- retract[p[X]]\n?- p[X]"),
+  ("高階", "twice[F, X, Z] :- call[F, X, Y], call[F, Y, Z]\ninc[X, Y] :- Y is X + 1\n?- twice[inc, 1, R]\n?- maplist[twice[inc], [1, 2], R]")]
+
 def main : IO UInt32 := do
   let mut failures := 0
   for (name, body, expected) in cases do
@@ -157,5 +200,22 @@ def main : IO UInt32 := do
     unless r2.files == [("b", "xyz")] && r2.answers.length == 1 do
       failures := failures + 1; IO.println "失敗: writeFile"
   | .error e => failures := failures + 1; IO.println (toString e)
+  -- SWI-Prolog への書き出し（`swipl` がある時だけ）。打ち切りの例は、SWI では止まらないので除く
+  let hasSwi ← try (do let r ← IO.Process.output { cmd := "swipl", args := #["--version"] }; return r.exitCode == 0) catch _ => pure false
+  if hasSwi then
+    let examples ← (← System.FilePath.readDir "examples").toList.filterMapM fun f => do
+      if f.path.extension == some "mf" then return some (f.fileName, ← IO.FS.readFile f.path) else return none
+    let runnable := ["未定義", "計算できない", "捕まえられない例外", "出た後の catch は受けない"]
+    -- 「例外の値」だけは違う: SWI の throw は例外を写すので、中の変数が外とつながらない
+    let all := examples ++ (cases.filter (·.1 != "例外の値")).map (fun (n, b, _) => (n, "#use prolog\n" ++ b)) ++ swiCases ++
+      (errors.filter (runnable.contains ·.1)).map fun (n, b, _) => (n, "#use prolog\n" ++ b)
+    -- 4 つずつ同時に動かす
+    let tasks ← (List.range 4).mapM fun k => IO.asTask (prio := .dedicated) do
+      (all.zipIdx.filter (·.2 % 4 == k)).flatMapM fun ((n, b), _) => swiCheck n b files
+    for t in tasks do
+      for line in ← IO.ofExcept t.get do
+        failures := failures + 1; IO.println s!"失敗: SWI: {line}"
+    IO.println s!"SWI-Prolog と {all.length} 件を見比べた"
+  else IO.println "swipl がないので、SWI-Prolog との見比べは飛ばした"
   IO.println s!"{cases.length + errors.length + 7} 件中 {failures} 件が失敗"
   return if failures == 0 then 0 else 1
