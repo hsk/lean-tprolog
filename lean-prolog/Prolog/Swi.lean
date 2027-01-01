@@ -85,7 +85,8 @@ def Env.name (e : Env) (k : Key) : String := (e.names.lookup k).getD (defaultNam
 /-- 出てくる見出しに、重ならない名前を付ける。 -/
 def assign (defined used : List Key) : Env :=
   let isSym : Key → Bool | (.sym _, _) => true | _ => false
-  let fixed : Key → Bool | (.mix p, 2) => infixes.any (·.1 == p) || p == "[_|_]"
+  let fixed (k : Key) : Bool := match k with
+    | (.mix p, 2) => infixes.any (·.1 == p) || p == "[_|_]" || p == "_!=_"
     | (.mix p, _) => ["\\+_", "-_", "when_then_else_"].contains p
     | _ => false
   let keys := (used.filter isSym ++ used.filter (!isSym ·)).filter (!fixed ·)
