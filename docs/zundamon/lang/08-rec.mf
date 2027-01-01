@@ -1,0 +1,76 @@
+-- 第8話 再帰
+#use prolog
+#op 5 none _⊢_⇓_
+#op 10 none let_be_in_
+#op 10 none letrec_be_in_
+#op 10 none if_then_else_
+#op 12 none fun_↦_
+#op 80 left _$_
+
+integer[N]
+----------- 数
+E ⊢ N ⇓ N
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X + Y
+----------------------------------- 足す
+E ⊢ A + B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X - Y
+----------------------------------- 引く
+E ⊢ A - B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X * Y
+----------------------------------- 掛ける
+E ⊢ A * B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   Y != 0   V is X / Y
+-------------------------------------------- 割る
+E ⊢ A / B ⇓ V
+
+atom[X]   探す[X, E, V]
+------------------------ 変数
+E ⊢ X ⇓ V
+
+E ⊢ A ⇓ W   [X = W | E] ⊢ B ⇓ V
+-------------------------------- 名付け
+E ⊢ (let X be A in B) ⇓ V
+
+探す[X, [X = V | _], V]
+探す[X, [Y = _ | E], V] :- X != Y, 探す[X, E, V]
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   X < Y
+------------------------------ 小さい
+E ⊢ (A < B) ⇓ はい
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   X >= Y
+------------------------------- 小さくない
+E ⊢ (A < B) ⇓ いいえ
+
+E ⊢ C ⇓ はい   E ⊢ A ⇓ V
+---------------------------- もし
+E ⊢ (if C then A else B) ⇓ V
+
+E ⊢ C ⇓ いいえ   E ⊢ B ⇓ V
+---------------------------- でなければ
+E ⊢ (if C then A else B) ⇓ V
+
+E ⊢ (fun X ↦ B) ⇓ 関数[E, X, B]
+
+E ⊢ F ⇓ 関数[E2, X, B]   E ⊢ A ⇓ W   [X = W | E2] ⊢ B ⇓ V
+---------------------------------------------------------- 呼ぶ
+E ⊢ F $ A ⇓ V
+
+[F = 再帰[E, F, X, A] | E] ⊢ B ⇓ V
+------------------------------------ 再帰を名付け
+E ⊢ (letrec F be (fun X ↦ A) in B) ⇓ V
+
+E ⊢ G ⇓ 再帰[E2, F, X, B]   E ⊢ A ⇓ W
+[X = W, F = 再帰[E2, F, X, B] | E2] ⊢ B ⇓ V
+-------------------------------------------- 再帰を呼ぶ
+E ⊢ G $ A ⇓ V
+
+?- [] ⊢ (letrec f be (fun n ↦ (if n < 1 then 1 else n * (f $ (n - 1)))) in f $ 5) ⇓ V
+?- [] ⊢ (letrec f be (fun n ↦ (if n < 1 then 1 else n * (f $ (n - 1)))) in f $ 20) ⇓ V
+?- [] ⊢ (letrec fib be (fun n ↦ (if n < 2 then n else (fib $ (n - 1)) + (fib $ (n - 2)))) in fib $ 7) ⇓ V
+?- [] ⊢ (letrec f be (fun n ↦ (if n < 1 then 0 else n + (f $ (n - 1)))) in f $ 10) ⇓ V
+?- [] ⊢ (1 + (2 < 3)) ⇓ V

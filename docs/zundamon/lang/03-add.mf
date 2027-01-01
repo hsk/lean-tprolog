@@ -1,0 +1,16 @@
+-- 第3話 足し算を規則で
+#use prolog
+#op 5 none _と_で_
+
+z と N で N
+
+M と N で R
+------------------ 1つ増やす
+s[M] と N で s[R]
+
+?- s[s[z]] と s[z] で R
+?- s[z] と X で s[s[s[z]]]
+?- X と Y で s[s[z]]
+?- s[z] と s[z] で s[z]
+?- X と X で s[s[s[s[z]]]]
+?- s[s[z]] と X で s[z]

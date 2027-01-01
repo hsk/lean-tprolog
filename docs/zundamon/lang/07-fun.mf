@@ -1,0 +1,69 @@
+-- 第7話 関数
+#use prolog
+#op 5 none _⊢_⇓_
+#op 10 none let_be_in_
+#op 10 none if_then_else_
+#op 12 none fun_↦_
+#op 80 left _$_
+
+integer[N]
+----------- 数
+E ⊢ N ⇓ N
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X + Y
+----------------------------------- 足す
+E ⊢ A + B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X - Y
+----------------------------------- 引く
+E ⊢ A - B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X * Y
+----------------------------------- 掛ける
+E ⊢ A * B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   Y != 0   V is X / Y
+-------------------------------------------- 割る
+E ⊢ A / B ⇓ V
+
+atom[X]   探す[X, E, V]
+------------------------ 変数
+E ⊢ X ⇓ V
+
+E ⊢ A ⇓ W   [X = W | E] ⊢ B ⇓ V
+-------------------------------- 名付け
+E ⊢ (let X be A in B) ⇓ V
+
+探す[X, [X = V | _], V]
+探す[X, [Y = _ | E], V] :- X != Y, 探す[X, E, V]
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   X < Y
+------------------------------ 小さい
+E ⊢ (A < B) ⇓ はい
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   X >= Y
+------------------------------- 小さくない
+E ⊢ (A < B) ⇓ いいえ
+
+E ⊢ C ⇓ はい   E ⊢ A ⇓ V
+---------------------------- もし
+E ⊢ (if C then A else B) ⇓ V
+
+E ⊢ C ⇓ いいえ   E ⊢ B ⇓ V
+---------------------------- でなければ
+E ⊢ (if C then A else B) ⇓ V
+
+E ⊢ (fun X ↦ B) ⇓ 関数[E, X, B]
+
+E ⊢ F ⇓ 関数[E2, X, B]   E ⊢ A ⇓ W   [X = W | E2] ⊢ B ⇓ V
+---------------------------------------------------------- 呼ぶ
+E ⊢ F $ A ⇓ V
+
+?- [] ⊢ (fun x ↦ x + 1) ⇓ V
+?- [] ⊢ (let f be (fun x ↦ x + 1) in f $ 3) ⇓ V
+?- [] ⊢ (let a be 10 in (let f be (fun x ↦ x + a) in (let a be 99 in f $ 1))) ⇓ V
+?- [] ⊢ (let add be (fun x ↦ (fun y ↦ x + y)) in add $ 3 $ 4) ⇓ V
+?- [] ⊢ (let f be (fun n ↦ (if n < 1 then 1 else n * (f $ (n - 1)))) in f $ 5) ⇓ V
+?- [] ⊢ (let a be 10 in (fun x ↦ x + a)) ⇓ V
+?- [] ⊢ (let add be (fun x ↦ (fun y ↦ x + y)) in add $ 3) ⇓ V
+?- [] ⊢ (let twice be (fun f ↦ (fun x ↦ f $ (f $ x))) in twice $ (fun x ↦ x * 2) $ 3) ⇓ V

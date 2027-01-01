@@ -38,6 +38,25 @@
 | 12 | 証明はプログラム | 答えの探し方の記録が、証明になっている |
 | 13 | 型の付いた Prolog | 述語が動いて、証明にもなる |
 
+### 連載「言語を作る」（動画）
+
+Lean の電卓から始めて、lean-prolog で自分の言語を作る。1 話で新しいことは 1 つだけ、どの話も最後に何かが動く。5 話で小さい言語ができ、8 話で一区切り。前の話の「おまけの問題」の答えは、次の話の初めにある。
+
+| 話 | 作るもの | 新しいこと | 驚く所 | 台本とコード |
+| --- | --- | --- | --- | --- |
+| 1 | Lean の電卓 | 式は木 | 0 を掛けても 0 にならない | [calc.py](calc.py)、[calc.lean](calc.lean) |
+| 2 | もちの謎 | 知っていることを書いて、聞く | 解き方を書かないのに解ける | [ep02.py](lang/ep02.py)、[02-mochi.mf](lang/02-mochi.mf) |
+| 3 | 足し算を規則で | 横線の図の読み方 | 足し算を書いたら、引き算もできる | [ep03.py](lang/ep03.py)、[03-add.mf](lang/03-add.mf) |
+| 4 | 電卓をもう一度 | `#op` と規則 | 48 行が 17 行になる | [ep04.py](lang/ep04.py)、[04-calc.mf](lang/04-calc.mf) |
+| 5 | 変数（let） | 環境 | 名前を覚えるのは、メモを貼るだけ | [ep05.py](lang/ep05.py)、[05-let.mf](lang/05-let.mf) |
+| 6 | if | 同じ式に規則が 2 つ | 条件分岐は、規則を選ぶこと | [ep06.py](lang/ep06.py)、[06-if.mf](lang/06-if.mf) |
+| 7 | 関数 | クロージャ | 関数も、ただの値 | [ep07.py](lang/ep07.py)、[07-fun.mf](lang/07-fun.mf) |
+| 8 | 再帰 | 自分を呼ぶ | 規則 15 個で、階乗が動く | [ep08.py](lang/ep08.py)、[08-rec.mf](lang/08-rec.mf) |
+| 9 | 型検査 | 型の規則 | 検査を書いたら、型を当ててくれる | [ep09.py](lang/ep09.py)、[09-type.mf](lang/09-type.mf) |
+| 10 | Lean の中をのぞく | lean-prolog の作り | 言語を作る言語も、木と規則 | [ep10.py](lang/ep10.py)、[10-inside.mf](lang/10-inside.mf) |
+
+字幕は、台本の隣の `.srt`。動画は git に入れない（`zundamovie lang/ep02.py` で作る）。`python3 lang/ep02.py` で台本を確かめる。黒板の規則は `.mf` から、答えは `lprolog` の本物の出力から取っている（[kit.py](lang/kit.py)）。先に `cd lean-prolog && lake build` が要る。コードだけ動かすなら、lean-prolog で `lake exe lprolog ../docs/zundamon/lang/02-mochi.mf`。
+
 ### 番外編（動画）
 
 | 題材 | 台本 | 驚く所 |

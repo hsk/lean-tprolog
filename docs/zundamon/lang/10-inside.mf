@@ -1,0 +1,15 @@
+-- 第10話 lean-prolog の中をのぞく
+#use prolog
+#op 5 none _と_で_
+
+z と N で N
+
+M と N で R
+------------------ 1つ増やす
+s[M] と N で s[R]
+
+?- s[X] = s[z]
+?- f[X, b] = f[a, Y]
+?- f[X] = g[X]
+?- X = s[X]
+?- s[z] と X で s[s[z]]

@@ -1,0 +1,42 @@
+-- 第5話 変数
+#use prolog
+#op 5 none _⊢_⇓_
+#op 10 none let_be_in_
+
+integer[N]
+----------- 数
+E ⊢ N ⇓ N
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X + Y
+----------------------------------- 足す
+E ⊢ A + B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X - Y
+----------------------------------- 引く
+E ⊢ A - B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   V is X * Y
+----------------------------------- 掛ける
+E ⊢ A * B ⇓ V
+
+E ⊢ A ⇓ X   E ⊢ B ⇓ Y   Y != 0   V is X / Y
+-------------------------------------------- 割る
+E ⊢ A / B ⇓ V
+
+atom[X]   探す[X, E, V]
+------------------------ 変数
+E ⊢ X ⇓ V
+
+E ⊢ A ⇓ W   [X = W | E] ⊢ B ⇓ V
+-------------------------------- 名付け
+E ⊢ (let X be A in B) ⇓ V
+
+探す[X, [X = V | _], V]
+探す[X, [Y = _ | E], V] :- X != Y, 探す[X, E, V]
+
+?- [] ⊢ (let x be 3 in x * x + 1) ⇓ V
+?- [] ⊢ (let x be 1 in (let y be 2 in x + y)) ⇓ V
+?- [] ⊢ (let x be 1 in (let x be 2 in x)) ⇓ V
+?- [] ⊢ x + 1 ⇓ V
+?- [] ⊢ (let x be 1 in ((let x be 2 in x) + x)) ⇓ V
+?- [] ⊢ (let x be 2 in (let y be x + 1 in x * y)) ⇓ V
