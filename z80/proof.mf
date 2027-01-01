@@ -1,0 +1,46 @@
+-- z80.mf の定理。`z80gen --check proof.mf` で核が確かめる
+#import z80
+
+-- ■ 定理（核が確かめる）
+
+-- 書いた行は、同じ命令として読める
+writeTake :: D : A writes T upto U -> A takes T upto U
+writeTake[wrN[N], agN[N]]
+writeTake[wrI[N], agI[N]]
+writeTake[wrP[X], agP[X, xN[spR]]]
+writeTake[wrM[X], agMN[X]]
+writeTake[wrA, agA[xN[spR]]]
+writeTake[wrE[S], agE[xN[S]]]
+
+showRead :: D : I shows K -> I reads K
+showRead[sh0, rd0]
+showRead[sh1[A], rd1[B]] :- writeTake[A, B]
+showRead[sh2[B, A], rd2[A2, B2]] :- writeTake[A, A2], writeTake[B, B2]
+
+-- 命令として読めて、機械語 A になる行は、番地 P で組み立てると A になる（どんな記号の表 M の下でも）
+readLine :: M : tree, R : I reads op[O] · T, C : P |- I codes A before nil, F : after[P, A, P2] -> line[P, M, op[O] · T, P2, M, A]
+readLine[M, R, C, F, liI[R, C, F]]
+
+-- db の行も同じ
+dbLine :: M : tree, C : byte, F : after[P, C · nil, P2] -> line[P, M, db · num[w[o[0, 0, 0], C]] · nil, P2, M, C · nil]
+dbLine[M, o[X, Y, Z], F, liB[dbL[xN[spE], i8N], F]]
+
+-- だから、逆アセンブルした 1 行を組み立てると、一覧に出したバイト列になる
+unitLine :: M : tree, U : unit[P, B, T, A, K], F : after[P, A, P2] -> line[P, M, K, P2, M, A]
+unitLine[M, unI[C, C2, S], F, L] :- showRead[S, R], readLine[M, R, C2, F, L]
+unitLine[M, (unB : unit[P, C · T, T, A, K]), F, L] :- dbLine[M, C, F, L]
+
+-- 一覧 O の字句の行 L と、番地とバイト列 S
+type text[items, lines, segs]
+
+---------------- txE
+text[nil, nil, nil]
+
+text[O, L, S]
+---------------- txC
+text[d[P, A, K] · O, K · L, s[P, A] · S]
+
+-- 一覧の全体: 逆アセンブルした行をまとめて組み立てると、どの行も、一覧と同じ番地の同じバイト列になる
+disAsm :: M : tree, D : dis[P, B, O], X : text[O, L, S] -> layout[P, M, L, M, S]
+disAsm[M, diE, txE, loE]
+disAsm[M, diC[U, F, D], txC[X], loC[G, Y]] :- unitLine[M, U, F, G], disAsm[M, D, X, Y]

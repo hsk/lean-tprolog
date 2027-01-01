@@ -1,0 +1,10 @@
+name = "z80"
+defaultTargets = ["z80gen"]
+
+[[require]]
+name = "union-dependent"
+path = "../lean-union-dependent"
+
+[[lean_exe]]
+name = "z80gen"
+root = "Gen"

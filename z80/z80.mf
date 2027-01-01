@@ -1,0 +1,563 @@
+-- Z80 のアセンブラと逆アセンブラの本体。命令と機械語の対応は enc.mf。
+--
+--   asm[L, O]      字句の行の列 L を組み立てて、番地とバイト列の組の列 O にする
+--   dis[P, B, O]   番地 P から始まるバイト列 B を、番地とバイト列と字句の行の列 O にする
+--
+-- 逆アセンブラの行は shows で書く。shows の行は reads で読め、組み立てると元のバイト列になる（proof.mf の定理）。
+#import enc
+#op 20 none _reads_                      -- 命令 reads 字句の列
+#op 20 none _shows_                      -- 命令 shows 字句の列（逆アセンブラ用。式は数だけ）
+#op 20 none _writes_upto_                -- 引数 writes 字句の列 upto 残り
+#op 20 none _takes_upto_                 -- 引数 takes 字句の列 upto 残り
+#op 20 none _is_upto_                    -- 式 is 字句の列 upto 残り
+#op 20 none _|=_evalto_                  -- 表 |= 番地と式 evalto 値
+
+-- ■ 字句
+tok ::= op[mnem] | k[name] | equ | org | db | dw | ds | num[word] | sym[id] | open | shut | comma | colon | plus | minus | dollar
+toks ::= nil | tok · toks
+lines ::= nil | toks · lines
+
+-- ■ 式。足し算と引き算だけで、左から読む
+type stops[toks]                         -- 式の終わりに来てよいもの
+
+---------------- spE
+stops[nil]
+
+---------------- spR
+stops[shut · T]
+
+---------------- spC
+stops[comma · T]
+
+type term[rexp, toks, toks]
+
+---------------- tmN
+term[lit[W], num[W] · T, T]
+
+---------------- tmS
+term[sym[N], sym[N] · T, T]
+
+---------------- tmH
+term[here, dollar · T, T]
+
+term[R, T, U]
+---------------- tmM
+term[dif[lit[w[o[0, 0, 0], o[0, 0, 0]]], R], minus · T, U]
+
+type more[rexp, rexp, toks, toks]        -- 読んだ所まで、全体、字句、残り
+
+stops[T]
+---------------- moE
+more[R, R, T, T]
+
+term[R2, T, U]   more[sum[R, R2], X, U, V]
+---------------- moP
+more[R, X, plus · T, V]
+
+term[R2, T, U]   more[dif[R, R2], X, U, V]
+---------------- moM
+more[R, X, minus · T, V]
+
+type exp is toks upto toks
+
+stops[T]
+---------------- xN
+num[W] is num[W] · T upto T
+
+term[R, T, U]   more[sum[lit[W], R], X, U, V]
+---------------- xP
+ref[X] is num[W] · plus · T upto V
+
+term[R, T, U]   more[dif[lit[W], R], X, U, V]
+---------------- xM
+ref[X] is num[W] · minus · T upto V
+
+more[sym[N], X, T, V]
+---------------- xS
+ref[X] is sym[N] · T upto V
+
+more[here, X, T, V]
+---------------- xH
+ref[X] is dollar · T upto V
+
+term[R, T, U]   more[dif[lit[w[o[0, 0, 0], o[0, 0, 0]]], R], X, U, V]
+---------------- xU
+ref[X] is minus · T upto V
+
+-- ■ 引数
+type named[name]
+
+---------------- nmB
+named[b]
+
+---------------- nmC
+named[c]
+
+---------------- nmD
+named[d]
+
+---------------- nmE
+named[e]
+
+---------------- nmH
+named[h]
+
+---------------- nmL
+named[l]
+
+---------------- nmA
+named[a]
+
+---------------- nmHl
+named[hl]
+
+---------------- nmIx
+named[ix]
+
+---------------- nmIy
+named[iy]
+
+---------------- nmBc
+named[bc]
+
+---------------- nmDe
+named[de]
+
+---------------- nmSp
+named[sp]
+
+---------------- nmNz
+named[nz]
+
+---------------- nmZ
+named[z]
+
+---------------- nmNc
+named[nc]
+
+---------------- nmPo
+named[po]
+
+---------------- nmPe
+named[pe]
+
+---------------- nmP
+named[p]
+
+---------------- nmM
+named[m]
+
+---------------- nmAf
+named[af]
+
+---------------- nmAfx
+named[afx]
+
+---------------- nmI
+named[i]
+
+---------------- nmR
+named[r]
+
+type index[ixy]
+
+---------------- ixX
+index[ix]
+
+---------------- ixY
+index[iy]
+
+type one[rexp]                           -- ix - 1 の後ろは 1 項だけ（ix - a + b を取り違えないため）
+
+---------------- onS
+one[sym[N]]
+
+---------------- onH
+one[here]
+
+type arg takes toks upto toks
+
+named[N]
+---------------- agN
+N takes k[N] · T upto T
+
+named[N]
+---------------- agI
+at[N] takes open · k[N] · shut · T upto T
+
+index[X]   E is T upto shut · U
+---------------- agP
+at[ip[X, E]] takes open · k[X] · plus · T upto U
+
+index[X]
+---------------- agMN
+at[im[X, num[W]]] takes open · k[X] · minus · num[W] · shut · U upto U
+
+index[X]   term[R, T, shut · U]   one[R]
+---------------- agMR
+at[im[X, ref[R]]] takes open · k[X] · minus · T upto U
+
+E is T upto shut · U
+---------------- agA
+at[E] takes open · T upto U
+
+E is T upto U
+---------------- agE
+E takes T upto U
+
+-- ■ 命令の行
+type inst reads toks
+
+---------------- rd0
+n0[O] reads op[O] · nil
+
+A takes T upto nil
+---------------- rd1
+n1[O, A] reads op[O] · T
+
+A takes T upto comma · U
+B takes U upto nil
+---------------- rd2
+n2[O, A, B] reads op[O] · T
+
+-- ■ 命令を行に書く
+type arg writes toks upto toks
+
+named[N]
+---------------- wrN
+N writes k[N] · T upto T
+
+named[N]
+---------------- wrI
+at[N] writes open · k[N] · shut · T upto T
+
+index[X]
+---------------- wrP
+at[ip[X, num[W]]] writes open · k[X] · plus · num[W] · shut · T upto T
+
+index[X]
+---------------- wrM
+at[im[X, num[W]]] writes open · k[X] · minus · num[W] · shut · T upto T
+
+---------------- wrA
+at[num[W]] writes open · num[W] · shut · T upto T
+
+stops[T]
+---------------- wrE
+num[W] writes num[W] · T upto T
+
+type inst shows toks
+
+---------------- sh0
+n0[O] shows op[O] · nil
+
+A writes T upto nil
+---------------- sh1
+n1[O, A] shows op[O] · T
+
+B writes U upto nil
+A writes T upto comma · U
+---------------- sh2
+n2[O, A, B] shows op[O] · T
+
+-- ■ 記号の表。名前の番号の 2 進の桁で枝分かれする木
+slot ::= none | some[word]
+tree ::= leaf | node[slot, tree, tree]
+
+type insert[tree, id, word, tree]        -- 同じ名前を 2 度は入れられない
+
+---------------- insE
+insert[leaf, e, V, node[some[V], leaf, leaf]]
+
+insert[leaf, N, V, T]
+---------------- ins0
+insert[leaf, i0[N], V, node[none, T, leaf]]
+
+insert[leaf, N, V, T]
+---------------- ins1
+insert[leaf, i1[N], V, node[none, leaf, T]]
+
+---------------- insN
+insert[node[none, L, R], e, V, node[some[V], L, R]]
+
+insert[L, N, V, T]
+---------------- insL
+insert[node[S, L, R], i0[N], V, node[S, T, R]]
+
+insert[R, N, V, T]
+---------------- insR
+insert[node[S, L, R], i1[N], V, node[S, L, T]]
+
+type find[tree, id, word]
+
+---------------- fiE
+find[node[some[V], L, R], e, V]
+
+find[L, N, V]
+---------------- fi0
+find[node[S, L, R], i0[N], V]
+
+find[R, N, V]
+---------------- fi1
+find[node[S, L, R], i1[N], V]
+
+-- ■ 式の値（16 ビット。あふれは捨てる）
+loc ::= pc[word, rexp]
+type tree |= loc evalto word
+
+---------------- evH
+M |= pc[P, here] evalto P
+
+---------------- evL
+M |= pc[P, lit[W]] evalto W
+
+find[M, N, W]
+---------------- evS
+M |= pc[P, sym[N]] evalto W
+
+M |= pc[P, A] evalto X   M |= pc[P, B] evalto Y   add16[X, Y, 0, W, C]
+---------------- evA
+M |= pc[P, sum[A, B]] evalto W
+
+M |= pc[P, A] evalto X   M |= pc[P, B] evalto Y   sub16[X, Y, W]
+---------------- evD
+M |= pc[P, dif[A, B]] evalto W
+
+type value[tree, word, exp, word]
+
+---------------- vaN
+value[M, P, num[W], W]
+
+M |= pc[P, R] evalto W
+---------------- vaR
+value[M, P, ref[R], W]
+
+-- ■ 番地を進める
+type up[oct, half, oct, half]            -- 桁に繰り上がりを足す
+
+---------------- up00
+up[0, 0, 0, 0]
+
+---------------- up10
+up[1, 0, 1, 0]
+
+---------------- up20
+up[2, 0, 2, 0]
+
+---------------- up30
+up[3, 0, 3, 0]
+
+---------------- up40
+up[4, 0, 4, 0]
+
+---------------- up50
+up[5, 0, 5, 0]
+
+---------------- up60
+up[6, 0, 6, 0]
+
+---------------- up70
+up[7, 0, 7, 0]
+
+---------------- up01
+up[0, 1, 1, 0]
+
+---------------- up11
+up[1, 1, 2, 0]
+
+---------------- up21
+up[2, 1, 3, 0]
+
+---------------- up31
+up[3, 1, 4, 0]
+
+---------------- up41
+up[4, 1, 5, 0]
+
+---------------- up51
+up[5, 1, 6, 0]
+
+---------------- up61
+up[6, 1, 7, 0]
+
+---------------- up71
+up[7, 1, 0, 1]
+
+type step[word, word]                    -- 1 番地進む
+
+up[Z, 1, Z2, C0]   up[Y, C0, Y2, C1]   add2[X, 0, C1, X2, C2]
+up[F, C2, F2, C3]   up[G, C3, G2, C4]   add2[H, 0, C4, H2, C5]
+---------------- st
+step[w[o[H, G, F], o[X, Y, Z]], w[o[H2, G2, F2], o[X2, Y2, Z2]]]
+
+type after[word, code, word]
+
+---------------- afE
+after[P, nil, P]
+
+step[P, P1]   after[P1, B, P2]
+---------------- afC
+after[P, C · B, P2]
+
+-- ■ 1 回目: 行ごとに、番地を決めて機械語にする。まだ決まらないバイトは式のまま残す
+type values[toks, code]                  -- db の並び
+
+E is T upto nil   imm8[E, C]
+---------------- dbL
+values[T, C · nil]
+
+E is T upto comma · U   imm8[E, C]   values[U, B]
+---------------- dbM
+values[T, C · B]
+
+type words[toks, code]                   -- dw の並び
+
+E is T upto nil   imm16[E, L, H]
+---------------- dwL
+words[T, L · H · nil]
+
+E is T upto comma · U   imm16[E, L, H]   words[U, B]
+---------------- dwM
+words[T, L · H · B]
+
+type zeros[word, code]                   -- ds n
+
+---------------- zeE
+zeros[w[o[0, 0, 0], o[0, 0, 0]], nil]
+
+add16[w[o[3, 7, 7], o[3, 7, 7]], W, 0, W2, 1]   zeros[W2, B]
+---------------- zeS
+zeros[W, o[0, 0, 0] · B]
+
+type line[word, tree, toks, word, tree, code]
+
+---------------- liE
+line[P, M, nil, P, M, nil]
+
+insert[M, N, P, M2]
+---------------- liL
+line[P, M, sym[N] · colon · nil, P, M2, nil]
+
+E is T upto nil   value[M, P, E, W]   insert[M, N, W, M2]
+---------------- liQ
+line[P, M, sym[N] · equ · T, P, M2, nil]
+
+E is T upto nil   value[M, P, E, W]
+---------------- liO
+line[P, M, org · T, W, M, nil]
+
+values[T, B]   after[P, B, P2]
+---------------- liB
+line[P, M, db · T, P2, M, B]
+
+words[T, B]   after[P, B, P2]
+---------------- liW
+line[P, M, dw · T, P2, M, B]
+
+E is T upto nil   value[M, P, E, W]   zeros[W, B]   add16[P, W, 0, P2, C]
+---------------- liS
+line[P, M, ds · T, P2, M, B]
+
+I reads op[O] · T   P |- I codes B before nil   after[P, B, P2]
+---------------- liI
+line[P, M, op[O] · T, P2, M, B]
+
+-- 置き場: 番地とその行の機械語
+seg ::= s[word, code]
+segs ::= nil | seg · segs
+
+type layout[word, tree, lines, tree, segs]
+
+---------------- loE
+layout[P, M, nil, M, nil]
+
+line[P, M, L, P2, M2, B]   layout[P2, M2, T, M3, O]
+---------------- loC
+layout[P, M, L · T, M3, s[P, B] · O]
+
+-- ■ 2 回目: 残した式を、できあがった記号の表で決める
+type fits[word, byte]                    -- 8 ビットに入る: 0〜255 か、-128〜-1
+
+---------------- ftP
+fits[w[o[0, 0, 0], B], B]
+
+high[X]
+---------------- ftN
+fits[w[o[3, 7, 7], o[X, Y, Z]], o[X, Y, Z]]
+
+type fix[tree, word, cell, byte]
+
+---------------- fxB
+fix[M, P, o[X, Y, Z], o[X, Y, Z]]
+
+M |= pc[P, R] evalto W   fits[W, B]
+---------------- fxV
+fix[M, P, b8[R], B]
+
+M |= pc[P, R] evalto w[H, L]
+---------------- fxL
+fix[M, P, lo[R], L]
+
+M |= pc[P, R] evalto w[H, L]
+---------------- fxH
+fix[M, P, hi[R], H]
+
+M |= pc[P, R] evalto W   reach[P, B, W]
+---------------- fxJ
+fix[M, P, rel[R], B]
+
+M |= pc[P, R] evalto w[H, B]   sext[B, H]
+---------------- fxP
+fix[M, P, dp[R], B]
+
+M |= pc[P, dif[lit[w[o[0, 0, 0], o[0, 0, 0]]], R]] evalto w[H, B]   sext[B, H]
+---------------- fxN
+fix[M, P, dn[R], B]
+
+type link[tree, word, code, code]
+
+---------------- lkE
+link[M, P, nil, nil]
+
+fix[M, P, C, B]   link[M, P, T, U]
+---------------- lkC
+link[M, P, C · T, B · U]
+
+type linkall[tree, segs, segs]
+
+---------------- laE
+linkall[M, nil, nil]
+
+link[M, P, B, B2]   linkall[M, T, U]
+---------------- laC
+linkall[M, s[P, B] · T, s[P, B2] · U]
+
+type asm[lines, segs]
+
+layout[w[o[0, 0, 0], o[0, 0, 0]], leaf, L, M, O]   linkall[M, O, O2]
+---------------- asmAll
+asm[L, O2]
+
+-- ■ 逆アセンブル。規則の順に試すので、1 つ目の答えは「命令として読める所は命令、だめなら db」
+item ::= d[word, code, toks]
+items ::= nil | item · items
+
+type unit[word, code, code, code, toks]  -- 番地、機械語、残り、読んだ分、字句
+
+-- 読んだ分のバイト列は、もう一度組み立てて得る
+P |- I codes B before T   P |- I codes A before nil   I shows op[O] · K
+---------------- unI
+unit[P, B, T, A, op[O] · K]
+
+C : byte
+---------------- unB
+unit[P, C · T, T, C · nil, db · num[w[o[0, 0, 0], C]] · nil]
+
+type dis[word, code, items]
+
+---------------- diE
+dis[P, nil, nil]
+
+unit[P, C · B, T, A, K]   after[P, A, P2]   dis[P2, T, O]
+---------------- diC
+dis[P, C · B, d[P, A, K] · O]

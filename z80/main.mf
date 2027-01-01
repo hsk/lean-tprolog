@@ -1,0 +1,15 @@
+-- C にする入口。問い合わせ 1 つが C の関数 1 つになる（z80gen）。
+-- 名前が In で始まる変数は入力で、実行の時に front.c が値を置く。最後の _ は導出（作らない）。
+#import z80
+
+-- 0: 組み立てる
+?- asm[InLines, O, _]
+
+-- 1: 逆アセンブルする
+?- dis[InAddr, InBytes, O, _]
+
+-- 2: 1 行だけ（asm が失敗した時に、どの行かを調べる）
+?- line[InAddr, InTable, InLine, P, M, B, _]
+
+-- 3: 1 行分の式を決める（同じ）
+?- link[InTable, InAddr, InCode, B, _]

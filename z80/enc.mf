@@ -1,0 +1,827 @@
+-- Z80 の命令と機械語の対応。1 つの判断を、前向きに使えばアセンブラ、逆向きに使えば逆アセンブラになる。
+--
+-- バイトは 8 進の 3 桁 o[X, Y, Z] で書く（0x3E は o[0, 7, 6]）。Z80 の命令表はこの桁で分かれていて、
+-- 「Y 桁目がレジスタの番号」のように読める。桁の型（rc など）が違えば、命令は重ならない。
+#use udep
+#op 40 right _·_                         -- 列
+#op 20 none _plain_before_               -- HL を使わない命令
+#op 20 none _via_gives_before_           -- HL を使う命令。IX、IY を前置すると、HL の所がそれになる
+#op 20 none _|-_codes_before_            -- 命令全体。番地 |- 命令 codes 機械語 before 続き
+
+-- ■ 数
+
+q ::= 0 | 1 | 2 | 3
+oct ::= 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+byte ::= o[q, oct, oct]
+word ::= w[byte, byte]                   -- 上位、下位
+
+-- ■ 式。数か、リンクの時に値が決まる式
+id ::= e | i0[id] | i1[id]               -- 名前の番号（2 進、下の桁から）
+rexp ::= here | sym[id] | lit[word] | sum[rexp, rexp] | dif[rexp, rexp]
+exp ::= num[word] | ref[rexp]
+
+-- 機械語の 1 マス。まだ値の決まらないバイトは、どう決めるかを書いておく
+cell ::= byte
+  | b8[rexp] | lo[rexp] | hi[rexp]       -- 8 ビットの値、16 ビットの値の下位と上位
+  | rel[rexp]                            -- 相対ジャンプの距離
+  | dp[rexp] | dn[rexp]                  -- (ix + 式)、(ix - 式) の距離
+code ::= nil | cell · code
+
+-- ■ 命令。i2[ld, a, at[hl]] は ld a,(hl)
+r8 ::= b | c | d | e | h | l | a
+ixy ::= ix | iy
+idx ::= hl | ixy
+pair ::= bc | de | sp
+cond ::= nz | z | nc | c | po | pe | p | m
+name ::= r8 | idx | pair | nz | z | nc | po | pe | p | m | af | afx | i | r   -- 条件の c は r8 にある
+disp ::= ip[ixy, exp] | im[ixy, exp]     -- ix + 式、ix - 式
+inner ::= name | exp | disp
+arg ::= name | exp | at[inner]
+alu ::= add | adc | sub | sbc | and | xor | or | cp
+rot ::= rlc | rrc | rl | rr | sla | sra | srl
+bitop ::= bit | res | set
+-- 命令の名前。同じ名前が 2 度出ないように並べる（重なる union は、部分型の検査が指数的に遅くなる）
+mnem ::= alu | rot | bitop | ld | ex | inc | dec | push | pop | jp | jr | djnz | call | ret | rst | im | in | out
+  | nop | rlca | rrca | rla | rra | daa | cpl | scf | ccf | halt | exx | di | ei | neg | retn | reti | rrd | rld
+  | ldi | cpi | ini | outi | ldd | cpd | ind | outd | ldir | cpir | inir | otir | lddr | cpdr | indr | otdr
+inst ::= n0[mnem] | n1[mnem, arg] | n2[mnem, arg, arg]   -- どの引数と組めるかは、下の規則が決める
+
+-- ■ 桁の型
+rc ::= 0 | 1 | 2 | 3 | 4 | 5 | 7         -- レジスタの番号。6 は (hl)
+ev ::= 0 | 2 | 6                         -- bc de sp。4 は hl
+od ::= 1 | 3 | 7
+jc ::= 4 | 5 | 6 | 7
+half ::= 0 | 1
+neghalf ::= 2 | 3
+rtc ::= 0 | 1 | 2 | 3 | 4 | 5 | 7        -- 6 は非公式の sll
+bx ::= 1 | 2 | 3
+bk ::= 4 | 5 | 6 | 7
+
+-- ■ 番号
+
+type reg[r8, rc]
+
+---------------- rB
+reg[b, 0]
+
+---------------- rC
+reg[c, 1]
+
+---------------- rD
+reg[d, 2]
+
+---------------- rE
+reg[e, 3]
+
+---------------- rH
+reg[h, 4]
+
+---------------- rL
+reg[l, 5]
+
+---------------- rA
+reg[a, 7]
+
+-- 16 ビットのレジスタ。偶数と奇数の番号を使い分ける（ld bc,nn は 0、add hl,bc は 1）
+type rp[pair, ev, od]
+
+---------------- pBC
+rp[bc, 0, 1]
+
+---------------- pDE
+rp[de, 2, 3]
+
+---------------- pSP
+rp[sp, 6, 7]
+
+-- push と pop は sp の代わりに af
+type qq[name, ev]
+
+---------------- qBC
+qq[bc, 0]
+
+---------------- qDE
+qq[de, 2]
+
+---------------- qAF
+qq[af, 6]
+
+type cc[cond, oct]
+
+---------------- cNZ
+cc[nz, 0]
+
+---------------- cZ
+cc[z, 1]
+
+---------------- cNC
+cc[nc, 2]
+
+---------------- cC
+cc[c, 3]
+
+---------------- cPO
+cc[po, 4]
+
+---------------- cPE
+cc[pe, 5]
+
+---------------- cP
+cc[p, 6]
+
+---------------- cM
+cc[m, 7]
+
+type jcc[cond, jc]
+
+---------------- jNZ
+jcc[nz, 4]
+
+---------------- jZ
+jcc[z, 5]
+
+---------------- jNC
+jcc[nc, 6]
+
+---------------- jC
+jcc[c, 7]
+
+-- ■ 番地の計算。8 進の 1 桁を 2 進の 3 桁にして、全加算器でつなぐ
+
+type bits[oct, half, half, half]
+
+---------------- bi0
+bits[0, 0, 0, 0]
+
+---------------- bi1
+bits[1, 0, 0, 1]
+
+---------------- bi2
+bits[2, 0, 1, 0]
+
+---------------- bi3
+bits[3, 0, 1, 1]
+
+---------------- bi4
+bits[4, 1, 0, 0]
+
+---------------- bi5
+bits[5, 1, 0, 1]
+
+---------------- bi6
+bits[6, 1, 1, 0]
+
+---------------- bi7
+bits[7, 1, 1, 1]
+
+type fa[half, half, half, half, half]           -- A + B + 繰り上がり = 和、繰り上がり
+
+---------------- fa0
+fa[0, 0, 0, 0, 0]
+
+---------------- fa1
+fa[0, 0, 1, 1, 0]
+
+---------------- fa2
+fa[0, 1, 0, 1, 0]
+
+---------------- fa3
+fa[0, 1, 1, 0, 1]
+
+---------------- fa4
+fa[1, 0, 0, 1, 0]
+
+---------------- fa5
+fa[1, 0, 1, 0, 1]
+
+---------------- fa6
+fa[1, 1, 0, 0, 1]
+
+---------------- fa7
+fa[1, 1, 1, 1, 1]
+
+type add3[oct, oct, half, oct, half]
+
+bits[A, A2, A1, A0]
+bits[B, B2, B1, B0]
+fa[A0, B0, C, S0, C1]
+fa[A1, B1, C1, S1, C2]
+fa[A2, B2, C2, S2, F]
+bits[S, S2, S1, S0]
+---------------- ad3
+add3[A, B, C, S, F]
+
+type add2[q, q, half, q, half]
+
+bits[A, 0, A1, A0]
+bits[B, 0, B1, B0]
+fa[A0, B0, C, S0, C1]
+fa[A1, B1, C1, S1, F]
+bits[S, 0, S1, S0]
+---------------- ad2
+add2[A, B, C, S, F]
+
+type add8[byte, byte, half, byte, half]
+
+add3[A0, B0, C, S0, C1]
+add3[A1, B1, C1, S1, C2]
+add2[A2, B2, C2, S2, F]
+---------------- ad8
+add8[o[A2, A1, A0], o[B2, B1, B0], C, o[S2, S1, S0], F]
+
+type add16[word, word, half, word, half]
+
+add8[AL, BL, C, SL, C1]
+add8[AH, BH, C1, SH, F]
+---------------- ad16
+add16[w[AH, AL], w[BH, BL], C, w[SH, SL], F]
+
+type sub16[word, word, word]             -- A - B = S。A = S + B になる S を下の桁から探す
+
+add16[B, S, 0, A, C]
+---------------- su16
+sub16[A, B, S]
+
+-- 負の数を 16 ビットに広げた時の上位のバイト
+
+type sext[byte, byte]
+
+---------------- sx0
+sext[o[0, Y, Z], o[0, 0, 0]]
+
+---------------- sx1
+sext[o[1, Y, Z], o[0, 0, 0]]
+
+---------------- sx2
+sext[o[2, Y, Z], o[3, 7, 7]]
+
+---------------- sx3
+sext[o[3, Y, Z], o[3, 7, 7]]
+
+-- 番地 P の 2 バイトの命令から、距離 B で T に届く
+
+type reach[word, byte, word]
+
+add16[w[o[0, 0, 0], o[0, 0, 2]], P, 0, w[PH, PL], K]
+add8[PL, B, 0, TL, C]
+sext[B, SH]
+add8[PH, SH, C, TH, F]
+---------------- rea
+reach[P, B, w[TH, TL]]
+
+-- ■ 引数のバイト。決まった数か、リンクの時に決まる式
+
+type imm8[exp, cell]
+
+---------------- i8N
+imm8[num[w[o[0, 0, 0], o[X, Y, Z]]], o[X, Y, Z]]
+
+---------------- i8R
+imm8[ref[R], b8[R]]
+
+type imm16[exp, cell, cell]                     -- 下位、上位
+
+---------------- i16N
+imm16[num[w[H, L]], L, H]
+
+---------------- i16R
+imm16[ref[R], lo[R], hi[R]]
+
+type dist[disp, ixy, cell]                      -- ix + 0〜127、ix - 1〜128
+
+X : half
+low[X]
+---------------- dP
+dist[ip[R, num[w[o[0, 0, 0], o[X, Y, Z]]]], R, o[X, Y, Z]]
+
+X : neghalf
+high[X]
+add8[o[X, Y, Z], N, 0, o[0, 0, 0], 1]
+---------------- dN
+dist[im[R, num[w[o[0, 0, 0], N]]], R, o[X, Y, Z]]
+
+---------------- dPR
+dist[ip[R, ref[E]], R, dp[E]]
+
+---------------- dNR
+dist[im[R, ref[E]], R, dn[E]]
+
+type low[q]
+
+---------------- lw0
+low[0]
+
+---------------- lw1
+low[1]
+
+type high[q]
+
+---------------- hg2
+high[2]
+
+---------------- hg3
+high[3]
+
+-- (hl) か (ix + d)。T の前に、あれば距離を置く
+
+type mem[arg, idx, code, code]
+
+---------------- mHL
+mem[at[hl], hl, T, T]
+
+dist[D, ix, C]
+---------------- mIX
+mem[at[D], ix, T, C · T]
+
+dist[D, iy, C]
+---------------- mIY
+mem[at[D], iy, T, C · T]
+
+type alu2[alu, oct]                      -- add a,X のように a も書くもの
+
+---------------- alAdd
+alu2[add, 0]
+
+---------------- alAdc
+alu2[adc, 1]
+
+---------------- alSbc
+alu2[sbc, 3]
+
+type alu1[alu, oct]                      -- sub X のように X だけ書くもの
+
+---------------- alSub
+alu1[sub, 2]
+
+---------------- alAnd
+alu1[and, 4]
+
+---------------- alXor
+alu1[xor, 5]
+
+---------------- alOr
+alu1[or, 6]
+
+---------------- alCp
+alu1[cp, 7]
+
+type rot8[rot, rtc]
+
+---------------- roRlc
+rot8[rlc, 0]
+
+---------------- roRrc
+rot8[rrc, 1]
+
+---------------- roRl
+rot8[rl, 2]
+
+---------------- roRr
+rot8[rr, 3]
+
+---------------- roSla
+rot8[sla, 4]
+
+---------------- roSra
+rot8[sra, 5]
+
+---------------- roSrl
+rot8[srl, 7]
+
+type bit8[bitop, bx]
+
+---------------- boBit
+bit8[bit, 1]
+
+---------------- boRes
+bit8[res, 2]
+
+---------------- boSet
+bit8[set, 3]
+
+type step8[mnem, bk]                             -- inc r は 4、dec r は 5
+
+---------------- stI
+step8[inc, 4]
+
+---------------- stD
+step8[dec, 5]
+
+-- ■ HL を使わない命令
+
+type inst plain code before code
+
+---------------- zNop
+n0[nop] plain o[0, 0, 0] · T before T
+
+---------------- zRlca
+n0[rlca] plain o[0, 0, 7] · T before T
+
+---------------- zRrca
+n0[rrca] plain o[0, 1, 7] · T before T
+
+---------------- zRla
+n0[rla] plain o[0, 2, 7] · T before T
+
+---------------- zRra
+n0[rra] plain o[0, 3, 7] · T before T
+
+---------------- zDaa
+n0[daa] plain o[0, 4, 7] · T before T
+
+---------------- zCpl
+n0[cpl] plain o[0, 5, 7] · T before T
+
+---------------- zScf
+n0[scf] plain o[0, 6, 7] · T before T
+
+---------------- zCcf
+n0[ccf] plain o[0, 7, 7] · T before T
+
+---------------- zHalt
+n0[halt] plain o[1, 6, 6] · T before T
+
+---------------- zRet
+n0[ret] plain o[3, 1, 1] · T before T
+
+---------------- zExx
+n0[exx] plain o[3, 3, 1] · T before T
+
+---------------- zDi
+n0[di] plain o[3, 6, 3] · T before T
+
+---------------- zEi
+n0[ei] plain o[3, 7, 3] · T before T
+
+---------------- zNeg
+n0[neg] plain o[3, 5, 5] · o[1, 0, 4] · T before T
+
+---------------- zRetn
+n0[retn] plain o[3, 5, 5] · o[1, 0, 5] · T before T
+
+---------------- zReti
+n0[reti] plain o[3, 5, 5] · o[1, 1, 5] · T before T
+
+---------------- zRrd
+n0[rrd] plain o[3, 5, 5] · o[1, 4, 7] · T before T
+
+---------------- zRld
+n0[rld] plain o[3, 5, 5] · o[1, 5, 7] · T before T
+
+---------------- zLdi
+n0[ldi] plain o[3, 5, 5] · o[2, 4, 0] · T before T
+
+---------------- zCpi
+n0[cpi] plain o[3, 5, 5] · o[2, 4, 1] · T before T
+
+---------------- zIni
+n0[ini] plain o[3, 5, 5] · o[2, 4, 2] · T before T
+
+---------------- zOuti
+n0[outi] plain o[3, 5, 5] · o[2, 4, 3] · T before T
+
+---------------- zLdd
+n0[ldd] plain o[3, 5, 5] · o[2, 5, 0] · T before T
+
+---------------- zCpd
+n0[cpd] plain o[3, 5, 5] · o[2, 5, 1] · T before T
+
+---------------- zInd
+n0[ind] plain o[3, 5, 5] · o[2, 5, 2] · T before T
+
+---------------- zOutd
+n0[outd] plain o[3, 5, 5] · o[2, 5, 3] · T before T
+
+---------------- zLdir
+n0[ldir] plain o[3, 5, 5] · o[2, 6, 0] · T before T
+
+---------------- zCpir
+n0[cpir] plain o[3, 5, 5] · o[2, 6, 1] · T before T
+
+---------------- zInir
+n0[inir] plain o[3, 5, 5] · o[2, 6, 2] · T before T
+
+---------------- zOtir
+n0[otir] plain o[3, 5, 5] · o[2, 6, 3] · T before T
+
+---------------- zLddr
+n0[lddr] plain o[3, 5, 5] · o[2, 7, 0] · T before T
+
+---------------- zCpdr
+n0[cpdr] plain o[3, 5, 5] · o[2, 7, 1] · T before T
+
+---------------- zIndr
+n0[indr] plain o[3, 5, 5] · o[2, 7, 2] · T before T
+
+---------------- zOtdr
+n0[otdr] plain o[3, 5, 5] · o[2, 7, 3] · T before T
+
+---------------- exAF
+n2[ex, af, afx] plain o[0, 1, 0] · T before T
+
+---------------- exDE
+n2[ex, de, hl] plain o[3, 5, 3] · T before T
+
+rp[R, P, Q]
+imm16[E, L, H]
+---------------- ldRP
+n2[ld, R, E] plain o[0, P, 1] · L · H · T before T
+
+---------------- stBC
+n2[ld, at[bc], a] plain o[0, 0, 2] · T before T
+
+---------------- stDE
+n2[ld, at[de], a] plain o[0, 2, 2] · T before T
+
+---------------- ldBC
+n2[ld, a, at[bc]] plain o[0, 1, 2] · T before T
+
+---------------- ldDE
+n2[ld, a, at[de]] plain o[0, 3, 2] · T before T
+
+imm16[E, L, H]
+---------------- stAN
+n2[ld, at[E], a] plain o[0, 6, 2] · L · H · T before T
+
+imm16[E, L, H]
+---------------- ldAN
+n2[ld, a, at[E]] plain o[0, 7, 2] · L · H · T before T
+
+rp[R, P, Q]
+---------------- incRP
+n1[inc, R] plain o[0, P, 3] · T before T
+
+rp[R, P, Q]
+---------------- decRP
+n1[dec, R] plain o[0, Q, 3] · T before T
+
+reg[R, D]
+step8[O, K]
+---------------- stepR
+n1[O, R] plain o[0, D, K] · T before T
+
+reg[R, D]
+imm8[E, C]
+---------------- ldRN
+n2[ld, R, E] plain o[0, D, 6] · C · T before T
+
+reg[R, D]
+reg[R2, S]
+---------------- ldRR
+n2[ld, R, R2] plain o[1, D, S] · T before T
+
+alu2[O, A]
+reg[R, D]
+---------------- aluR2
+n2[O, a, R] plain o[2, A, D] · T before T
+
+alu1[O, A]
+reg[R, D]
+---------------- aluR1
+n1[O, R] plain o[2, A, D] · T before T
+
+alu2[O, A]
+imm8[E, C]
+---------------- aluN2
+n2[O, a, E] plain o[3, A, 6] · C · T before T
+
+alu1[O, A]
+imm8[E, C]
+---------------- aluN1
+n1[O, E] plain o[3, A, 6] · C · T before T
+
+cc[K, Y]
+---------------- retC
+n1[ret, K] plain o[3, Y, 0] · T before T
+
+qq[R, P]
+---------------- popQ
+n1[pop, R] plain o[3, P, 1] · T before T
+
+qq[R, P]
+---------------- pushQ
+n1[push, R] plain o[3, P, 5] · T before T
+
+cc[K, Y]
+imm16[E, L, H]
+---------------- jpC
+n2[jp, K, E] plain o[3, Y, 2] · L · H · T before T
+
+imm16[E, L, H]
+---------------- jpN
+n1[jp, E] plain o[3, 0, 3] · L · H · T before T
+
+cc[K, Y]
+imm16[E, L, H]
+---------------- callC
+n2[call, K, E] plain o[3, Y, 4] · L · H · T before T
+
+imm16[E, L, H]
+---------------- callN
+n1[call, E] plain o[3, 1, 5] · L · H · T before T
+
+imm8[E, C]
+---------------- outN
+n2[out, at[E], a] plain o[3, 2, 3] · C · T before T
+
+imm8[E, C]
+---------------- inN
+n2[in, a, at[E]] plain o[3, 3, 3] · C · T before T
+
+---------------- rstN
+n1[rst, num[w[o[0, 0, 0], o[0, Y, 0]]]] plain o[3, Y, 7] · T before T
+
+rot8[O, Y]
+reg[R, D]
+---------------- rotR
+n1[O, R] plain o[3, 1, 3] · o[0, Y, D] · T before T
+
+bit8[O, X]
+reg[R, D]
+---------------- bitR
+n2[O, num[w[o[0, 0, 0], o[0, 0, Y]]], R] plain o[3, 1, 3] · o[X, Y, D] · T before T
+
+reg[R, D]
+---------------- inC
+n2[in, R, at[c]] plain o[3, 5, 5] · o[1, D, 0] · T before T
+
+reg[R, D]
+---------------- outC
+n2[out, at[c], R] plain o[3, 5, 5] · o[1, D, 1] · T before T
+
+rp[R, P, Q]
+---------------- sbcHL
+n2[sbc, hl, R] plain o[3, 5, 5] · o[1, P, 2] · T before T
+
+rp[R, P, Q]
+---------------- adcHL
+n2[adc, hl, R] plain o[3, 5, 5] · o[1, Q, 2] · T before T
+
+---------------- sbcHH
+n2[sbc, hl, hl] plain o[3, 5, 5] · o[1, 4, 2] · T before T
+
+---------------- adcHH
+n2[adc, hl, hl] plain o[3, 5, 5] · o[1, 5, 2] · T before T
+
+rp[R, P, Q]
+imm16[E, L, H]
+---------------- stRP
+n2[ld, at[E], R] plain o[3, 5, 5] · o[1, P, 3] · L · H · T before T
+
+rp[R, P, Q]
+imm16[E, L, H]
+---------------- ldRPN
+n2[ld, R, at[E]] plain o[3, 5, 5] · o[1, Q, 3] · L · H · T before T
+
+---------------- im0
+n1[im, num[w[o[0, 0, 0], o[0, 0, 0]]]] plain o[3, 5, 5] · o[1, 0, 6] · T before T
+
+---------------- im1
+n1[im, num[w[o[0, 0, 0], o[0, 0, 1]]]] plain o[3, 5, 5] · o[1, 2, 6] · T before T
+
+---------------- im2
+n1[im, num[w[o[0, 0, 0], o[0, 0, 2]]]] plain o[3, 5, 5] · o[1, 3, 6] · T before T
+
+---------------- ldIA
+n2[ld, i, a] plain o[3, 5, 5] · o[1, 0, 7] · T before T
+
+---------------- ldRA
+n2[ld, r, a] plain o[3, 5, 5] · o[1, 1, 7] · T before T
+
+---------------- ldAI
+n2[ld, a, i] plain o[3, 5, 5] · o[1, 2, 7] · T before T
+
+---------------- ldAR
+n2[ld, a, r] plain o[3, 5, 5] · o[1, 3, 7] · T before T
+
+-- ■ HL を使う命令。H は hl か ix か iy
+
+type inst via idx gives code before code
+
+imm16[E, L, W]
+---------------- hLdN
+n2[ld, H, E] via H gives o[0, 4, 1] · L · W · T before T
+
+---------------- hInc
+n1[inc, H] via H gives o[0, 4, 3] · T before T
+
+---------------- hDec
+n1[dec, H] via H gives o[0, 5, 3] · T before T
+
+---------------- hPush
+n1[push, H] via H gives o[3, 4, 5] · T before T
+
+---------------- hPop
+n1[pop, H] via H gives o[3, 4, 1] · T before T
+
+rp[R, P, Q]
+---------------- hAdd
+n2[add, H, R] via H gives o[0, Q, 1] · T before T
+
+---------------- hAddH
+n2[add, H, H] via H gives o[0, 5, 1] · T before T
+
+imm16[E, L, W]
+---------------- hSt
+n2[ld, at[E], H] via H gives o[0, 4, 2] · L · W · T before T
+
+imm16[E, L, W]
+---------------- hLd
+n2[ld, H, at[E]] via H gives o[0, 5, 2] · L · W · T before T
+
+---------------- hJp
+n1[jp, at[H]] via H gives o[3, 5, 1] · T before T
+
+---------------- hEx
+n2[ex, at[sp], H] via H gives o[3, 4, 3] · T before T
+
+---------------- hSp
+n2[ld, sp, H] via H gives o[3, 7, 1] · T before T
+
+reg[R, D]
+mem[M, H, T, U]
+---------------- hLdRM
+n2[ld, R, M] via H gives o[1, D, 6] · U before T
+
+reg[R, D]
+mem[M, H, T, U]
+---------------- hLdMR
+n2[ld, M, R] via H gives o[1, 6, D] · U before T
+
+imm8[E, C]
+---------------- hLdMN
+n2[ld, at[hl], E] via hl gives o[0, 6, 6] · C · T before T
+
+dist[D, X, K]
+imm8[E, C]
+---------------- hLdXN
+n2[ld, at[D], E] via X gives o[0, 6, 6] · K · C · T before T
+
+step8[O, K]
+mem[M, H, T, U]
+---------------- hStep
+n1[O, M] via H gives o[0, 6, K] · U before T
+
+alu2[O, A]
+mem[M, H, T, U]
+---------------- hAlu2
+n2[O, a, M] via H gives o[2, A, 6] · U before T
+
+alu1[O, A]
+mem[M, H, T, U]
+---------------- hAlu1
+n1[O, M] via H gives o[2, A, 6] · U before T
+
+rot8[O, Y]
+mem[M, H, o[0, Y, 6] · T, U]
+---------------- hRot
+n1[O, M] via H gives o[3, 1, 3] · U before T
+
+bit8[O, X]
+mem[M, H, o[X, Y, 6] · T, U]
+---------------- hBit
+n2[O, num[w[o[0, 0, 0], o[0, 0, Y]]], M] via H gives o[3, 1, 3] · U before T
+
+-- ■ 命令全体
+
+type word |- inst codes code before code
+
+I plain B before T
+---------------- ePlain
+P |- I codes B before T
+
+I via hl gives B before T
+---------------- eHL
+P |- I codes B before T
+
+I via ix gives B before T
+---------------- eIX
+P |- I codes o[3, 3, 5] · B before T
+
+I via iy gives B before T
+---------------- eIY
+P |- I codes o[3, 7, 5] · B before T
+
+-- 相対ジャンプの行き先は番地で書く
+
+type target[word, exp, cell]
+
+reach[P, o[X, Y, Z], T]
+---------------- tgN
+target[P, num[T], o[X, Y, Z]]
+
+---------------- tgR
+target[P, ref[E], rel[E]]
+
+target[P, E, C]
+---------------- eJr
+P |- n1[jr, E] codes o[0, 3, 0] · C · T before T
+
+jcc[K, Y]
+target[P, E, C]
+---------------- eJrC
+P |- n2[jr, K, E] codes o[0, Y, 0] · C · T before T
+
+target[P, E, C]
+---------------- eDjnz
+P |- n1[djnz, E] codes o[0, 2, 0] · C · T before T

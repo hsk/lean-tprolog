@@ -42,6 +42,7 @@ run lean-twelf ok lean-twelf lake build Twelf ltwelf test
 run lean-union-dependent ok lean-union-dependent lake build UDep ludep test mercbench mercgen UDepProofs
 run lean-union-dependent-fp ok lean-union-dependent-fp lake build Fp lfp test FpProofs
 run lean-union-dependent-fast-mercury ok lean-union-dependent-fast-mercury lake build
+run z80 ok z80 ./build.sh
 
 # ビルドした実行ファイルを直接走らせるので、同時に走らせてよい
 echo "== テストと例（同時に $jobs 本）"
@@ -61,6 +62,7 @@ bin=.lake/build/bin
            lean-union-poly lean-union-poly-prover lean-twelf lean-union-dependent lean-union-dependent-fp; do
     echo "$d/test ok $d $bin/test"
   done
+  echo "z80/test ok z80 python3 test.py"
   t=../docs/tutorial
   for f in add1 add2 hello calc; do echo "tutorial/$f ok lean-prolog $bin/lprolog $t/$f.mf"; done
   # ほかのフォルダから呼んでも `lib` が見つかること
