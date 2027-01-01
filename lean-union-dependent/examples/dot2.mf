@@ -1,0 +1,885 @@
+-- DOT を、規則で書いて動かす 2: 見えなくなる名前を、型から消す
+--
+-- dot.mf と違う所は「■ 名前を消す」と、規則 sLet と、その定理と、最後の例だけ
+--   dot.mf は、let[n, .., n dot zero] の型が n ∙ rep になると、n が外から見えないので断っていた
+--   ここでは、n ∙ rep を上限に置き換えてから外に出す（Scala 3 の TypeOps.avoid と同じ考え方）
+--   消した型が元の型の上にあること（upOk）と、名前が残っていないこと（upAbsent）を証明した
+--   まだ完全ではない: 間の型を思いつく必要がある部分型は、今も断る（最後の例。Scala 3 も断る）
+--   Scala 3 と違い、名前が rec[..] の中に残る時は any にする（中身は分からなくなる）
+--
+--
+-- もと: Amin, Grütter, Odersky, Rompf, Stucki, The Essence of Dependent Object Types（WadlerFest 2016）
+-- 要点: オブジェクトは、値だけでなく型もメンバーに持つ。`x∙A` は「x の中の型 A」で、型が値の名前に依存する。
+--
+--   Scala 3                               ここ
+--   trait { type T >: S <: U }            T in S to U
+--   trait { type T }                      T in nothing to any
+--   trait { val get: S }                  get ∷ S
+--   x.T（パス依存型）                     x ∙ T
+--   A & B                                 A ∧ B
+--   (x: S) => T（T に x が出てよい）      all[x, S, T]
+--   trait { c => .. }（自分を指す型）     rec[c, ..]
+--   new { i => .. }                       new[i, 型, 定義]
+--
+-- 規則は 2 組ある
+--   論文の規則     G ⊢ S <: T、 G ⊩ t ∈ T      推移律や Sub があり、そのまま探索すると止まらない
+--   検査する規則   G |- S ⊑ T、 G ||- t ⇒ T、 G |= t ⇐ T    動かすのはこちら。通れば論文の規則でも型が付く（定理 subOk、synthOk、checkOk）
+--   検査する規則は、論文の規則で付く型のすべてを見つけるわけではない
+-- 値の計算に型は使わない。DOT そのものの型の安全性は、ここでは証明していない（論文に Coq の証明がある）
+--
+-- 論文と変えた所
+--   結果が見えるように、数 lit[..] と suc[x] と型 num を足した
+--   計算は、let を積み上げる書き換えではなく、環境を使う大ステップで書いた
+--   束縛の名前の付け替えは、名前がぶつかる時には規則がない（型が付かないだけで、間違いにはならない）。例では名前を変えておく
+#use udep
+#op 60 none _∙_                          -- x.A（型のメンバー）
+#op 60 none _dot_                        -- x.a（値のメンバー）
+#op 60 none _app_                        -- x y
+#op 45 none _in_to_                      -- 型のメンバー A : S..U
+#op 45 none _∷_                          -- 値のメンバー a : T
+#op 40 right _∧_
+#op 45 none _:=_                         -- 値の定義
+#op 45 none _==_                         -- 型の定義
+#op 40 right _and_
+#op 42 none _is_
+#op 42 none _↦_
+#op 38 right _&&_
+#op 30 none _⊢_<:_                       -- 論文の部分型
+#op 30 none _⊩_∈_                        -- 論文の型付け
+#op 30 none _|-_⊑_                       -- 検査: 部分型
+#op 30 none _||-_⇒_                      -- 検査: 型を求める
+#op 30 none _|=_⇐_                       -- 検査: 型に合うか
+#op 30 none _⇓_gives_                    -- 計算
+#op 30 none _runs_as_
+#op 30 none _unlike_
+#op 30 none _differs_
+
+nat ::= z | s[nat]
+-- 変数の名前
+nm ::= a | b | c | d | f | g | h | i | k | m | n | o | p | q | r
+-- 値のメンバーの名前、型のメンバーの名前
+lab ::= zero | inc | get | val
+tlab ::= elem | rep
+
+ty ::= any | nothing | num | nm ∙ tlab | lab ∷ ty | tlab in ty to ty | ty ∧ ty | rec[nm, ty] | all[nm, ty, ty]
+
+-- 項。途中の値には let で名前を付ける（論文と同じ）
+lit ::= lit[nat]
+tm ::= nm | lit | suc[nm] | nm dot lab | nm app nm | lam[nm, ty, tm] | new[nm, ty, defs] | let[nm, tm, tm]
+defs ::= lab := tm | tlab == ty | defs and defs
+
+bind ::= nm is ty
+tenv ::= none | bind && tenv
+
+-- ■ 名前が違うこと（番号を付けて比べる）
+
+type nat differs nat
+
+---------------- dZS
+z differs s[N]
+
+---------------- dSZ
+s[N] differs z
+
+M differs N
+---------------- dSS
+s[M] differs s[N]
+
+type no[nm, nat]
+
+---------------- n0
+no[a, 0]
+
+---------------- n1
+no[b, 1]
+
+---------------- n2
+no[c, 2]
+
+---------------- n3
+no[d, 3]
+
+---------------- n4
+no[f, 4]
+
+---------------- n5
+no[g, 5]
+
+---------------- n6
+no[h, 6]
+
+---------------- n7
+no[i, 7]
+
+---------------- n8
+no[k, 8]
+
+---------------- n9
+no[m, 9]
+
+---------------- n10
+no[n, 10]
+
+---------------- n11
+no[o, 11]
+
+---------------- n12
+no[p, 12]
+
+---------------- n13
+no[q, 13]
+
+---------------- n14
+no[r, 14]
+
+
+type nm unlike nm
+
+no[X, I]   no[Y, J]   I differs J
+---------------- unl
+X unlike Y
+
+type lno[lab, nat]
+
+---------------- l0
+lno[zero, 0]
+
+---------------- l1
+lno[inc, 1]
+
+---------------- l2
+lno[get, 2]
+
+---------------- l3
+lno[val, 3]
+
+type tno[tlab, nat]
+
+---------------- t0
+tno[elem, 0]
+
+---------------- t1
+tno[rep, 1]
+
+-- ■ 補助: 型環境と名前
+
+type look[tenv, nm, ty]
+
+---------------- lHere
+look[X is T && G, X, T]
+
+X unlike Y   look[G, X, T]
+---------------- lNext
+look[Y is S && G, X, T]
+
+-- G に X がない
+type fresh[tenv, nm]
+
+---------------- fNone
+fresh[none, X]
+
+X unlike Y   fresh[G, X]
+---------------- fMore
+fresh[Y is S && G, X]
+
+-- T に X が出てこない
+type absent[nm, ty]
+
+---------------- aAny
+absent[X, any]
+
+---------------- aNothing
+absent[X, nothing]
+
+---------------- aNum
+absent[X, num]
+
+X unlike Y
+---------------- aSel
+absent[X, Y ∙ A]
+
+absent[X, T]
+---------------- aVal
+absent[X, L ∷ T]
+
+absent[X, S]   absent[X, U]
+---------------- aMem
+absent[X, A in S to U]
+
+absent[X, S]   absent[X, T]
+---------------- aAnd
+absent[X, S ∧ T]
+
+X unlike Y   absent[X, T]
+---------------- aRec
+absent[X, rec[Y, T]]
+
+X unlike Y   absent[X, S]   absent[X, T]
+---------------- aAll
+absent[X, all[Y, S, T]]
+
+-- ren[X, Y, T, R]: T の中の X を Y に替えると R
+type renN[nm, nm, nm, nm]
+
+---------------- nSame
+renN[X, Y, X, Y]
+
+Z unlike X
+---------------- nOther
+renN[X, Y, Z, Z]
+
+type ren[nm, nm, ty, ty]
+
+---------------- rAny
+ren[X, Y, any, any]
+
+---------------- rNothing
+ren[X, Y, nothing, nothing]
+
+---------------- rNum
+ren[X, Y, num, num]
+
+renN[X, Y, Z, W]
+---------------- rSel
+ren[X, Y, Z ∙ A, W ∙ A]
+
+ren[X, Y, T, R]
+---------------- rVal
+ren[X, Y, L ∷ T, L ∷ R]
+
+ren[X, Y, S, P]   ren[X, Y, U, Q]
+---------------- rMem
+ren[X, Y, A in S to U, A in P to Q]
+
+ren[X, Y, S, P]   ren[X, Y, T, Q]
+---------------- rAnd
+ren[X, Y, S ∧ T, P ∧ Q]
+
+---------------- rRecSame
+ren[X, Y, rec[X, T], rec[X, T]]
+
+Z unlike X   Z unlike Y   ren[X, Y, T, R]
+---------------- rRec
+ren[X, Y, rec[Z, T], rec[Z, R]]
+
+ren[X, Y, S, P]
+---------------- rAllSame
+ren[X, Y, all[X, S, T], all[X, P, T]]
+
+Z unlike X   Z unlike Y   ren[X, Y, S, P]   ren[X, Y, T, R]
+---------------- rAll
+ren[X, Y, all[Z, S, T], all[Z, P, R]]
+
+-- 定義の名前が重ならない
+type lacksL[defs, lab]
+
+lno[L, I]   lno[K, J]   I differs J
+---------------- kVal
+lacksL[K := E, L]
+
+---------------- kType
+lacksL[A == T, L]
+
+lacksL[D1, L]   lacksL[D2, L]
+---------------- kAnd
+lacksL[D1 and D2, L]
+
+type lacksT[defs, tlab]
+
+tno[A, I]   tno[B, J]   I differs J
+---------------- hType
+lacksT[B == T, A]
+
+---------------- hVal
+lacksT[L := E, A]
+
+lacksT[D1, A]   lacksT[D2, A]
+---------------- hAnd
+lacksT[D1 and D2, A]
+
+type disjoint[defs, defs]
+
+lacksL[D, L]
+---------------- jVal
+disjoint[L := E, D]
+
+lacksT[D, A]
+---------------- jType
+disjoint[A == T, D]
+
+disjoint[D1, D]   disjoint[D2, D]
+---------------- jAnd
+disjoint[D1 and D2, D]
+
+-- ■ 論文の規則（名前は p で始める）
+
+type tenv ⊢ ty <: ty
+type tenv ⊩ tm ∈ ty
+type defsHave[tenv, defs, ty]
+
+---------------- pTop
+G ⊢ T <: any
+
+---------------- pBot
+G ⊢ nothing <: T
+
+---------------- pRefl
+G ⊢ T <: T
+
+G ⊢ S <: T   G ⊢ T <: U
+---------------- pTrans
+G ⊢ S <: U
+
+---------------- pAnd1
+G ⊢ S ∧ T <: S
+
+---------------- pAnd2
+G ⊢ S ∧ T <: T
+
+G ⊢ S <: T   G ⊢ S <: U
+---------------- pSubAnd
+G ⊢ S <: T ∧ U
+
+G ⊢ S <: T
+---------------- pFld
+G ⊢ L ∷ S <: L ∷ T
+
+G ⊢ S2 <: S1   G ⊢ U1 <: U2
+---------------- pTyp
+G ⊢ A in S1 to U1 <: A in S2 to U2
+
+-- 型のメンバーは、下限と上限の間にある
+G ⊩ X ∈ A in S to U
+---------------- pSelLow
+G ⊢ S <: X ∙ A
+
+G ⊩ X ∈ A in S to U
+---------------- pSelHigh
+G ⊢ X ∙ A <: U
+
+fresh[G, X]   ren[Y, X, T2, T3]   G ⊢ S2 <: S1   X is S2 && G ⊢ T1 <: T3
+---------------- pAllSub
+G ⊢ all[X, S1, T1] <: all[Y, S2, T2]
+
+look[G, X, T]
+---------------- pVar
+G ⊩ X ∈ T
+
+fresh[G, X]   X is S && G ⊩ E ∈ T
+---------------- pAllI
+G ⊩ lam[X, S, E] ∈ all[X, S, T]
+
+-- 結果の型には、引数の名前が入る（依存型）
+G ⊩ X ∈ all[Z, S, T]   G ⊩ Y ∈ S   ren[Z, Y, T, R]
+---------------- pAllE
+G ⊩ X app Y ∈ R
+
+fresh[G, X]   defsHave[X is T && G, D, T]
+---------------- pObjI
+G ⊩ new[X, T, D] ∈ rec[X, T]
+
+G ⊩ X ∈ L ∷ T
+---------------- pObjE
+G ⊩ X dot L ∈ T
+
+fresh[G, X]   G ⊩ E ∈ T   X is T && G ⊩ F ∈ U   absent[X, U]
+---------------- pLet
+G ⊩ let[X, E, F] ∈ U
+
+-- X に付いた型なので、自分の名前 Z を X と読み替えてよい
+ren[Z, X, T, R]   G ⊩ X ∈ R
+---------------- pRecI
+G ⊩ X ∈ rec[Z, T]
+
+G ⊩ X ∈ rec[Z, T]   ren[Z, X, T, R]
+---------------- pRecE
+G ⊩ X ∈ R
+
+G ⊩ X ∈ S   G ⊩ X ∈ T   X : nm
+---------------- pAndI
+G ⊩ X ∈ S ∧ T
+
+G ⊩ E ∈ S   G ⊢ S <: T
+---------------- pSub
+G ⊩ E ∈ T
+
+---------------- pLit
+G ⊩ lit[N] ∈ num
+
+G ⊩ X ∈ num
+---------------- pSuc
+G ⊩ suc[X] ∈ num
+
+G ⊩ E ∈ T
+---------------- pDefVal
+defsHave[G, L := E, L ∷ T]
+
+---------------- pDefType
+defsHave[G, A == T, A in T to T]
+
+defsHave[G, D1, T1]   defsHave[G, D2, T2]   disjoint[D1, D2]
+---------------- pDefAnd
+defsHave[G, D1 and D2, T1 ∧ T2]
+
+-- ■ 検査する規則
+
+-- view[G, X, S, T]: X が S を持つなら、T も持つ（∧ をほどき、自分を指す型を開き、x∙A を上限に替える）
+type view[tenv, nm, ty, ty]
+type tenv |- ty ⊑ ty
+type tenv ||- tm ⇒ ty
+type tenv |= tm ⇐ ty
+type defsCheck[tenv, defs, ty]
+
+-- ■ 名前を消す
+-- up[G, X, T, R]:   R は X の出てこない型で、T <: R（上に広げる）
+-- down[G, X, T, R]: R は X の出てこない型で、R <: T（下に狭める。関数の引数と、型のメンバーの下限で要る）
+-- G には X の型も入っている
+
+-- T に X が出てくる（absent の反対。同じ答えを何度も出さないために使う）
+type has[nm, ty]
+
+---------------- qSel
+has[X, X ∙ A]
+
+has[X, T]
+---------------- qVal
+has[X, L ∷ T]
+
+has[X, S]
+---------------- qMem1
+has[X, A in S to U]
+
+absent[X, S]   has[X, U]
+---------------- qMem2
+has[X, A in S to U]
+
+has[X, S]
+---------------- qAnd1
+has[X, S ∧ T]
+
+absent[X, S]   has[X, T]
+---------------- qAnd2
+has[X, S ∧ T]
+
+X unlike Z   has[X, T]
+---------------- qRec
+has[X, rec[Z, T]]
+
+X unlike Z   has[X, S]
+---------------- qAll1
+has[X, all[Z, S, T]]
+
+X unlike Z   absent[X, S]   has[X, T]
+---------------- qAll2
+has[X, all[Z, S, T]]
+
+type up[tenv, nm, ty, ty]
+type down[tenv, nm, ty, ty]
+
+absent[X, T]
+---------------- oKeep
+up[G, X, T, T]
+
+look[G, X, T1]   view[G, X, T1, A in L to H]   up[G, X, H, R]
+---------------- oSel
+up[G, X, X ∙ A, R]
+
+has[X, T]   up[G, X, T, R]
+---------------- oVal
+up[G, X, L ∷ T, L ∷ R]
+
+has[X, A in S to U]   down[G, X, S, P]   up[G, X, U, Q]
+---------------- oMem
+up[G, X, A in S to U, A in P to Q]
+
+has[X, S ∧ T]   up[G, X, S, P]   up[G, X, T, Q]
+---------------- oAnd
+up[G, X, S ∧ T, P ∧ Q]
+
+has[X, rec[Z, T]]
+---------------- oRec
+up[G, X, rec[Z, T], any]
+
+has[X, all[Z, S, T]]   X unlike Z   fresh[G, Z]   down[G, X, S, P]   up[Z is P && G, X, T, Q]   ren[Z, Z, Q, Q]
+---------------- oAll
+up[G, X, all[Z, S, T], all[Z, P, Q]]
+
+absent[X, T]
+---------------- wKeep
+down[G, X, T, T]
+
+look[G, X, T1]   view[G, X, T1, A in L to H]   down[G, X, L, R]
+---------------- wSel
+down[G, X, X ∙ A, R]
+
+has[X, T]   down[G, X, T, R]
+---------------- wVal
+down[G, X, L ∷ T, L ∷ R]
+
+has[X, A in S to U]   up[G, X, S, P]   down[G, X, U, Q]
+---------------- wMem
+down[G, X, A in S to U, A in P to Q]
+
+has[X, S ∧ T]   down[G, X, S, P]   down[G, X, T, Q]
+---------------- wAnd
+down[G, X, S ∧ T, P ∧ Q]
+
+has[X, rec[Z, T]]
+---------------- wRec
+down[G, X, rec[Z, T], nothing]
+
+has[X, all[Z, S, T]]   X unlike Z   fresh[G, Z]   up[G, X, S, P]   down[Z is S && G, X, T, Q]   ren[Z, Z, T, T]
+---------------- wAll
+down[G, X, all[Z, S, T], all[Z, P, Q]]
+
+-- 型を求めてから比べる項。変数と let は、cView と cLet だけで調べる（同じ答えを何度も出さないため）
+type direct[tm]
+
+---------------- iLit
+direct[lit[N]]
+
+---------------- iSuc
+direct[suc[X]]
+
+---------------- iField
+direct[X dot L]
+
+---------------- iApp
+direct[X app Y]
+
+---------------- iLam
+direct[lam[X, S, E]]
+
+---------------- iNew
+direct[new[X, T, D]]
+
+---------------- vHere
+view[G, X, T, T]
+
+view[G, X, S, U]
+---------------- vLeft
+view[G, X, S ∧ T, U]
+
+view[G, X, T, U]
+---------------- vRight
+view[G, X, S ∧ T, U]
+
+ren[Z, X, T, R]   view[G, X, R, U]
+---------------- vRec
+view[G, X, rec[Z, T], U]
+
+look[G, Y, T1]   view[G, Y, T1, A in L to H]   view[G, X, H, U]
+---------------- vSel
+view[G, X, Y ∙ A, U]
+
+---------------- uAny
+G |- T ⊑ any
+
+---------------- uNothing
+G |- nothing ⊑ T
+
+---------------- uRefl
+G |- T ⊑ T
+
+G |- S ⊑ T   G |- S ⊑ U
+---------------- uAnd
+G |- S ⊑ T ∧ U
+
+G |- S ⊑ U
+---------------- uLeft
+G |- S ∧ T ⊑ U
+
+G |- T ⊑ U
+---------------- uRight
+G |- S ∧ T ⊑ U
+
+G |- S ⊑ T
+---------------- uVal
+G |- L ∷ S ⊑ L ∷ T
+
+G |- S2 ⊑ S1   G |- U1 ⊑ U2
+---------------- uMem
+G |- A in S1 to U1 ⊑ A in S2 to U2
+
+look[G, X, T1]   view[G, X, T1, A in L to H]   G |- H ⊑ T
+---------------- uHigh
+G |- X ∙ A ⊑ T
+
+look[G, X, T1]   view[G, X, T1, A in L to H]   G |- S ⊑ L
+---------------- uLow
+G |- S ⊑ X ∙ A
+
+fresh[G, X]   ren[Y, X, T2, T3]   G |- S2 ⊑ S1   X is S2 && G |- T1 ⊑ T3
+---------------- uAll
+G |- all[X, S1, T1] ⊑ all[Y, S2, T2]
+
+look[G, X, T]
+---------------- sVar
+G ||- X ⇒ T
+
+---------------- sLit
+G ||- lit[N] ⇒ num
+
+G |= X ⇐ num
+---------------- sSuc
+G ||- suc[X] ⇒ num
+
+look[G, X, T1]   view[G, X, T1, L ∷ T]
+---------------- sField
+G ||- X dot L ⇒ T
+
+look[G, X, T1]   view[G, X, T1, all[Z, S, T]]   G |= Y ⇐ S   ren[Z, Y, T, R]
+---------------- sApp
+G ||- X app Y ⇒ R
+
+fresh[G, X]   X is S && G ||- E ⇒ T
+---------------- sLam
+G ||- lam[X, S, E] ⇒ all[X, S, T]
+
+fresh[G, X]   defsCheck[X is T && G, D, T]
+---------------- sNew
+G ||- new[X, T, D] ⇒ rec[X, T]
+
+-- 外に出す型から X を消す（dot.mf では、X が残っていたら断っていた）
+fresh[G, X]   G ||- E ⇒ T   X is T && G ||- F ⇒ U   up[X is T && G, X, U, R]
+---------------- sLet
+G ||- let[X, E, F] ⇒ R
+
+look[G, X, T1]   view[G, X, T1, S]   G |- S ⊑ T
+---------------- cView
+G |= X ⇐ T
+
+look[G, X, T1]   G |= X ⇐ S   G |= X ⇐ T
+---------------- cAnd
+G |= X ⇐ S ∧ T
+
+look[G, X, T1]   ren[Z, X, T, R]   G |= X ⇐ R
+---------------- cRec
+G |= X ⇐ rec[Z, T]
+
+fresh[G, X]   X is S && G |= E ⇐ T
+---------------- cLam
+G |= lam[X, S, E] ⇐ all[X, S, T]
+
+fresh[G, X]   G ||- E ⇒ T   X is T && G |= F ⇐ U   absent[X, U]
+---------------- cLet
+G |= let[X, E, F] ⇐ U
+
+direct[E]   G ||- E ⇒ S   G |- S ⊑ T
+---------------- cSub
+G |= E ⇐ T
+
+G |= E ⇐ T
+---------------- eVal
+defsCheck[G, L := E, L ∷ T]
+
+---------------- eType
+defsCheck[G, A == T, A in T to T]
+
+defsCheck[G, D1, T1]   defsCheck[G, D2, T2]   disjoint[D1, D2]
+---------------- eAnd
+defsCheck[G, D1 and D2, T1 ∧ T2]
+
+-- ■ 計算（環境を使う大ステップ。型は見ない）
+
+-- 値は、数か、環境ごと閉じた関数か、環境ごと閉じたオブジェクト
+v ::= lit | fun[env, nm, tm] | obj[env, nm, defs]
+slot ::= nm ↦ v
+env ::= empty | slot && env
+
+type at[env, nm, v]
+
+---------------- atHere
+at[X ↦ V && H, X, V]
+
+X unlike Y   at[H, X, V]
+---------------- atNext
+at[Y ↦ W && H, X, V]
+
+type member[defs, lab, tm]
+
+---------------- mVal
+member[L := E, L, E]
+
+member[D1, L, E]
+---------------- mLeft
+member[D1 and D2, L, E]
+
+member[D2, L, E]
+---------------- mRight
+member[D1 and D2, L, E]
+
+type env ⇓ tm gives v
+
+at[H, X, V]
+---------------- gVar
+H ⇓ X gives V
+
+---------------- gLit
+H ⇓ lit[N] gives lit[N]
+
+at[H, X, lit[N]]
+---------------- gSuc
+H ⇓ suc[X] gives lit[s[N]]
+
+---------------- gLam
+H ⇓ lam[X, T, E] gives fun[H, X, E]
+
+---------------- gNew
+H ⇓ new[X, T, D] gives obj[H, X, D]
+
+at[H, X, fun[H2, Z, E]]   at[H, Y, W]   Z ↦ W && H2 ⇓ E gives V
+---------------- gApp
+H ⇓ X app Y gives V
+
+-- メンバーは、読まれた時に、自分自身を環境に入れて計算する
+at[H, X, obj[H2, Z, D]]   member[D, L, E]   Z ↦ obj[H2, Z, D] && H2 ⇓ E gives V
+---------------- gField
+H ⇓ X dot L gives V
+
+H ⇓ E gives W   X ↦ W && H ⇓ F gives V
+---------------- gLet
+H ⇓ let[X, E, F] gives V
+
+-- 検査を通してから動かす
+type tm runs v as ty
+
+none |= E ⇐ T   empty ⇓ E gives V
+---------------- program
+E runs V as T
+
+-- ■ 動かす
+
+-- 型のメンバーを引数に取る関数 = 多相の関数
+--   def f(k: { type Elem })(d: k.Elem): k.Elem = d
+--   val g = new { type Elem = Int };  f(g)(3)
+-- 結果の型 g ∙ elem は、g の中では num と同じなので、num として返せる
+?- let[f, lam[k, elem in nothing to any, lam[d, k ∙ elem, d]], let[g, new[i, elem in num to num, elem == num], let[h, f app g, let[n, lit[3], h app n]]]] runs V as num
+
+-- モジュール: 中身の型 rep を隠したカウンター
+--   trait Counter { c => type Rep; val zero: c.Rep; def inc(p: c.Rep): c.Rep; def get(q: c.Rep): Int }
+-- 使う側（関数 o）は rep が何かを知らないまま、2 回 inc して読む
+
+-- 実装 1: rep は num
+?- let[o, lam[m, rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep ∧ inc ∷ all[p, c ∙ rep, c ∙ rep] ∧ get ∷ all[q, c ∙ rep, num]], let[a, m dot zero, let[f, m dot inc, let[b, f app a, let[d, f app b, let[g, m dot get, g app d]]]]]], let[n, new[i, (rep in num to num) ∧ zero ∷ i ∙ rep ∧ inc ∷ all[p, i ∙ rep, i ∙ rep] ∧ get ∷ all[q, i ∙ rep, num], rep == num and zero := lit[0] and inc := lam[p, i ∙ rep, suc[p]] and get := lam[q, i ∙ rep, q]], o app n]] runs V as num
+
+-- 実装 2: rep は、数の入ったオブジェクト。使う側は同じ
+?- let[o, lam[m, rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep ∧ inc ∷ all[p, c ∙ rep, c ∙ rep] ∧ get ∷ all[q, c ∙ rep, num]], let[a, m dot zero, let[f, m dot inc, let[b, f app a, let[d, f app b, let[g, m dot get, g app d]]]]]], let[n, new[i, (rep in rec[r, val ∷ num] to rec[r, val ∷ num]) ∧ zero ∷ i ∙ rep ∧ inc ∷ all[p, i ∙ rep, i ∙ rep] ∧ get ∷ all[q, i ∙ rep, num], rep == rec[r, val ∷ num] and zero := let[h, new[r, val ∷ num, val := lit[0]], h] and inc := lam[p, i ∙ rep, let[k, p dot val, let[n, suc[k], let[h, new[r, val ∷ num, val := n], h]]]] and get := lam[q, i ∙ rep, q dot val]], o app n]] runs V as num
+
+-- 隠した型は守られる: 使う側が、num の 3 を m ∙ rep として渡すと、型が付かない
+?- none |= lam[m, rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep ∧ inc ∷ all[p, c ∙ rep, c ∙ rep] ∧ get ∷ all[q, c ∙ rep, num]], let[a, lit[3], let[g, m dot get, g app a]]] ⇐ all[m, rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep ∧ inc ∷ all[p, c ∙ rep, c ∙ rep] ∧ get ∷ all[q, c ∙ rep, num]], num]
+
+-- 型を隠していなければ（rep が num と分かっていれば）、同じ式に型が付く
+?- none |= lam[m, rec[c, (rep in num to num) ∧ get ∷ all[q, c ∙ rep, num]], let[a, lit[3], let[g, m dot get, g app a]]] ⇐ all[m, rec[c, (rep in num to num) ∧ get ∷ all[q, c ∙ rep, num]], num]
+
+-- ないメンバーは読めない
+?- none ||- let[n, new[i, zero ∷ num, zero := lit[0]], n dot inc] ⇒ T
+
+-- ■ dot.mf では断っていた例
+
+-- val f = (z: Int) => { val n = new { type Rep = Int; val zero: Rep = 0 }; n.zero };  f(1) + 1
+-- n ∙ rep の上限は num なので、f の型は all[a, num, num]
+?- let[f, lam[a, num, let[n, new[i, (rep in num to num) ∧ zero ∷ i ∙ rep, rep == num and zero := lit[0]], n dot zero]], let[o, lit[1], let[r, f app o, suc[r]]]] runs V as num
+
+-- 中身を隠したまま外に出すと、上限の any になる（num としては使えない）
+?- none ||- let[n, new[i, zero ∷ any, zero := lit[0]], let[m, lam[a, rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep], a dot zero], m]] ⇒ T
+?- a is rec[c, (rep in nothing to any) ∧ zero ∷ c ∙ rep] && none ||- let[n, a, n dot zero] ⇒ T
+
+-- 関数の引数の位置にある名前は、下限に置き換える（n ∙ rep の下限は num）
+?- none ||- let[n, new[i, (rep in num to num) ∧ zero ∷ i ∙ rep, rep == num and zero := lit[0]], lam[a, n ∙ rep, lit[1]]] ⇒ T
+
+-- 今も断る例: p∙elem <: m∙elem <: p∙rep なのに、間の m∙elem を思いつけない（Scala 3 も断る）
+?- m is (elem in p ∙ elem to p ∙ rep) && p is ((elem in nothing to any) ∧ (rep in nothing to any)) && none |- p ∙ elem ⊑ p ∙ rep
+
+-- ■ 定理: 検査を通れば、論文の規則でも型が付く
+
+viewOk :: V : view[G, X, S, T], H : G ⊩ X ∈ S -> G ⊩ X ∈ T
+viewOk[vHere, H, H]
+viewOk[vLeft[V], H, R] :- viewOk[V, pSub[H, pAnd1], R]
+viewOk[vRight[V], H, R] :- viewOk[V, pSub[H, pAnd2], R]
+viewOk[vRec[N, V], H, R] :- viewOk[V, pRecE[H, N], R]
+viewOk[vSel[L, V, W], H, R] :- viewOk[V, pVar[L], Y], viewOk[W, pSub[H, pSelHigh[Y]], R]
+
+subOk :: D : G |- S ⊑ T -> G ⊢ S <: T
+subOk[uAny, pTop]
+subOk[uNothing, pBot]
+subOk[uRefl, pRefl]
+subOk[uAnd[D1, D2], pSubAnd[R1, R2]] :- subOk[D1, R1], subOk[D2, R2]
+subOk[uLeft[D], pTrans[pAnd1, R]] :- subOk[D, R]
+subOk[uRight[D], pTrans[pAnd2, R]] :- subOk[D, R]
+subOk[uVal[D], pFld[R]] :- subOk[D, R]
+subOk[uMem[D1, D2], pTyp[R1, R2]] :- subOk[D1, R1], subOk[D2, R2]
+subOk[uHigh[L, V, D], pTrans[pSelHigh[H], R]] :- viewOk[V, pVar[L], H], subOk[D, R]
+subOk[uLow[L, V, D], pTrans[R, pSelLow[H]]] :- viewOk[V, pVar[L], H], subOk[D, R]
+subOk[uAll[F, N, D1, D2], pAllSub[F, N, R1, R2]] :- subOk[D1, R1], subOk[D2, R2]
+
+-- 消した型は、元の型の上（下）にある
+upOk :: D : up[G, X, T, T2] -> G ⊢ T <: T2
+upOk[oKeep[A], pRefl]
+upOk[oSel[L, V, D], pTrans[pSelHigh[H], R]] :- viewOk[V, pVar[L], H], upOk[D, R]
+upOk[oVal[Q, D], pFld[R]] :- upOk[D, R]
+upOk[oMem[Q, D1, D2], pTyp[R1, R2]] :- downOk[D1, R1], upOk[D2, R2]
+upOk[oAnd[Q, D1, D2], pSubAnd[pTrans[pAnd1, R1], pTrans[pAnd2, R2]]] :- upOk[D1, R1], upOk[D2, R2]
+upOk[oRec[Q], pTop]
+upOk[oAll[Q, N, F, D1, D2, E], pAllSub[F, E, R1, R2]] :- downOk[D1, R1], upOk[D2, R2]
+
+downOk :: D : down[G, X, T, T2] -> G ⊢ T2 <: T
+downOk[wKeep[A], pRefl]
+downOk[wSel[L, V, D], pTrans[R, pSelLow[H]]] :- viewOk[V, pVar[L], H], downOk[D, R]
+downOk[wVal[Q, D], pFld[R]] :- downOk[D, R]
+downOk[wMem[Q, D1, D2], pTyp[R1, R2]] :- upOk[D1, R1], downOk[D2, R2]
+downOk[wAnd[Q, D1, D2], pSubAnd[pTrans[pAnd1, R1], pTrans[pAnd2, R2]]] :- downOk[D1, R1], downOk[D2, R2]
+downOk[wRec[Q], pBot]
+downOk[wAll[Q, N, F, D1, D2, E], pAllSub[F, E, R1, R2]] :- upOk[D1, R1], downOk[D2, R2]
+
+-- 消した型に、名前は残っていない
+upAbsent :: D : up[G, X, T, T2] -> absent[X, T2]
+upAbsent[oKeep[A], A]
+upAbsent[oSel[L, V, D], R] :- upAbsent[D, R]
+upAbsent[oVal[Q, D], aVal[R]] :- upAbsent[D, R]
+upAbsent[oMem[Q, D1, D2], aMem[R1, R2]] :- downAbsent[D1, R1], upAbsent[D2, R2]
+upAbsent[oAnd[Q, D1, D2], aAnd[R1, R2]] :- upAbsent[D1, R1], upAbsent[D2, R2]
+upAbsent[oRec[Q], aAny]
+upAbsent[oAll[Q, N, F, D1, D2, E], aAll[N, R1, R2]] :- downAbsent[D1, R1], upAbsent[D2, R2]
+
+downAbsent :: D : down[G, X, T, T2] -> absent[X, T2]
+downAbsent[wKeep[A], A]
+downAbsent[wSel[L, V, D], R] :- downAbsent[D, R]
+downAbsent[wVal[Q, D], aVal[R]] :- downAbsent[D, R]
+downAbsent[wMem[Q, D1, D2], aMem[R1, R2]] :- upAbsent[D1, R1], downAbsent[D2, R2]
+downAbsent[wAnd[Q, D1, D2], aAnd[R1, R2]] :- downAbsent[D1, R1], downAbsent[D2, R2]
+downAbsent[wRec[Q], aNothing]
+downAbsent[wAll[Q, N, F, D1, D2, E], aAll[N, R1, R2]] :- upAbsent[D1, R1], downAbsent[D2, R2]
+
+synthOk :: D : G ||- E ⇒ T -> G ⊩ E ∈ T
+synthOk[sVar[L], pVar[L]]
+synthOk[sLit, pLit]
+synthOk[sSuc[D], pSuc[R]] :- checkOk[D, R]
+synthOk[sField[L, V], pObjE[R]] :- viewOk[V, pVar[L], R]
+synthOk[sApp[L, V, D, N], pAllE[R1, R2, N]] :- viewOk[V, pVar[L], R1], checkOk[D, R2]
+synthOk[sLam[F, D], pAllI[F, R]] :- synthOk[D, R]
+synthOk[sNew[F, D], pObjI[F, R]] :- defsOk[D, R]
+synthOk[sLet[F, D1, D2, W], pLet[F, R1, pSub[R2, R3], A]] :- synthOk[D1, R1], synthOk[D2, R2], upOk[W, R3], upAbsent[W, A]
+
+checkOk :: D : G |= E ⇐ T -> G ⊩ E ∈ T
+checkOk[cView[L, V, D], pSub[H, R]] :- viewOk[V, pVar[L], H], subOk[D, R]
+checkOk[cAnd[L, D1, D2], pAndI[R1, R2]] :- checkOk[D1, R1], checkOk[D2, R2]
+checkOk[cRec[L, N, D], pRecI[N, R]] :- checkOk[D, R]
+checkOk[cLam[F, D], pAllI[F, R]] :- checkOk[D, R]
+checkOk[cLet[F, D1, D2, A], pLet[F, R1, R2, A]] :- synthOk[D1, R1], checkOk[D2, R2]
+checkOk[cSub[I, D1, D2], pSub[R1, R2]] :- synthOk[D1, R1], subOk[D2, R2]
+
+defsOk :: D : defsCheck[G, D0, T] -> defsHave[G, D0, T]
+defsOk[eVal[D], pDefVal[R]] :- checkOk[D, R]
+defsOk[eType, pDefType]
+defsOk[eAnd[D1, D2, J], pDefAnd[R1, R2, J]] :- defsOk[D1, R1], defsOk[D2, R2]
+
+-- 動いたプログラムには、論文の規則で型が付いている
+runsOk :: D : E runs V as T -> none ⊩ E ∈ T
+runsOk[program[C, R], H] :- checkOk[C, H]
+
+-- ■ 定理: DOT の型の安全性が難しい理由
+-- 上限と下限が逆さまの型のメンバーを持つ変数が文脈にあると、どの型もどの型の部分型になる
+-- （そういうオブジェクトは作れないので、閉じたプログラムは困らない）
+badBounds :: L : look[G, X, A in any to nothing], S : ty, T : ty -> G ⊢ S <: T
+badBounds[L, S, T, pTrans[pTop, pTrans[pSelLow[pVar[L]], pTrans[pSelHigh[pVar[L]], pBot]]]]
