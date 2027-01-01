@@ -260,7 +260,7 @@ BOARDS = {
  'scala2': h2('コンパイラの中') + rows(('dot2.mf', 'Scala 3 のソース'), ('uLow', 'TypeComparer の thirdTryNamed'), ('uHigh', 'TypeComparer の fourthTry'), ('up、down', 'TypeOps の [y:avoid]')) + p('（読んだのは 3.10.1。Scala 3 には、ほかにも多くの規則がある）', 'c g t'),
  'null': h2('おまけ: 逆さまの型と null') + code('trait Lo { type A >: [b:Any] }\ntrait Hi { type A <: [r:Nothing] }\ndef cast(x: Lo & Hi)(n: Int): String = (n: x.A)\ncast([y:null])(3)', 'mid') + rows(('型検査', '[y:通る]'), ('実行', '[r:ClassCastException]')) + p('そういう箱は作れない。でも、null は渡せる', 'c'),
  'sum': h2('まとめ') + rows(('[b:論文の規則]', '正しさの基準'), ('[y:動かす規則]', '探し方を決めたもの'), ('証明', '通したものは正しい（[y:健全]）'), ('残り', '正しくても断ることがある（[r:完全ではない]）')) + p('DOT の型の安全性の証明は、論文のほうにある', 'c g s'),
- 'credit': '<h2>クレジット</h2>' + p('VOICEVOX:ずんだもん　VOICEVOX:四国めたん') + p('もとの論文: Amin, Grütter, Odersky, Rompf, Stucki, The Essence of Dependent Object Types（2016）', 's') + p('コード: lean-tprolog の examples/dot2.mf と dot2.lean', 's') + p('Scala 3.10.1 のソース: github.com/scala/scala3', 's') + p('立ち絵: 東北ずん子・ずんだもんプロジェクト（zunko.jp の公式素材）', 's') + p('台本、黒板、動画、音楽: Claude Code が生成', 's'),
+ 'credit': '<h2>クレジット</h2>' + p('VOICEVOX:ずんだもん　VOICEVOX:四国めたん') + p('もとの論文: Amin, Grütter, Odersky, Rompf, Stucki, The Essence of Dependent Object Types（2016）', 's') + p('コード: lean-tprolog の examples/dot2.mf と dot2.lean', 's') + p('Scala 3.10.1 のソース: github.com/scala/scala3', 's') + p('立ち絵: 坂本アヒル', 's') + p('キャラクター: 東北ずん子・ずんだもんプロジェクト', 's') + p('台本、黒板、動画、音楽: Claude Code が生成', 's'),
 }
 TOTAL = len(RULES)
 BOARDS['sum'] = BOARDS['sum'].replace('まとめ', f'まとめ（規則 {TOTAL} 個）'); BOARDS['map'] = BOARDS['map'].replace('今日の地図', f'今日の地図（規則 {TOTAL} 個）')
