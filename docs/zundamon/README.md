@@ -64,7 +64,8 @@ Lean の電卓から始めて、lean-prolog で自分の言語を作る。1 話�
 | Lean で電卓を作る（4 分 27 秒。はじめての人はこれから） | [calc.py](calc.py)、コードは [calc.lean](calc.lean)、字幕は [calc.srt](calc.srt) | 「0 を掛けたら 0」を、Lean が通してくれない |
 | DOT（Scala 3 の核）を動かす（4 分 16 秒） | [dot.py](dot.py)、字幕は [dot.srt](dot.srt) | 中身は整数なのに、整数を渡すと断られる |
 | DOT の規則を全部読む（163 個、12 分 12 秒） | [dot2.py](dot2.py)、字幕は [dot2.srt](dot2.srt) | 正しい規則を、そのまま動かすと止まらない |
+| フェルマーの最終定理（5 分 41 秒） | [fermat.py](fermat.py)、字幕は [fermat.srt](fermat.srt) | 点を数えた数と、掛け算を展開した係数が、ぴったり同じ |
 
-`python3 dot.py` で黒板のコードと答えを確かめ、`zundamovie dot.py` で `dot.mp4` を作る（動画は git に入れない）。`calc.py` と `dot2.py` も同じ。規則の図は `dot2.mf` から読んで描き、黒板に出ていない規則があると失敗する。立ち絵は坂本アヒルさんの [ずんだもん](https://tachie.net/w/sC90rhbReJ)と[四国めたん](https://tachie.net/w/4R0KurbGBy)（絵は git に入れない）。Scala 3 との比較は [dot2_scala/](dot2_scala/)。`zundamovie` は手元の `~/Documents/cs-history/movie` にある。
+`python3 dot.py` で黒板のコードと答えを確かめ、`zundamovie dot.py` で `dot.mp4` を作る（動画は git に入れない）。`calc.py` と `dot2.py` も同じ。`fermat.py` が確かめるのは黒板の計算だけで、歴史と、Lean での形式証明（2026 年 9 月）の話は資料による。規則の図は `dot2.mf` から読んで描き、黒板に出ていない規則があると失敗する。立ち絵は坂本アヒルさんの [ずんだもん](https://tachie.net/w/sC90rhbReJ)と[四国めたん](https://tachie.net/w/4R0KurbGBy)（絵は git に入れない）。Scala 3 との比較は [dot2_scala/](dot2_scala/)。`zundamovie` は手元の `~/Documents/cs-history/movie` にある。
 
 台本があるのは 0〜3。4 からの見せ場は、書く時に動かして確かめる。
